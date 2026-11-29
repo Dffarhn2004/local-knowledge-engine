@@ -12,7 +12,7 @@ External skill packs are imported through the authenticated local owner dashboar
 6. Activate the exact manifest hash as a separate action. Activation creates an immutable external pack version with namespaced skill IDs and `text_only` execution. The owner can later activate a reviewed version or roll back the active version.
 7. Rollback restores the latest earlier installed version of that pack when one exists. If no earlier installed version exists, the imported version is disabled. Content and audit history remain stored.
 
-Every mutating dashboard request requires the owner session and CSRF token. Review and activation are bound to the canonical manifest SHA-256. A changed manifest must be validated and reviewed again.
+Every mutating dashboard request requires the owner session and CSRF token. Review and activation are bound to the canonical manifest SHA-256. While a manifest is still quarantined, the owner may correct it with the expected old hash; this replaces the staged text, clears any previous review, records both hashes in audit, and requires fresh inspection and license review.
 
 ## Manifest v1
 
@@ -40,6 +40,7 @@ All routes are local owner-dashboard routes under `/api/v1/skills/imports`:
 | POST | `/` | Create a quarantined record |
 | GET | `/?limit=20` | Bounded metadata list |
 | GET | `/{import_id}` | Owner-only full manifest detail |
+| PUT | `/{import_id}/manifest` | Correct a still-quarantined manifest with old-hash CAS; clears prior review |
 | POST | `/{import_id}/review` | Approve license review or reject, with expected hash |
 | POST | `/{import_id}/activate` | Activate an approved exact version |
 | POST | `/{import_id}/rollback` | Restore an earlier installed version or disable it |
