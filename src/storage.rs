@@ -129,7 +129,9 @@ fn canonical_root(path: &str, label: &str) -> Result<String, LkeError> {
     if !canonical.is_dir() {
         return Err(LkeError::Input(format!("{label} must be a directory")));
     }
-    let mut root = canonical.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+    let mut root = canonical
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
     if cfg!(windows) {
         root = root.to_lowercase();
     }
@@ -151,7 +153,11 @@ fn check_quota(
         [],
         |r| r.get(0),
     )?;
-    if revisions.saturating_add(evidence).saturating_add(extra as i64) > 3 * 1024 * 1024 * 1024 {
+    if revisions
+        .saturating_add(evidence)
+        .saturating_add(extra as i64)
+        > 3 * 1024 * 1024 * 1024
+    {
         return Err(LkeError::Quota("local memory budget reached 3 GiB".into()));
     }
     let plane: Option<String> = t
@@ -177,10 +183,7 @@ fn check_quota(
     }
     Ok(())
 }
-fn check_idempotency_quota(
-    t: &rusqlite::Transaction<'_>,
-    scope: &str,
-) -> Result<(), LkeError> {
+fn check_idempotency_quota(t: &rusqlite::Transaction<'_>, scope: &str) -> Result<(), LkeError> {
     let (count, bytes): (i64, i64) = t.query_row(
         "SELECT count(*),COALESCE(sum(length(CAST(result_json AS BLOB))),0) FROM idempotency WHERE scope_id=?1",
         [scope],
@@ -521,13 +524,26 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
         || i.source_ref.len() > 1024
         || i.idempotency_key.is_empty()
         || i.idempotency_key.len() > 128
-        || !i.idempotency_key.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
-        || [i.key.as_str(), i.kind.as_str(), i.title.as_str(), i.content.as_str(), i.source_ref.as_str()]
-            .iter().any(|value| value.as_bytes().contains(&0))
+        || !i
+            .idempotency_key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
+        || [
+            i.key.as_str(),
+            i.kind.as_str(),
+            i.title.as_str(),
+            i.content.as_str(),
+            i.source_ref.as_str(),
+        ]
+        .iter()
+        .any(|value| value.as_bytes().contains(&0))
     {
-        return Err(LkeError::Input("empty, invalid, or oversized fields".into()));
+        return Err(LkeError::Input(
+            "empty, invalid, or oversized fields".into(),
+        ));
     }
-    if sensitive(&i.key) || sensitive(&i.title) || sensitive(&i.content) || sensitive(&i.source_ref) {
+    if sensitive(&i.key) || sensitive(&i.title) || sensitive(&i.content) || sensitive(&i.source_ref)
+    {
         return Err(LkeError::Input("secret-like content rejected".into()));
     }
     let mut c = open(&p.database())?;
@@ -927,10 +943,18 @@ pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
     drop(dst);
     let check = Connection::open(&target)?;
     let v: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-    let foreign_keys_clean = check.prepare("PRAGMA foreign_key_check")?.query([])?.next()?.is_none();
+    let foreign_keys_clean = check
+        .prepare("PRAGMA foreign_key_check")?
+        .query([])?
+        .next()?
+        .is_none();
     if v != "ok" || !foreign_keys_clean {
         let _ = std::fs::remove_file(&target);
-        return Err(LkeError::Integrity(if v != "ok" { v } else { "foreign key violation".into() }));
+        return Err(LkeError::Integrity(if v != "ok" {
+            v
+        } else {
+            "foreign key violation".into()
+        }));
     }
     Ok(target)
 }
@@ -970,11 +994,23 @@ mod tests {
     fn retries_are_idempotent_and_updates_use_compare_and_swap() {
         let p = fixture("cas");
         init(&p).expect("init");
-        let input = write_input("personal", "service.name", "Service", "API name is LKE", "cas-1");
+        let input = write_input(
+            "personal",
+            "service.name",
+            "Service",
+            "API name is LKE",
+            "cas-1",
+        );
         let first = write(&p, input).expect("first write");
         let replay = write(
             &p,
-            write_input("personal", "service.name", "Service", "API name is LKE", "cas-1"),
+            write_input(
+                "personal",
+                "service.name",
+                "Service",
+                "API name is LKE",
+                "cas-1",
+            ),
         )
         .expect("idempotent replay");
         assert_eq!(first.id, replay.id);
@@ -986,14 +1022,24 @@ mod tests {
         );
         assert!(matches!(collision, Err(LkeError::Conflict(_))));
 
-        let mut update =
-            write_input("personal", "service.name", "Service", "API name is Local Knowledge Engine", "cas-2");
+        let mut update = write_input(
+            "personal",
+            "service.name",
+            "Service",
+            "API name is Local Knowledge Engine",
+            "cas-2",
+        );
         update.expected_revision = Some(first.revision);
         let second = write(&p, update).expect("revision update");
         assert_eq!(second.revision, first.revision + 1);
 
-        let mut stale =
-            write_input("personal", "service.name", "Service", "stale writer", "cas-3");
+        let mut stale = write_input(
+            "personal",
+            "service.name",
+            "Service",
+            "stale writer",
+            "cas-3",
+        );
         stale.expected_revision = Some(first.revision);
         assert!(matches!(write(&p, stale), Err(LkeError::Conflict(_))));
         let _ = std::fs::remove_dir_all(p.root);
@@ -1013,58 +1059,23 @@ mod tests {
             write_input("personal", "node.b", "B", "Second node", "edge-2"),
         )
         .expect("node B");
-        let edge = relate(
-            &p,
-            "personal",
-            &a.id,
-            &b.id,
-            "depends_on",
-            "src/lib.rs:1",
-        )
-        .expect("edge");
+        let edge =
+            relate(&p, "personal", &a.id, &b.id, "depends_on", "src/lib.rs:1").expect("edge");
         assert_eq!(
-            relate(
-                &p,
-                "personal",
-                &a.id,
-                &b.id,
-                "depends_on",
-                "src/lib.rs:1"
-            )
-            .expect("idempotent edge"),
+            relate(&p, "personal", &a.id, &b.id, "depends_on", "src/lib.rs:1")
+                .expect("idempotent edge"),
             edge
         );
         assert!(matches!(
-            relate(
-                &p,
-                "personal",
-                &a.id,
-                &b.id,
-                "contains",
-                "src/lib.rs:1"
-            ),
+            relate(&p, "personal", &a.id, &b.id, "contains", "src/lib.rs:1"),
             Ok(_)
         ));
         assert!(matches!(
-            relate(
-                &p,
-                "personal",
-                &a.id,
-                &a.id,
-                "depends_on",
-                "src/lib.rs:1"
-            ),
+            relate(&p, "personal", &a.id, &a.id, "depends_on", "src/lib.rs:1"),
             Err(LkeError::Input(_))
         ));
-        let self_edge = relate(
-            &p,
-            "personal",
-            &a.id,
-            &a.id,
-            "relates_to",
-            "src/lib.rs:2",
-        )
-        .expect("documented self edge");
+        let self_edge = relate(&p, "personal", &a.id, &a.id, "relates_to", "src/lib.rs:2")
+            .expect("documented self edge");
         assert_ne!(self_edge, edge);
         let _ = std::fs::remove_dir_all(p.root);
     }
@@ -1085,8 +1096,7 @@ mod tests {
         let second = project(&p, second_root.to_str().expect("utf-8"), Some("second"))
             .expect("register second");
         project_alias(&p, &first.id, worktree.to_str().expect("utf-8")).expect("link alias");
-        project_alias(&p, &first.id, worktree.to_str().expect("utf-8"))
-            .expect("repeat alias");
+        project_alias(&p, &first.id, worktree.to_str().expect("utf-8")).expect("repeat alias");
         let c = open(&p.database()).expect("open");
         let count: i64 = c
             .query_row(
@@ -1115,7 +1125,14 @@ mod tests {
             .expect("integrity");
         assert_eq!(integrity, "ok");
         let mut statement = c.prepare("PRAGMA foreign_key_check").expect("fk check");
-        assert!(statement.query([]).expect("fk rows").next().expect("fk result").is_none());
+        assert!(
+            statement
+                .query([])
+                .expect("fk rows")
+                .next()
+                .expect("fk result")
+                .is_none()
+        );
         drop(statement);
         drop(c);
         let _ = std::fs::remove_file(backup);
