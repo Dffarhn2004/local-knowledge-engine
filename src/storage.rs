@@ -2316,7 +2316,7 @@ pub fn report_conflict(
         return Ok(existing);
     }
     let plane: Option<String> = transaction
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [&scope_id], |row| {
             row.get(0)
         })
         .optional()?;
