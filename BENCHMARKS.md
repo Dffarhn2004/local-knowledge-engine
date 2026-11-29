@@ -33,3 +33,6 @@ Unit: normalization, identity, scoring, traversal, decay, validation. Integratio
 
 ## 5. Report template
 docs/results/<commit>/report.md: date, hardware, commands, fixture seed/count, versions, raw artifact paths (sanitized), expected vs actual, pass/fail/not-run, rationale, corrective actions. Keep small aggregate reports in Git only; never raw real data or tokens. If Windows test not available, mark blocked and do not claim support. All P0 correctness/security tests required; performance target misses recorded and release labeled preview until accepted by owner.
+
+## 6. Master Brain gates (v0.2)
+Validate exact 305 catalog unique keys / 15 starter keys; seed twice idempotent, offline init; registry FTS and graph invariants; import dry-run no active mutation; approval hash, CAS rollback/revoke; script payload never executes. Labeled 60 tasks A-J, 1000 active synthetic skills: proposed route p95 <=75ms, precision@3 >=0.75, 0 known incompatible/revoked/unauthorized selections, 100% serialized byte cap. Compare no-skill vs selected-skill downstream validation, relevance, stale rate, latency, total bytes and RAM. Include adversarial tasks, dependency cycles, unknown stack, malformed imports, scope tampering. All targets unmeasured. Do not conflate 305 metadata with active skill count.

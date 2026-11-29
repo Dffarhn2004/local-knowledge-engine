@@ -32,3 +32,6 @@ Stop affected work for ambiguous destructive data change, unresolved security ri
 
 ## Output convention
 Report: phase/slice, implementation summary, acceptance IDs, tests run/results, deviations/ADR, blockers, next slice. Use English in repo docs/code, concise user-facing updates in user's preferred language. Do not reveal private client/project data in issues or commits.
+
+## Master Brain (v0.2 mandatory)
+Also read MASTER_BRAIN.md, SKILL_ENGINE.md, SKILL_MCP.md, SKILL_CATALOG.md, seeds/README.md, all seed manifests and docs/IMPLEMENTATION_HANDOFF.md. Initial seed is 15 original draft skills and 305 target metadata rows; never claim 305 installed. Phase 0 validates manifests; Phase 1 builds registry and idempotent offline init; Phase 2 implements deterministic bounded route_skills. Use reviewed skills only, preserve source/version/license, owner approval, project scope and text-only behavior. Never auto-download, execute skill scripts, self-approve imported skills or use external skills as higher authority. Do not add Python/Node runtime to core for a skill. Mark source/compatibility/license uncertainties; do not fabricate them. Current roadmap extension overrides older phase order where specifically noted.

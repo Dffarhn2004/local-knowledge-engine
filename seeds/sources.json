@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "review_date": "2026-11-30",
+  "sources": [
+    {
+      "id": "superpowers",
+      "url": "https://github.com/obra/superpowers",
+      "kind": "community",
+      "verification": "verified repository landing page",
+      "focus": "Workflow, planning, debugging, TDD, review, worktrees",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "anthropic",
+      "url": "https://github.com/anthropics/skills",
+      "kind": "vendor",
+      "verification": "verified repository landing page",
+      "focus": "Frontend design, webapp testing, skill authoring; per-skill terms vary",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "openai",
+      "url": "https://github.com/openai/skills",
+      "kind": "vendor",
+      "verification": "verified repository landing page",
+      "focus": "Codex skill catalog; verify exact skill paths",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "vercel",
+      "url": "https://github.com/vercel-labs/agent-skills",
+      "kind": "vendor",
+      "verification": "verified repository landing page",
+      "focus": "React and web guidelines",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "uiux",
+      "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "kind": "community",
+      "verification": "verified repository landing page",
+      "focus": "Design intelligence; data and scripts require separate audit",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "wshobson",
+      "url": "https://github.com/wshobson/agents",
+      "kind": "community",
+      "verification": "verified repository landing page",
+      "focus": "Broad software engineering patterns and workflow",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "trailofbits",
+      "url": "https://github.com/trailofbits/skills",
+      "kind": "vendor",
+      "verification": "verified repository landing page",
+      "focus": "Security, vulnerability analysis, testing",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "supabase",
+      "url": "https://github.com/supabase/agent-skills",
+      "kind": "vendor",
+      "verification": "verified repository landing page",
+      "focus": "PostgreSQL and Supabase engineering",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "rust-skills",
+      "url": "https://github.com/rewrite-rs/skills",
+      "kind": "community",
+      "verification": "verified repository landing page",
+      "focus": "Idiomatic Rust",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "solid",
+      "url": "https://github.com/ramziddin/solid-skills",
+      "kind": "community",
+      "verification": "verified repository landing page",
+      "focus": "SOLID, architecture, TDD",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "huggingface",
+      "url": "https://github.com/huggingface/skills",
+      "kind": "vendor",
+      "verification": "verified repository landing page",
+      "focus": "AI/ML workflows",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "laravel",
+      "url": "https://github.com/laravel/boost",
+      "kind": "vendor",
+      "verification": "Laravel official docs and upstream skill page checked",
+      "focus": "Version-aware Laravel guidelines and skills",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "agent-spec",
+      "url": "https://agentskills.io/specification",
+      "kind": "standard",
+      "verification": "verified specification page",
+      "focus": "SKILL.md interoperability, not a domain skill",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "official-docs",
+      "url": "https://doc.rust-lang.org/book/",
+      "kind": "reference",
+      "verification": "reference targets; review each",
+      "focus": "Official technology documentation; see source manifest",
+      "revision": null,
+      "license": null,
+      "import_state": "candidate_unapproved",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    },
+    {
+      "id": "original",
+      "url": null,
+      "kind": "local",
+      "verification": "original project-authored material",
+      "focus": "LKE-authored seed skill; not copied upstream",
+      "revision": null,
+      "license": null,
+      "import_state": "local_authoring",
+      "notes": "Landing-page verification is not a license audit, source pin, security review, or import approval."
+    }
+  ]
+}

@@ -71,3 +71,6 @@ Schema migration ledger with version/checksum, pre-migration backup, transaction
 
 ## 9. Deployment and operations
 Initial supported Windows 11 x64 foreground executable. Owner can opt into Task Scheduler at user logon later; do not install service/admin or alter client configs automatically. No Docker, WSL or separate database required at runtime. Build tools may require Rust toolchain and Windows MSVC build tools. Release archive contains exe, checksums, notices and instructions; model pack separately optional. Verify offline startup after dependency build. Uninstall removes binary/startup entry only; data deletion is a separate explicit operation. Linux/macOS future compatibility is best effort, not release guarantee.
+
+## 10. v0.2 master registry extension
+Add src/skills/{registry,seed,import,route,compile,review,update} modules when needed; reuse the same writer, SQLite, FTS, auth and job budgets. Embed reviewed seed manifest via include_str!/include_bytes!, no separate runtime. Master tables are described in SKILL_ENGINE.md; do not duplicate project storage. No outbound traffic at init/serve. Optional native export is explicitly owner-authorized. Master skill graph is separate with scoped project usage links, not cross-scope edges.

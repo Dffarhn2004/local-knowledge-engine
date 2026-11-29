@@ -18,3 +18,6 @@ No unsafe Rust in application core without written ADR and review; forbid custom
 
 ## 5. Incident response
 Stop process, revoke affected tokens, isolate store, preserve redacted audit if safe, inspect scope and provenance, restore known-good backup into scratch, verify integrity, rotate leaked credentials in originating system (not just LKE). Document incident and remediation without committing secrets. Report suspected security issues privately to repository owner; no public disclosure without approval.
+
+## 6. Skill supply chain (v0.2)
+Treat external SKILL.md, YAML, templates, resources and references as untrusted. No Git hooks/submodules or arbitrary script execution, no model-driven approval, no runtime fetch. Pin revision and hashes, per-file license review, explicit owner approval bound to hash, safe bounded parsing and path validation, staged quarantine, CSP escaping. Test prompt injection, traversal/junction/case collision, decompression bomb, script payload, missing license, unauthorized activation, revoked version cache, unsafe dependency graph and scope leakage. License and source review are not a guarantee of security; core imports text only. External execution requires separate future design.

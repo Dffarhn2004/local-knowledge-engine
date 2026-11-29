@@ -60,3 +60,6 @@ All P0 flows and security gates pass; genuine three-client compatibility tested 
 
 ## 10. Open decisions
 Defaults in lifecycle and benchmarks are initial engineering proposals, not owner-approved hard commitments. Final embedding model, license, distribution/signing, client hook versions and retention preferences require evidence or owner choice. Implement a conservative default with configurable limits; record changes in ADR.
+
+## 11. v0.2 Master Brain extension
+MASTER_BRAIN.md adds MB-01–MB-14 (normative); seed registry and offline initial knowledge are P0, not optional late-stage features. Distinguish Master, Personal, Project, Experience; no cross-plane mutation. Existing non-goals and security limits apply. Include skill discovery, route explanations, source review, version diff, owner approval and rollback in dashboard. Catalog targets are not installed skills.

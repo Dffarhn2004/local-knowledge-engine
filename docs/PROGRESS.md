@@ -19,3 +19,6 @@ Read AGENTS.md and requirements. Bootstrap a minimal Rust package with locked de
 - Security / resource implications:
 - Deviations / ADR:
 - Blockers / next action:
+
+## v0.2 specification update
+Master Brain extension, 305-topic machine-readable catalog, 15 original draft skill cards, source candidate registry and implementation handoff are committed. No runtime or external imports/approvals yet. Next Phase 0 validate schemas and manifest hashes, then build core. Use MASTER_BRAIN.md, SKILL_ENGINE.md and ROADMAP.md extension. Review original starter before release; actual client compatibility, licenses, security and benchmarks remain unverified.

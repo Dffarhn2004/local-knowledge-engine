@@ -58,3 +58,6 @@ Per write: exact dedup/upsert, quota check. Every 100 changed records or 15 min 
 
 ## 9. Required tests
 Exact duplicate 1000 retries yields one current assertion; change produces revision not new identity; conflicts preserve both claims; parallel writes CAS; pinned node survives pressure; merge preserves evidence and edge meaning; stale plan rejects; injected failure at each apply step rolls back; rollback after independent change; redirect cycles rejected; quotas and low disk fail safely; cold search explicit; session crash partial state; expired records actually reclaim logical space; maintenance restart resumes leases. Test semantic false positives and contradictory near-duplicates; measure quality, not just reduction rate.
+
+## 10. Master lifecycle extension
+Protected active seed/curated skills are exempt from decay, experience compaction and automatic prune. Master uses version-based update, review, explicit activation, rollback and revoke; only superseded eligible revisions and expired staging are retention candidates. Retain initial previous two approved versions subject to protected references and quota. Master 128 MiB soft / 256 MiB hard, staged 100 MiB cap included in overall local budget. Owner can disable/revoke; no auto-import/download. Project-specific exception remains project experience; cannot rewrite master. See SKILL_ENGINE.md.

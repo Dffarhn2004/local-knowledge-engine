@@ -49,3 +49,6 @@ At task start call resolve_project and get_project_context once; search targeted
 
 ## 6. Compatibility acceptance
 For each actual installed Cursor/Codex/Claude Code version record OS/version, config location, transport, auth, initialization, list_tools, read, write, reconnect, session end and failure cases. Integration test with SDK/mock does not prove client compatibility. Use same synthetic project and verify cross-agent handoff: A writes fact, B reads and updates with CAS, C reads current revision; A stale update fails; unauthorized project returns forbidden; revoked token fails. Document manual smoke steps if automation impossible. No automatic client config edits or secret extraction.
+
+## 7. v0.2 skills extension
+SKILL_MCP.md adds six read/routing/feedback tools and owner-only management via CLI/dashboard. Master read grant explicit; agent cannot approve/execute/mutate skill. Combined context budget enforced after serialization. get_project_context optional include_skills, task and stack fields; default false for compatibility. Return plane labels, source revision, routing reasons and omissions. Preserve existing scope and transport constraints.

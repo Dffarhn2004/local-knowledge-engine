@@ -1,0 +1,4458 @@
+{
+  "schema_version": 1,
+  "description": "Target topic coverage, not installed skills",
+  "counts": [
+    {
+      "category": "A",
+      "domain": "ui-ux",
+      "target": 30,
+      "actual": 30
+    },
+    {
+      "category": "B",
+      "domain": "architecture",
+      "target": 45,
+      "actual": 45
+    },
+    {
+      "category": "C",
+      "domain": "workflow",
+      "target": 20,
+      "actual": 20
+    },
+    {
+      "category": "D",
+      "domain": "language",
+      "target": 60,
+      "actual": 60
+    },
+    {
+      "category": "E",
+      "domain": "database",
+      "target": 25,
+      "actual": 25
+    },
+    {
+      "category": "F",
+      "domain": "security",
+      "target": 30,
+      "actual": 30
+    },
+    {
+      "category": "G",
+      "domain": "testing",
+      "target": 25,
+      "actual": 25
+    },
+    {
+      "category": "H",
+      "domain": "devops",
+      "target": 30,
+      "actual": 30
+    },
+    {
+      "category": "I",
+      "domain": "ai",
+      "target": 25,
+      "actual": 25
+    },
+    {
+      "category": "J",
+      "domain": "product",
+      "target": 15,
+      "actual": 15
+    }
+  ],
+  "entries": [
+    {
+      "id": "ui-ux.design-brief",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Design Brief",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.visual-hierarchy",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Visual Hierarchy",
+      "priority": "P0",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "ui-ux.typography",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Typography",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.color-system",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Color System",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.spacing-grid",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Spacing Grid",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.layout-composition",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Layout Composition",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.responsive-design",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Responsive Design",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.design-tokens",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Design Tokens",
+      "priority": "P0",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "ui-ux.component-system",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Component System",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.interaction-states",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Interaction States",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.loading-states",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Loading States",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.empty-states",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Empty States",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.error-states",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Error States",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.forms-usability",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Forms Usability",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.dashboard-design",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Dashboard Design",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.data-visualization",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Data Visualization",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.table-design",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Table Design",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.navigation-patterns",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Navigation Patterns",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.accessibility",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Accessibility",
+      "priority": "P0",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "ui-ux.keyboard-navigation",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Keyboard Navigation",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.contrast",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Contrast",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.focus-management",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Focus Management",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.mobile-first",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Mobile First",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.design-audit",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Design Audit",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.frontend-design",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Frontend Design",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.react-rendering",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "React Rendering",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.web-performance",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Web Performance",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.visual-regression",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Visual Regression",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.flutter-ui",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Flutter Ui",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ui-ux.design-handoff",
+      "category": "A",
+      "domain": "ui-ux",
+      "title": "Design Handoff",
+      "priority": "P1",
+      "source_candidates": [
+        "uiux",
+        "anthropic",
+        "vercel"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.clean-architecture",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Clean Architecture",
+      "priority": "P0",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "architecture.hexagonal-architecture",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Hexagonal Architecture",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.layered-architecture",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Layered Architecture",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.modular-monolith",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Modular Monolith",
+      "priority": "P0",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "architecture.domain-driven-design",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Domain Driven Design",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.aggregate",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Aggregate",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.value-object",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Value Object",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.domain-event",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Domain Event",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.dependency-inversion",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Dependency Inversion",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.single-responsibility",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Single Responsibility",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.open-closed",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Open Closed",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.liskov-substitution",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Liskov Substitution",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.interface-segregation",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Interface Segregation",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.composition-over-inheritance",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Composition Over Inheritance",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.dependency-injection",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Dependency Injection",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.repository-pattern",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Repository Pattern",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.unit-of-work",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Unit Of Work",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.service-layer",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Service Layer",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.factory-method",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Factory Method",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.abstract-factory",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Abstract Factory",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.builder",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Builder",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.strategy",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Strategy",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.adapter",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Adapter",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.facade",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Facade",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.decorator",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Decorator",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.proxy",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Proxy",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.observer",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Observer",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.command",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Command",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.state",
+      "category": "B",
+      "domain": "architecture",
+      "title": "State",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.template-method",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Template Method",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.chain-of-responsibility",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Chain Of Responsibility",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.mediator",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Mediator",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.iterator",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Iterator",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.visitor",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Visitor",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.bridge",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Bridge",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.composite",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Composite",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.flyweight",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Flyweight",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.memento",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Memento",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.prototype",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Prototype",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.singleton-tradeoffs",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Singleton Tradeoffs",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.cqrs",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Cqrs",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.outbox-pattern",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Outbox Pattern",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.api-contracts",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Api Contracts",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.refactoring",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Refactoring",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "architecture.architecture-review",
+      "category": "B",
+      "domain": "architecture",
+      "title": "Architecture Review",
+      "priority": "P1",
+      "source_candidates": [
+        "wshobson",
+        "solid",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.brainstorming",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Brainstorming",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.requirements-clarification",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Requirements Clarification",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.implementation-planning",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Implementation Planning",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.vertical-slicing",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Vertical Slicing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.test-driven-development",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Test Driven Development",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.systematic-debugging",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Systematic Debugging",
+      "priority": "P0",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "workflow.root-cause-analysis",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Root Cause Analysis",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.verification-before-completion",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Verification Before Completion",
+      "priority": "P0",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "workflow.code-review",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Code Review",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.review-feedback",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Review Feedback",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.git-worktree",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Git Worktree",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.git-branching",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Git Branching",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.commit-hygiene",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Commit Hygiene",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.merge-conflict-resolution",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Merge Conflict Resolution",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.subagent-delegation",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Subagent Delegation",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.parallel-development",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Parallel Development",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.scope-control",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Scope Control",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.dependency-review",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Dependency Review",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.release-checklist",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Release Checklist",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "workflow.session-handover",
+      "category": "C",
+      "domain": "workflow",
+      "title": "Session Handover",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-ownership",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Ownership",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-lifetimes",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Lifetimes",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-error-handling",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Error Handling",
+      "priority": "P0",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "language.rust-async",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Async",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-concurrency",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Concurrency",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-traits",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Traits",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-testing",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Testing",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-profiling",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Profiling",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-crate-selection",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Crate Selection",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.rust-ffi",
+      "category": "D",
+      "domain": "language",
+      "title": "Rust Ffi",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.typescript-strictness",
+      "category": "D",
+      "domain": "language",
+      "title": "Typescript Strictness",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.typescript-generics",
+      "category": "D",
+      "domain": "language",
+      "title": "Typescript Generics",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.typescript-discriminated-unions",
+      "category": "D",
+      "domain": "language",
+      "title": "Typescript Discriminated Unions",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.typescript-runtime-validation",
+      "category": "D",
+      "domain": "language",
+      "title": "Typescript Runtime Validation",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.node-event-loop",
+      "category": "D",
+      "domain": "language",
+      "title": "Node Event Loop",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.node-streams",
+      "category": "D",
+      "domain": "language",
+      "title": "Node Streams",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.node-async-errors",
+      "category": "D",
+      "domain": "language",
+      "title": "Node Async Errors",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.node-worker-threads",
+      "category": "D",
+      "domain": "language",
+      "title": "Node Worker Threads",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.nest-modules",
+      "category": "D",
+      "domain": "language",
+      "title": "Nest Modules",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.nest-dependency-injection",
+      "category": "D",
+      "domain": "language",
+      "title": "Nest Dependency Injection",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.nest-guards",
+      "category": "D",
+      "domain": "language",
+      "title": "Nest Guards",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.nest-interceptors",
+      "category": "D",
+      "domain": "language",
+      "title": "Nest Interceptors",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.nest-pipes",
+      "category": "D",
+      "domain": "language",
+      "title": "Nest Pipes",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.nest-testing",
+      "category": "D",
+      "domain": "language",
+      "title": "Nest Testing",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-eloquent",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Eloquent",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-controllers",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Controllers",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-validation",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Validation",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-policies",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Policies",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-queues",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Queues",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-transactions",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Transactions",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-testing",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Testing",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.laravel-boost",
+      "category": "D",
+      "domain": "language",
+      "title": "Laravel Boost",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.go-interfaces",
+      "category": "D",
+      "domain": "language",
+      "title": "Go Interfaces",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.go-context",
+      "category": "D",
+      "domain": "language",
+      "title": "Go Context",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.go-goroutines",
+      "category": "D",
+      "domain": "language",
+      "title": "Go Goroutines",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.go-channels",
+      "category": "D",
+      "domain": "language",
+      "title": "Go Channels",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.go-errors",
+      "category": "D",
+      "domain": "language",
+      "title": "Go Errors",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.go-testing",
+      "category": "D",
+      "domain": "language",
+      "title": "Go Testing",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.react-hooks",
+      "category": "D",
+      "domain": "language",
+      "title": "React Hooks",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.react-state",
+      "category": "D",
+      "domain": "language",
+      "title": "React State",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.react-component-composition",
+      "category": "D",
+      "domain": "language",
+      "title": "React Component Composition",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.react-effects",
+      "category": "D",
+      "domain": "language",
+      "title": "React Effects",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.react-query",
+      "category": "D",
+      "domain": "language",
+      "title": "React Query",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.next-rendering",
+      "category": "D",
+      "domain": "language",
+      "title": "Next Rendering",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.next-caching",
+      "category": "D",
+      "domain": "language",
+      "title": "Next Caching",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.next-server-components",
+      "category": "D",
+      "domain": "language",
+      "title": "Next Server Components",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.next-routing",
+      "category": "D",
+      "domain": "language",
+      "title": "Next Routing",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.flutter-widgets",
+      "category": "D",
+      "domain": "language",
+      "title": "Flutter Widgets",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.flutter-state",
+      "category": "D",
+      "domain": "language",
+      "title": "Flutter State",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.flutter-navigation",
+      "category": "D",
+      "domain": "language",
+      "title": "Flutter Navigation",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.flutter-performance",
+      "category": "D",
+      "domain": "language",
+      "title": "Flutter Performance",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.dart-async",
+      "category": "D",
+      "domain": "language",
+      "title": "Dart Async",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.python-typing",
+      "category": "D",
+      "domain": "language",
+      "title": "Python Typing",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.python-async",
+      "category": "D",
+      "domain": "language",
+      "title": "Python Async",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.fastapi-contracts",
+      "category": "D",
+      "domain": "language",
+      "title": "Fastapi Contracts",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.fastapi-testing",
+      "category": "D",
+      "domain": "language",
+      "title": "Fastapi Testing",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.cpp-raii",
+      "category": "D",
+      "domain": "language",
+      "title": "Cpp Raii",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.cpp-memory-safety",
+      "category": "D",
+      "domain": "language",
+      "title": "Cpp Memory Safety",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.c-memory-management",
+      "category": "D",
+      "domain": "language",
+      "title": "C Memory Management",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "language.zig-allocator-basics",
+      "category": "D",
+      "domain": "language",
+      "title": "Zig Allocator Basics",
+      "priority": "P2",
+      "source_candidates": [
+        "rust-skills",
+        "laravel",
+        "vercel",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.schema-design",
+      "category": "E",
+      "domain": "database",
+      "title": "Schema Design",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.normalization",
+      "category": "E",
+      "domain": "database",
+      "title": "Normalization",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.denormalization",
+      "category": "E",
+      "domain": "database",
+      "title": "Denormalization",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.foreign-keys",
+      "category": "E",
+      "domain": "database",
+      "title": "Foreign Keys",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.unique-constraints",
+      "category": "E",
+      "domain": "database",
+      "title": "Unique Constraints",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.postgres-indexes",
+      "category": "E",
+      "domain": "database",
+      "title": "Postgres Indexes",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.postgres-explain",
+      "category": "E",
+      "domain": "database",
+      "title": "Postgres Explain",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.postgres-locking",
+      "category": "E",
+      "domain": "database",
+      "title": "Postgres Locking",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.postgres-rls",
+      "category": "E",
+      "domain": "database",
+      "title": "Postgres Rls",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.mysql-indexes",
+      "category": "E",
+      "domain": "database",
+      "title": "Mysql Indexes",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.mysql-explain",
+      "category": "E",
+      "domain": "database",
+      "title": "Mysql Explain",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.sqlite-wal",
+      "category": "E",
+      "domain": "database",
+      "title": "Sqlite Wal",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.sqlite-fts5",
+      "category": "E",
+      "domain": "database",
+      "title": "Sqlite Fts5",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.sqlite-transactions",
+      "category": "E",
+      "domain": "database",
+      "title": "Sqlite Transactions",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.sqlite-backup",
+      "category": "E",
+      "domain": "database",
+      "title": "Sqlite Backup",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.sql-injection-prevention",
+      "category": "E",
+      "domain": "database",
+      "title": "Sql Injection Prevention",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.sql-query-optimization",
+      "category": "E",
+      "domain": "database",
+      "title": "Sql Query Optimization",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.n-plus-one",
+      "category": "E",
+      "domain": "database",
+      "title": "N Plus One",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.transaction-isolation",
+      "category": "E",
+      "domain": "database",
+      "title": "Transaction Isolation",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.optimistic-concurrency",
+      "category": "E",
+      "domain": "database",
+      "title": "Optimistic Concurrency",
+      "priority": "P0",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "database.safe-migration",
+      "category": "E",
+      "domain": "database",
+      "title": "Safe Migration",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.redis-caching",
+      "category": "E",
+      "domain": "database",
+      "title": "Redis Caching",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.cache-invalidation",
+      "category": "E",
+      "domain": "database",
+      "title": "Cache Invalidation",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.data-integrity",
+      "category": "E",
+      "domain": "database",
+      "title": "Data Integrity",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "database.backup-restore",
+      "category": "E",
+      "domain": "database",
+      "title": "Backup Restore",
+      "priority": "P2",
+      "source_candidates": [
+        "supabase",
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.threat-modeling",
+      "category": "F",
+      "domain": "security",
+      "title": "Threat Modeling",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.owasp-top-ten",
+      "category": "F",
+      "domain": "security",
+      "title": "Owasp Top Ten",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.authentication",
+      "category": "F",
+      "domain": "security",
+      "title": "Authentication",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.authorization",
+      "category": "F",
+      "domain": "security",
+      "title": "Authorization",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.rbac",
+      "category": "F",
+      "domain": "security",
+      "title": "Rbac",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.tenant-isolation",
+      "category": "F",
+      "domain": "security",
+      "title": "Tenant Isolation",
+      "priority": "P0",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "security.jwt-security",
+      "category": "F",
+      "domain": "security",
+      "title": "Jwt Security",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.cookie-security",
+      "category": "F",
+      "domain": "security",
+      "title": "Cookie Security",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.csrf",
+      "category": "F",
+      "domain": "security",
+      "title": "Csrf",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.xss",
+      "category": "F",
+      "domain": "security",
+      "title": "Xss",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.ssrf",
+      "category": "F",
+      "domain": "security",
+      "title": "Ssrf",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.sql-injection",
+      "category": "F",
+      "domain": "security",
+      "title": "Sql Injection",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.command-injection",
+      "category": "F",
+      "domain": "security",
+      "title": "Command Injection",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.path-traversal",
+      "category": "F",
+      "domain": "security",
+      "title": "Path Traversal",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.upload-validation",
+      "category": "F",
+      "domain": "security",
+      "title": "Upload Validation",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.rate-limiting",
+      "category": "F",
+      "domain": "security",
+      "title": "Rate Limiting",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.secret-management",
+      "category": "F",
+      "domain": "security",
+      "title": "Secret Management",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.credential-rotation",
+      "category": "F",
+      "domain": "security",
+      "title": "Credential Rotation",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.dependency-audit",
+      "category": "F",
+      "domain": "security",
+      "title": "Dependency Audit",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.supply-chain-security",
+      "category": "F",
+      "domain": "security",
+      "title": "Supply Chain Security",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.secure-logging",
+      "category": "F",
+      "domain": "security",
+      "title": "Secure Logging",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.cryptography-selection",
+      "category": "F",
+      "domain": "security",
+      "title": "Cryptography Selection",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.session-management",
+      "category": "F",
+      "domain": "security",
+      "title": "Session Management",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.api-security",
+      "category": "F",
+      "domain": "security",
+      "title": "Api Security",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.desktop-loopback-security",
+      "category": "F",
+      "domain": "security",
+      "title": "Desktop Loopback Security",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.memory-safety",
+      "category": "F",
+      "domain": "security",
+      "title": "Memory Safety",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.static-analysis",
+      "category": "F",
+      "domain": "security",
+      "title": "Static Analysis",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.prompt-injection",
+      "category": "F",
+      "domain": "security",
+      "title": "Prompt Injection",
+      "priority": "P0",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "security.memory-poisoning",
+      "category": "F",
+      "domain": "security",
+      "title": "Memory Poisoning",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "security.incident-response",
+      "category": "F",
+      "domain": "security",
+      "title": "Incident Response",
+      "priority": "P1",
+      "source_candidates": [
+        "trailofbits",
+        "openai",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.unit-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Unit Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.integration-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Integration Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.end-to-end-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "End To End Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.contract-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Contract Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.property-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Property Testing",
+      "priority": "P0",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "testing.fuzz-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Fuzz Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.mutation-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Mutation Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.regression-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Regression Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.load-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Load Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.stress-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Stress Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.soak-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Soak Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.benchmarking",
+      "category": "G",
+      "domain": "testing",
+      "title": "Benchmarking",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.visual-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Visual Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.accessibility-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Accessibility Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.component-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Component Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.database-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Database Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.concurrency-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Concurrency Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.fault-injection",
+      "category": "G",
+      "domain": "testing",
+      "title": "Fault Injection",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.crash-recovery",
+      "category": "G",
+      "domain": "testing",
+      "title": "Crash Recovery",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.fixture-design",
+      "category": "G",
+      "domain": "testing",
+      "title": "Fixture Design",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.test-isolation",
+      "category": "G",
+      "domain": "testing",
+      "title": "Test Isolation",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.test-doubles",
+      "category": "G",
+      "domain": "testing",
+      "title": "Test Doubles",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.test-coverage",
+      "category": "G",
+      "domain": "testing",
+      "title": "Test Coverage",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.acceptance-testing",
+      "category": "G",
+      "domain": "testing",
+      "title": "Acceptance Testing",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "testing.security-regression",
+      "category": "G",
+      "domain": "testing",
+      "title": "Security Regression",
+      "priority": "P1",
+      "source_candidates": [
+        "superpowers",
+        "trailofbits",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.docker-multi-stage",
+      "category": "H",
+      "domain": "devops",
+      "title": "Docker Multi Stage",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.docker-compose",
+      "category": "H",
+      "domain": "devops",
+      "title": "Docker Compose",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.container-security",
+      "category": "H",
+      "domain": "devops",
+      "title": "Container Security",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.kubernetes-deployments",
+      "category": "H",
+      "domain": "devops",
+      "title": "Kubernetes Deployments",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.kubernetes-services",
+      "category": "H",
+      "domain": "devops",
+      "title": "Kubernetes Services",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.kubernetes-resources",
+      "category": "H",
+      "domain": "devops",
+      "title": "Kubernetes Resources",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.linux-permissions",
+      "category": "H",
+      "domain": "devops",
+      "title": "Linux Permissions",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.linux-systemd",
+      "category": "H",
+      "domain": "devops",
+      "title": "Linux Systemd",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.linux-processes",
+      "category": "H",
+      "domain": "devops",
+      "title": "Linux Processes",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.windows-task-scheduler",
+      "category": "H",
+      "domain": "devops",
+      "title": "Windows Task Scheduler",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.windows-packaging",
+      "category": "H",
+      "domain": "devops",
+      "title": "Windows Packaging",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.github-actions",
+      "category": "H",
+      "domain": "devops",
+      "title": "Github Actions",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.ci-quality-gates",
+      "category": "H",
+      "domain": "devops",
+      "title": "Ci Quality Gates",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.release-automation",
+      "category": "H",
+      "domain": "devops",
+      "title": "Release Automation",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.dns",
+      "category": "H",
+      "domain": "devops",
+      "title": "Dns",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.http-networking",
+      "category": "H",
+      "domain": "devops",
+      "title": "Http Networking",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.tcp-basics",
+      "category": "H",
+      "domain": "devops",
+      "title": "Tcp Basics",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.reverse-proxy",
+      "category": "H",
+      "domain": "devops",
+      "title": "Reverse Proxy",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.tls",
+      "category": "H",
+      "domain": "devops",
+      "title": "Tls",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.cloudflare-tunnel",
+      "category": "H",
+      "domain": "devops",
+      "title": "Cloudflare Tunnel",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.cloudflare-dns",
+      "category": "H",
+      "domain": "devops",
+      "title": "Cloudflare Dns",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.object-storage",
+      "category": "H",
+      "domain": "devops",
+      "title": "Object Storage",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.structured-logging",
+      "category": "H",
+      "domain": "devops",
+      "title": "Structured Logging",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.metrics",
+      "category": "H",
+      "domain": "devops",
+      "title": "Metrics",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.tracing",
+      "category": "H",
+      "domain": "devops",
+      "title": "Tracing",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.health-checks",
+      "category": "H",
+      "domain": "devops",
+      "title": "Health Checks",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.rollback-deployment",
+      "category": "H",
+      "domain": "devops",
+      "title": "Rollback Deployment",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.blue-green-deployment",
+      "category": "H",
+      "domain": "devops",
+      "title": "Blue Green Deployment",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.resource-budgeting",
+      "category": "H",
+      "domain": "devops",
+      "title": "Resource Budgeting",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "devops.disaster-recovery",
+      "category": "H",
+      "domain": "devops",
+      "title": "Disaster Recovery",
+      "priority": "P2",
+      "source_candidates": [
+        "wshobson",
+        "official-docs"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.prompt-design",
+      "category": "I",
+      "domain": "ai",
+      "title": "Prompt Design",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.structured-output",
+      "category": "I",
+      "domain": "ai",
+      "title": "Structured Output",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.context-engineering",
+      "category": "I",
+      "domain": "ai",
+      "title": "Context Engineering",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.context-budgeting",
+      "category": "I",
+      "domain": "ai",
+      "title": "Context Budgeting",
+      "priority": "P0",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "ai.context-compaction",
+      "category": "I",
+      "domain": "ai",
+      "title": "Context Compaction",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.mcp-tools",
+      "category": "I",
+      "domain": "ai",
+      "title": "Mcp Tools",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.mcp-transport",
+      "category": "I",
+      "domain": "ai",
+      "title": "Mcp Transport",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.agent-loop",
+      "category": "I",
+      "domain": "ai",
+      "title": "Agent Loop",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.agent-orchestration",
+      "category": "I",
+      "domain": "ai",
+      "title": "Agent Orchestration",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.multi-agent-handoff",
+      "category": "I",
+      "domain": "ai",
+      "title": "Multi Agent Handoff",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.rag",
+      "category": "I",
+      "domain": "ai",
+      "title": "Rag",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.graph-rag",
+      "category": "I",
+      "domain": "ai",
+      "title": "Graph Rag",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.embedding-selection",
+      "category": "I",
+      "domain": "ai",
+      "title": "Embedding Selection",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.vector-similarity",
+      "category": "I",
+      "domain": "ai",
+      "title": "Vector Similarity",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.hybrid-retrieval",
+      "category": "I",
+      "domain": "ai",
+      "title": "Hybrid Retrieval",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.reranking",
+      "category": "I",
+      "domain": "ai",
+      "title": "Reranking",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.model-routing",
+      "category": "I",
+      "domain": "ai",
+      "title": "Model Routing",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.llm-evaluation",
+      "category": "I",
+      "domain": "ai",
+      "title": "Llm Evaluation",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.tool-evaluation",
+      "category": "I",
+      "domain": "ai",
+      "title": "Tool Evaluation",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.agent-reliability",
+      "category": "I",
+      "domain": "ai",
+      "title": "Agent Reliability",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.memory-consolidation",
+      "category": "I",
+      "domain": "ai",
+      "title": "Memory Consolidation",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.skill-routing",
+      "category": "I",
+      "domain": "ai",
+      "title": "Skill Routing",
+      "priority": "P0",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "ai.skill-evaluation",
+      "category": "I",
+      "domain": "ai",
+      "title": "Skill Evaluation",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.local-inference",
+      "category": "I",
+      "domain": "ai",
+      "title": "Local Inference",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "ai.ai-safety",
+      "category": "I",
+      "domain": "ai",
+      "title": "Ai Safety",
+      "priority": "P2",
+      "source_candidates": [
+        "agent-spec",
+        "huggingface",
+        "anthropic",
+        "original"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.requirements-engineering",
+      "category": "J",
+      "domain": "product",
+      "title": "Requirements Engineering",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.prd-writing",
+      "category": "J",
+      "domain": "product",
+      "title": "Prd Writing",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.system-design",
+      "category": "J",
+      "domain": "product",
+      "title": "System Design",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.technical-documentation",
+      "category": "J",
+      "domain": "product",
+      "title": "Technical Documentation",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.openapi",
+      "category": "J",
+      "domain": "product",
+      "title": "Openapi",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.adr-writing",
+      "category": "J",
+      "domain": "product",
+      "title": "Adr Writing",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.mermaid-diagrams",
+      "category": "J",
+      "domain": "product",
+      "title": "Mermaid Diagrams",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.roadmap-planning",
+      "category": "J",
+      "domain": "product",
+      "title": "Roadmap Planning",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.dependency-planning",
+      "category": "J",
+      "domain": "product",
+      "title": "Dependency Planning",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.acceptance-criteria",
+      "category": "J",
+      "domain": "product",
+      "title": "Acceptance Criteria",
+      "priority": "P0",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "bundled_candidate",
+      "version": null
+    },
+    {
+      "id": "product.definition-of-done",
+      "category": "J",
+      "domain": "product",
+      "title": "Definition Of Done",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.technical-debt",
+      "category": "J",
+      "domain": "product",
+      "title": "Technical Debt",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.user-stories",
+      "category": "J",
+      "domain": "product",
+      "title": "User Stories",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.risk-register",
+      "category": "J",
+      "domain": "product",
+      "title": "Risk Register",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    },
+    {
+      "id": "product.developer-handoff",
+      "category": "J",
+      "domain": "product",
+      "title": "Developer Handoff",
+      "priority": "P2",
+      "source_candidates": [
+        "original",
+        "anthropic",
+        "openai"
+      ],
+      "status": "planned",
+      "version": null
+    }
+  ]
+}

@@ -55,3 +55,6 @@ Vector option: normalized float32 initially, cosine/dot via Rust, no embeddings 
 
 ## 5. Invariants and tests
 No cross-scope edges; no dangling refs; stable IDs and monotonic revision numbers; one current revision; no redirect cycles; no duplicate active edge; FTS reflects active revision; archived nodes excluded from default retrieval; conflicted values not silently resolved; pinned nodes not auto-pruned; evidence remains traceable after merge/rollback; scope guard applies to every list/search/export endpoint. Test cyclic, dense, disconnected, stale, malformed and 100k-node synthetic graphs. PageRank/community detection are optional only if measured retrieval benefit.
+
+## 6. Master graph extension
+See MASTER_BRAIN.md and SKILL_ENGINE.md for Skill/Pattern/Principle/AntiPattern/Checklist/Technology/Source/Pack/Capability/Domain/VersionConstraint and typed edges. Separate skill registry tables; plane discriminator in read projections. No cross-scope FK in project edges, no dangling related targets (pending catalog refs). Project skill usage/exception is scoped association table, not project-to-master mutation. Master versions immutable and active pointer transactional. Only active reviewed compatible skill participates in default retrieval.

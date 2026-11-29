@@ -44,3 +44,13 @@ The engine is local, but cloud-based coding agents may send retrieved context to
 Follow the phase gates in ROADMAP.md. Do not implement later phases until prerequisites pass. Use fixtures, not real client data. The first deliverable is a working, bounded, secure graph store and MCP integration, not a demo dashboard with fake data.
 
 License: undecided; repository is private. Do not add a license or publish artifacts without owner approval.
+
+## Master Brain extension (v0.2)
+- [Master Brain](MASTER_BRAIN.md): protected initial skills and four knowledge planes.
+- [Skill Engine](SKILL_ENGINE.md): import, versioning, routing, quotas, data model.
+- [Skill MCP](SKILL_MCP.md): skill tool and owner API contracts.
+- [Skill catalog A-J](SKILL_CATALOG.md): 305 planned topics and upstream candidates.
+- [Seed manifests](seeds/README.md): 15 original text-only starter skills and machine-readable catalog.
+- [Implementation handoff](docs/IMPLEMENTATION_HANDOFF.md): next-agent entry point.
+
+Specs only; no external pack downloaded or approved, no active engine. See v0.2 roadmap extension.
