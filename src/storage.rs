@@ -4874,6 +4874,67 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
     Ok(manifest)
 }
 
+pub fn preview_master_import(
+    p: &DataPaths,
+    input: &MasterImportInput,
+) -> Result<serde_json::Value, LkeError> {
+    let manifest_json = validate_master_import(input)?;
+    let manifest_sha256 = sha(manifest_json.as_bytes());
+    let connection = open(&p.database())?;
+    let duplicate: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM master_imports WHERE pack_id=?1 AND version=?2)
+           OR EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND version=?2)",
+        rusqlite::params![input.pack_id,input.version],
+        |row|row.get(0),
+    )?;
+    if duplicate {
+        return Err(LkeError::Conflict("this pack version is already staged or installed".into()));
+    }
+    let reserved_pack_id: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND origin<>'external')",
+        [&input.pack_id],
+        |row|row.get(0),
+    )?;
+    if reserved_pack_id {
+        return Err(LkeError::Conflict("external imports cannot replace bundled or local Master packs".into()));
+    }
+    let (count,bytes):(i64,i64)=connection.query_row(
+        "SELECT count(*),COALESCE(sum(length(CAST(manifest_json AS BLOB))),0)
+         FROM master_imports",
+        [],
+        |row|Ok((row.get(0)?,row.get(1)?)),
+    )?;
+    if count>=100 || bytes.saturating_add(manifest_json.len() as i64)>25*1024*1024 {
+        return Err(LkeError::Quota("Master import quarantine is at its bounded capacity".into()));
+    }
+    let license_eligible=valid_import_license(
+        &input.license_identifier,
+        input.license_text_sha256.as_deref(),
+    );
+    Ok(serde_json::json!({
+        "manifest_sha256":manifest_sha256,
+        "pack_id":input.pack_id,
+        "version":input.version,
+        "source_url":input.source_url,
+        "upstream_revision":input.upstream_revision,
+        "source_path":input.source_path,
+        "license_identifier":input.license_identifier,
+        "license_candidate_eligible":license_eligible,
+        "skill_count":input.skills.len(),
+        "skills":input.skills.iter().map(|skill|serde_json::json!({
+            "id":skill.id,"title":skill.title,"description":skill.description
+        })).collect::<Vec<_>>(),
+        "status":"would_be_quarantined",
+        "writes_database":false,
+        "executes_content":false,
+        "security_notes":[
+            "Manifest content is untrusted text and is never executed.",
+            "Only one relative Markdown source path is accepted; archives and resource files are not imported.",
+            "A separate owner review of the source, content, and license is required before activation."
+        ]
+    }))
+}
+
 pub fn stage_master_import_after_dashboard_auth(
     p: &DataPaths,
     input: &MasterImportInput,
@@ -4903,6 +4964,16 @@ pub fn stage_master_import_after_dashboard_auth(
     if exists {
         return Err(LkeError::Conflict(
             "this pack version is already staged or installed".into(),
+        ));
+    }
+    let reserved_pack_id: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND origin<>'external')",
+        [&input.pack_id],
+        |row| row.get(0),
+    )?;
+    if reserved_pack_id {
+        return Err(LkeError::Conflict(
+            "external imports cannot replace bundled or local Master packs".into(),
         ));
     }
     let created_at = now()?;
@@ -7635,6 +7706,28 @@ mod tests {
                 content_markdown: "# Systematic debugging\n\nReproduce the failure and test one hypothesis at a time.".into(),
             }],
         }
+    }
+
+    #[test]
+    fn import_preview_is_read_only_and_detects_duplicate_pack_versions() {
+        let paths = fixture("import-preview");
+        init(&paths).expect("initialize");
+        let input = sample_master_import();
+        let preview = preview_master_import(&paths, &input).expect("preview");
+        assert_eq!(preview["writes_database"], false);
+        assert_eq!(preview["executes_content"], false);
+        assert_eq!(preview["status"], "would_be_quarantined");
+        assert_eq!(
+            list_master_imports(&paths, 10).expect("empty quarantine")["total"],
+            0
+        );
+        let staged = stage_master_import_after_dashboard_auth(&paths, &input).expect("stage");
+        assert_eq!(staged["manifest_sha256"], preview["manifest_sha256"]);
+        assert!(matches!(
+            preview_master_import(&paths, &input),
+            Err(LkeError::Conflict(_))
+        ));
+        let _ = std::fs::remove_dir_all(paths.root);
     }
 
     #[test]
