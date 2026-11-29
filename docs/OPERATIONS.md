@@ -28,3 +28,10 @@ The same `lke serve` process also serves the local dashboard at `http://127.0.0.
 The dashboard's Retention maintenance panel only targets personal or project scopes. Preview uses an age threshold of 30–3650 days (default 365) and keeps at least 1–50 superseded revisions per node (default 5). It selects at most 200 candidates per batch, and reports revision text bytes as an estimate; shared evidence can reduce the actual bytes reclaimed. Current revisions, pinned nodes, open-conflict nodes, and revisions referenced by feedback, conflicts, or compaction history are excluded. Master is never eligible.
 
 Apply requires an unexpired owner-authenticated preview and its hash. The engine recomputes the exact candidate set and aborts if it changed, creates and validates a SQLite backup first, then deletes only the listed superseded revisions and evidence that has no remaining references. This is a permanent cleanup operation; retain the generated backup filename shown in the dashboard if rollback may be needed. There is no background retention scheduler.
+
+
+## Master Brain starter skills
+
+A fresh database stores the 15 original text-only starter candidates as inactive and keeps the 305 catalog topics as planned metadata. The dashboard lists the exact pack version and manifest hash. An owner may accept and activate the full bundled starter pack from the Master Brain panel; activation is a single transaction and validates the manifest, local-authored/text-only origin, dependency references, and acyclic requirements. `init` never activates skills.
+
+Agents need both a read grant for their Personal/Project scope and an explicit read grant for `master` before list/search/get/route tools can return active skills. Routing is deterministic, caps output at 8 KiB by default, and returns advisory text only. Skill metadata reports the repository license as undecided; do not redistribute the pack as a licensed artifact. Skill feedback is scoped to the project and cannot approve, activate, or change the truth state of a skill. No external skill packs or scripts are imported or executed by this slice.

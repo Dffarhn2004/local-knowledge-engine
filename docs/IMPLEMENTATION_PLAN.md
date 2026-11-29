@@ -52,8 +52,8 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 
 Development continues on `codex/phase-0-bootstrap`; `main` remains unchanged and no release has been created. The local execution environment has no Rust toolchain, so compilation and tests are verified by the repository's Linux/Windows GitHub Actions workflow.
 
-- The v1–v5 storage, MCP, session, dashboard, conflict, pin/feedback, and same-node compaction slices passed Linux and Windows CI in run 46319425199.
-- Schema v6 owner-triggered retention preview/apply is now implemented in the working branch. Its CI is pending; do not treat this slice as verified until the workflow completes.
+- The v1–v5 storage, MCP, session, dashboard, conflict, pin/feedback, and same-node compaction slices passed Linux and Windows CI in run 46319425199. Schema v6 retention preview/apply passed Linux and Windows CI in run 46320530495.
+- Schema v7 owner-reviewed starter skill activation and active-only MCP routing/feedback is implemented in the working branch. Its CI is pending; do not treat this slice as verified until the workflow completes.
 - The implementation uses only synthetic fixtures. No external skill packs, real project data, client configuration edits, or startup hooks have been applied.
 - Actual browser and Cursor/Codex/Claude Code compatibility, import/license governance, skill activation/routing, Windows installer packaging, and benchmark/release gates remain open.
 

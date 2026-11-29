@@ -85,6 +85,16 @@ struct CompactionDecisionInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SkillQuery {
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillActivationInput {
+    expected_manifest_sha256: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RetentionPreviewInput {
     scope_id: String,
     older_than_days: i64,
@@ -127,6 +137,11 @@ pub fn router(paths: DataPaths) -> Router {
         .route(
             "/api/v1/maintenance/retention/{plan_id}/apply",
             axum::routing::post(apply_retention),
+        )
+        .route("/api/v1/skills", get(skills))
+        .route(
+            "/api/v1/skills/activate",
+            axum::routing::post(activate_skills),
         )
         .route(
             "/api/v1/conflicts/{conflict_id}/resolve",
@@ -467,6 +482,36 @@ async fn undo_compaction(
     }
     match storage::undo_compaction_after_dashboard_auth(&s.paths, &q.scope_id, &id) {
         Ok(node) => Json(json!({"data":{"node":node,"undone":true}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn skills(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<SkillQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::master_skill_inventory(&s.paths, q.limit.unwrap_or(50)) {
+        Ok(inventory) => Json(json!({"data":inventory})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn activate_skills(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<SkillActivationInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::approve_bundled_skills_after_dashboard_auth(
+        &s.paths,
+        &input.expected_manifest_sha256,
+    ) {
+        Ok(inventory) => Json(json!({"data":inventory})).into_response(),
         Err(error) => store_error(error),
     }
 }

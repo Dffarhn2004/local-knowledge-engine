@@ -53,4 +53,4 @@ The repository is public and its license remains undecided. Public availability 
 - [Seed manifests](seeds/README.md): 15 original text-only starter skills and machine-readable catalog.
 - [Implementation handoff](docs/IMPLEMENTATION_HANDOFF.md): next-agent entry point.
 
-The offline seed catalog and local memory engine are present. The 15 starter skills remain inactive until owner review, no external pack has been downloaded or approved, and client compatibility is unverified. See the v0.2 roadmap extension.
+The offline seed catalog and local memory engine are present. The dashboard can review and explicitly activate the 15 original starter skills; fresh init leaves them inactive. No external pack has been downloaded or approved, and client compatibility is unverified. See the v0.2 roadmap extension.
