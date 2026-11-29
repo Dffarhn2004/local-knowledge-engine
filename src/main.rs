@@ -59,6 +59,28 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                 println!("{} revision {} {}", m.id, m.revision, m.state);
                 Ok(())
             }
+            Some("review") => {
+                let scope = arg(&mut a, "scope")?;
+                let id = arg(&mut a, "node id")?;
+                let revision = arg(&mut a, "revision")?.parse::<i64>().map_err(|_| error::LkeError::Input("revision must be integer".into()))?;
+                let mut token = Vec::new();
+                std::io::stdin().lock().take(1025).read_to_end(&mut token)?;
+                if token.len() > 1024 { return Err(error::LkeError::Input("owner token too long".into())); }
+                let token = std::str::from_utf8(&token).map_err(|_| error::LkeError::Input("owner token must be UTF-8".into()))?;
+                let m = storage::review(&paths::DataPaths::resolve()?, &scope, &id, revision, token.trim())?;
+                println!("reviewed {} revision {} is active",m.id,m.revision);
+                Ok(())
+            }
+            Some("relate") => {
+                let scope = arg(&mut a, "scope")?;
+                let source = arg(&mut a, "source node")?;
+                let target = arg(&mut a, "target node")?;
+                let relation = arg(&mut a, "relation")?;
+                let evidence = arg(&mut a, "evidence reference")?;
+                let edge = storage::relate(&paths::DataPaths::resolve()?,&scope,&source,&target,&relation,&evidence)?;
+                println!("edge {edge}");
+                Ok(())
+            }
             Some("get") => {
                 let s = arg(&mut a, "scope")?;
                 let id = arg(&mut a, "node id")?;

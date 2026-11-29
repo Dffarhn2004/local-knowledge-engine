@@ -338,6 +338,49 @@ pub fn search(
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
+
+fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
+    left.len() == right.len() && left.iter().zip(right).fold(0_u8, |diff,(a,b)| diff | (a ^ b)) == 0
+}
+pub fn review(p: &DataPaths, scope: &str, id: &str, revision: i64, owner_token: &str) -> Result<Memory,LkeError> {
+    let mut c = open(&p.database())?;
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let stored: Option<String> = t.query_row("SELECT value FROM metadata WHERE key='owner_token_sha256'",[],|r|r.get(0)).optional()?;
+    let supplied = sha(owner_token.as_bytes());
+    if !stored.as_deref().is_some_and(|v|constant_time_equal(v.as_bytes(),supplied.as_bytes())) {
+        return Err(LkeError::Input("owner token is invalid".into()));
+    }
+    let current: Option<i64> = t.query_row("SELECT revision FROM node_revisions WHERE scope_id=?1 AND node_id=?2 AND is_current=1",rusqlite::params![scope,id],|r|r.get(0)).optional()?;
+    let current = current.ok_or_else(||LkeError::NotFound("memory not found in scope".into()))?;
+    if current != revision { return Err(LkeError::Conflict(format!("stale revision; current is {current}"))); }
+    let n=now()?;
+    let evidence=Uuid::new_v4().to_string();
+    t.execute("INSERT INTO evidence VALUES(?1,?2,'owner-review',?3)",rusqlite::params![evidence,scope,n])?;
+    t.execute("INSERT INTO revision_evidence VALUES(?1,?2,?3,?4)",rusqlite::params![scope,id,revision,evidence])?;
+    t.execute("UPDATE node_revisions SET verification='owner_confirmed',state='active' WHERE scope_id=?1 AND node_id=?2 AND revision=?3 AND is_current=1",rusqlite::params![scope,id,revision])?;
+    t.execute("INSERT INTO audit_events VALUES(?1,?2,'memory.review',?3,?4,?5)",rusqlite::params![Uuid::new_v4().to_string(),scope,id,n,serde_json::json!({"revision":revision}).to_string()])?;
+    let result=get(p,scope,id)?;
+    t.commit()?;
+    Ok(result)
+}
+pub fn relate(p:&DataPaths,scope:&str,source:&str,target:&str,relation:&str,source_ref:&str)->Result<String,LkeError>{
+    const RELATIONS:&[&str]=&["contains","uses","depends_on","implements","satisfies","violates","affects","caused_by","resolved_by","verified_by","relates_to","documents","supersedes","contradicts","derived_from"];
+    if !RELATIONS.contains(&relation)||source_ref.trim().is_empty()||source_ref.len()>1024 {
+        return Err(LkeError::Input("invalid relation or evidence reference".into()));
+    }
+    if source==target&&relation!="relates_to"{return Err(LkeError::Input("self-edge only allowed for relates_to".into()));}
+    let (source,target)=if relation=="relates_to"&&source>target{(target,source)}else{(source,target)};
+    let mut c=open(&p.database())?;let t=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let endpoints:i64=t.query_row("SELECT count(*) FROM nodes WHERE scope_id=?1 AND id IN(?2,?3)",rusqlite::params![scope,source,target],|r|r.get(0))?;
+    if endpoints!=2{return Err(LkeError::NotFound("edge endpoint missing from scope".into()));}
+    let id=Uuid::new_v4().to_string();let eid=Uuid::new_v4().to_string();let n=now()?;
+    t.execute("INSERT INTO edges VALUES(?1,?2,?3,?4,?5,?6)",rusqlite::params![id,scope,source,target,relation,n])?;
+    t.execute("INSERT INTO evidence VALUES(?1,?2,?3,?4)",rusqlite::params![eid,scope,source_ref,n])?;
+    t.execute("INSERT INTO edge_evidence VALUES(?1,?2,?3)",rusqlite::params![scope,id,eid])?;
+    t.execute("INSERT INTO audit_events VALUES(?1,?2,'edge.create',?3,?4,?5)",rusqlite::params![Uuid::new_v4().to_string(),scope,id,n,serde_json::json!({"relation":relation}).to_string()])?;
+    t.commit()?;Ok(id)
+}
+
 pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
     let src = open(&p.database())?;
     let target = d.map(PathBuf::from).unwrap_or_else(|| {
