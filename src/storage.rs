@@ -376,7 +376,6 @@ pub struct SessionEndRequest {
     pub idempotency_key: String,
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MasterImportInput {
@@ -4720,7 +4719,6 @@ fn skill_value(skill: &ActiveSkill, include_content: bool) -> serde_json::Value 
     }
 }
 
-
 const MAX_MASTER_IMPORT_BYTES: usize = 256 * 1024;
 
 fn import_slug(value: &str, max_len: usize) -> bool {
@@ -4728,8 +4726,14 @@ fn import_slug(value: &str, max_len: usize) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-+".contains(&byte))
-        && value.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-        && value.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
 }
 
 fn safe_import_path(value: &str) -> bool {
@@ -4753,9 +4757,8 @@ fn valid_import_license(identifier: &str, text_sha256: Option<&str>) -> bool {
         && identifier
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b".-+".contains(&byte));
-    let text_hash_ok = text_sha256.is_none_or(|hash| {
-        hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-    });
+    let text_hash_ok = text_sha256
+        .is_none_or(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
     known
         && syntax
         && text_hash_ok
@@ -4783,7 +4786,9 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
         || input.skills.is_empty()
         || input.skills.len() > 20
     {
-        return Err(LkeError::Input("invalid or unsafe text-only skill import manifest".into()));
+        return Err(LkeError::Input(
+            "invalid or unsafe text-only skill import manifest".into(),
+        ));
     }
     let host = input
         .source_url
@@ -4791,7 +4796,9 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
         .and_then(|tail| tail.split('/').next())
         .unwrap_or("");
     if host.is_empty() || host.starts_with('.') || host.ends_with('.') {
-        return Err(LkeError::Input("skill source must be an HTTPS URL with a host".into()));
+        return Err(LkeError::Input(
+            "skill source must be an HTTPS URL with a host".into(),
+        ));
     }
     let mut ids = BTreeSet::new();
     let mut content_bytes = 0usize;
@@ -4804,9 +4811,13 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
             || skill.content_markdown.trim().is_empty()
             || skill.content_markdown.len() > 32 * 1024
             || !ids.insert(skill.id.clone())
-            || [skill.title.as_str(), skill.description.as_str(), skill.content_markdown.as_str()]
-                .iter()
-                .any(|value| sensitive(value))
+            || [
+                skill.title.as_str(),
+                skill.description.as_str(),
+                skill.content_markdown.as_str(),
+            ]
+            .iter()
+            .any(|value| sensitive(value))
             || ["<script", "<iframe", "<object", "<embed", "javascript:"]
                 .iter()
                 .any(|marker| skill.content_markdown.to_ascii_lowercase().contains(marker))
@@ -4818,14 +4829,20 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
             .saturating_add(skill.description.len())
             .saturating_add(skill.content_markdown.len());
         if content_bytes > 220 * 1024 {
-            return Err(LkeError::Quota("skill import content exceeds 220 KiB".into()));
+            return Err(LkeError::Quota(
+                "skill import content exceeds 220 KiB".into(),
+            ));
         }
     }
     let mut normalized = input.clone();
-    normalized.skills.sort_by(|left, right| left.id.cmp(&right.id));
+    normalized
+        .skills
+        .sort_by(|left, right| left.id.cmp(&right.id));
     let manifest = serde_json::to_string(&normalized)?;
     if manifest.len() > MAX_MASTER_IMPORT_BYTES {
-        return Err(LkeError::Quota("skill import manifest exceeds 256 KiB".into()));
+        return Err(LkeError::Quota(
+            "skill import manifest exceeds 256 KiB".into(),
+        ));
     }
     Ok(manifest)
 }
@@ -4846,7 +4863,9 @@ pub fn stage_master_import_after_dashboard_auth(
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     if count >= 100 || bytes.saturating_add(manifest_json.len() as i64) > 25 * 1024 * 1024 {
-        return Err(LkeError::Quota("Master import quarantine is at its bounded capacity".into()));
+        return Err(LkeError::Quota(
+            "Master import quarantine is at its bounded capacity".into(),
+        ));
     }
     let exists: bool = transaction.query_row(
         "SELECT EXISTS(SELECT 1 FROM master_imports WHERE pack_id=?1 AND version=?2)
@@ -4855,7 +4874,9 @@ pub fn stage_master_import_after_dashboard_auth(
         |row| row.get(0),
     )?;
     if exists {
-        return Err(LkeError::Conflict("this pack version is already staged or installed".into()));
+        return Err(LkeError::Conflict(
+            "this pack version is already staged or installed".into(),
+        ));
     }
     let created_at = now()?;
     transaction.execute(
@@ -4906,15 +4927,13 @@ pub fn stage_master_import_after_dashboard_auth(
     }))
 }
 
-pub fn list_master_imports(
-    p: &DataPaths,
-    limit: usize,
-) -> Result<serde_json::Value, LkeError> {
+pub fn list_master_imports(p: &DataPaths, limit: usize) -> Result<serde_json::Value, LkeError> {
     if !(1..=50).contains(&limit) {
         return Err(LkeError::Input("import list limit must be 1–50".into()));
     }
     let connection = open(&p.database())?;
-    let total: i64 = connection.query_row("SELECT count(*) FROM master_imports", [], |row| row.get(0))?;
+    let total: i64 =
+        connection.query_row("SELECT count(*) FROM master_imports", [], |row| row.get(0))?;
     let mut statement = connection.prepare(
         "SELECT import_id,pack_id,version,source_url,upstream_revision,source_path,
                 license_identifier,license_text_sha256,manifest_sha256,status,
@@ -4954,21 +4973,61 @@ pub fn get_master_import_after_dashboard_auth(
         return Err(LkeError::Input("invalid import ID".into()));
     }
     let connection = open(&p.database())?;
-    let row: Option<(String,String,String,String,String,String,String,Option<String>,String,String,Option<String>,i64,Option<i64>)> =
-        connection.query_row(
+    let row: Option<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+        i64,
+        Option<i64>,
+    )> = connection
+        .query_row(
             "SELECT import_id,pack_id,version,source_url,upstream_revision,source_path,
                     license_identifier,license_text_sha256,manifest_json,manifest_sha256,
                     status,created_at,reviewed_at
              FROM master_imports WHERE import_id=?1",
             [import_id],
-            |row| Ok((
-                row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,
-                row.get(6)?,row.get(7)?,row.get(8)?,row.get(9)?,row.get(10)?,row.get(11)?,row.get(12)?
-            )),
-        ).optional()?;
-    let (id,pack_id,version,source_url,upstream_revision,source_path,license_identifier,
-        license_text_sha256,manifest_json,manifest_sha256,status,created_at,reviewed_at) =
-        row.ok_or_else(||LkeError::NotFound("skill import not found".into()))?;
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                    row.get(9)?,
+                    row.get(10)?,
+                    row.get(11)?,
+                    row.get(12)?,
+                ))
+            },
+        )
+        .optional()?;
+    let (
+        id,
+        pack_id,
+        version,
+        source_url,
+        upstream_revision,
+        source_path,
+        license_identifier,
+        license_text_sha256,
+        manifest_json,
+        manifest_sha256,
+        status,
+        created_at,
+        reviewed_at,
+    ) = row.ok_or_else(|| LkeError::NotFound("skill import not found".into()))?;
     let manifest: serde_json::Value = serde_json::from_str(&manifest_json)?;
     Ok(serde_json::json!({
         "import_id":id,
@@ -4998,45 +5057,68 @@ pub fn review_master_import_after_dashboard_auth(
 ) -> Result<serde_json::Value, LkeError> {
     if import_id.len() > 128
         || expected_manifest_sha256.len() != 64
-        || !expected_manifest_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
-        || !["approve","reject"].contains(&decision)
+        || !expected_manifest_sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+        || !["approve", "reject"].contains(&decision)
         || notes.is_some_and(|value| value.len() > 1000 || sensitive(value))
     {
         return Err(LkeError::Input("invalid skill import review".into()));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let row: Option<(String,String,Option<String>,String)> = transaction.query_row(
-        "SELECT manifest_sha256,license_identifier,license_text_sha256,status
+    let row: Option<(String, String, Option<String>, String)> = transaction
+        .query_row(
+            "SELECT manifest_sha256,license_identifier,license_text_sha256,status
            FROM master_imports WHERE import_id=?1",
-        [import_id],
-        |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
-    ).optional()?;
-    let (manifest_sha256,license_identifier,license_text_sha256,status) =
-        row.ok_or_else(||LkeError::NotFound("skill import not found".into()))?;
+            [import_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let (manifest_sha256, license_identifier, license_text_sha256, status) =
+        row.ok_or_else(|| LkeError::NotFound("skill import not found".into()))?;
     if manifest_sha256 != expected_manifest_sha256 || status != "quarantined" {
-        return Err(LkeError::Conflict("import changed or is no longer awaiting review".into()));
+        return Err(LkeError::Conflict(
+            "import changed or is no longer awaiting review".into(),
+        ));
     }
     if decision == "approve"
-        && (!license_reviewed || !valid_import_license(&license_identifier,license_text_sha256.as_deref()))
+        && (!license_reviewed
+            || !valid_import_license(&license_identifier, license_text_sha256.as_deref()))
     {
         return Err(LkeError::Input("approval requires an owner-confirmed recognized license and any required license text hash".into()));
     }
-    let next_status = if decision == "approve" { "approved_pending_activation" } else { "rejected" };
+    let next_status = if decision == "approve" {
+        "approved_pending_activation"
+    } else {
+        "rejected"
+    };
     let at = now()?;
     let notes_json = notes.map(str::to_owned);
     let changed = transaction.execute(
         "UPDATE master_imports SET status=?1,review_notes=?2,reviewed_at=?3
          WHERE import_id=?4 AND manifest_sha256=?5 AND status='quarantined'",
-        rusqlite::params![next_status,notes_json,at,import_id,expected_manifest_sha256],
+        rusqlite::params![
+            next_status,
+            notes_json,
+            at,
+            import_id,
+            expected_manifest_sha256
+        ],
     )?;
     if changed != 1 {
-        return Err(LkeError::Conflict("import review lost a concurrent update".into()));
+        return Err(LkeError::Conflict(
+            "import review lost a concurrent update".into(),
+        ));
     }
     audit(
         &transaction,
         "master",
-        if decision == "approve" {"master_import_license_approved"} else {"master_import_rejected"},
+        if decision == "approve" {
+            "master_import_license_approved"
+        } else {
+            "master_import_rejected"
+        },
         import_id,
         at,
         &serde_json::json!({
@@ -5044,7 +5126,8 @@ pub fn review_master_import_after_dashboard_auth(
             "license_reviewed":license_reviewed,
             "notes_present":notes.is_some(),
             "result":next_status
-        }).to_string(),
+        })
+        .to_string(),
     )?;
     transaction.commit()?;
     Ok(serde_json::json!({
@@ -7221,15 +7304,23 @@ mod tests {
         let id = staged["import_id"].as_str().expect("import ID");
         let hash = staged["manifest_sha256"].as_str().expect("hash");
         let detail = get_master_import_after_dashboard_auth(&paths, id).expect("detail");
-        assert_eq!(detail["manifest"]["skills"].as_array().map(Vec::len), Some(1));
+        assert_eq!(
+            detail["manifest"]["skills"].as_array().map(Vec::len),
+            Some(1)
+        );
         assert!(matches!(
             review_master_import_after_dashboard_auth(
-                &paths,id,hash,"approve",true,Some("Reviewed")
+                &paths,
+                id,
+                hash,
+                "approve",
+                true,
+                Some("Reviewed")
             ),
             Err(LkeError::Input(_))
         ));
-        let still_quarantined =
-            get_master_import_after_dashboard_auth(&paths, id).expect("unchanged after failed review");
+        let still_quarantined = get_master_import_after_dashboard_auth(&paths, id)
+            .expect("unchanged after failed review");
         assert_eq!(still_quarantined["status"], "quarantined");
         let _ = std::fs::remove_dir_all(paths.root);
     }
@@ -7243,7 +7334,14 @@ mod tests {
         let id = staged["import_id"].as_str().expect("import ID");
         let hash = staged["manifest_sha256"].as_str().expect("hash");
         assert!(matches!(
-            review_master_import_after_dashboard_auth(&paths,id,&"0".repeat(64),"approve",true,None),
+            review_master_import_after_dashboard_auth(
+                &paths,
+                id,
+                &"0".repeat(64),
+                "approve",
+                true,
+                None
+            ),
             Err(LkeError::Conflict(_))
         ));
         let approved = review_master_import_after_dashboard_auth(
@@ -7266,5 +7364,4 @@ mod tests {
         assert!(matches!(duplicate, Err(LkeError::Conflict(_))));
         let _ = std::fs::remove_dir_all(paths.root);
     }
-
 }
