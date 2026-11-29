@@ -400,6 +400,21 @@ pub struct MasterImportSkill {
 }
 
 type HandoverRow = (String, String, Option<String>, Option<String>, String, i64);
+type MasterImportRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    i64,
+    Option<i64>,
+);
 
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -4973,21 +4988,7 @@ pub fn get_master_import_after_dashboard_auth(
         return Err(LkeError::Input("invalid import ID".into()));
     }
     let connection = open(&p.database())?;
-    let row: Option<(
-        String,
-        String,
-        String,
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-        String,
-        String,
-        Option<String>,
-        i64,
-        Option<i64>,
-    )> = connection
+    let row: Option<MasterImportRow> = connection
         .query_row(
             "SELECT import_id,pack_id,version,source_url,upstream_revision,source_path,
                     license_identifier,license_text_sha256,manifest_json,manifest_sha256,
