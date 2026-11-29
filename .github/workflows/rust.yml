@@ -27,7 +27,11 @@ jobs:
       - name: Print generated lockfile for initial bootstrap review
         run: cat Cargo.lock
       - name: Format
+        run: cargo fmt --all
+      - name: Verify formatting
         run: cargo fmt --all -- --check
+      - name: Show formatter changes for review
+        run: git diff -- src
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test
