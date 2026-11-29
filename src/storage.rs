@@ -821,9 +821,7 @@ fn validate_session_summary(value: &serde_json::Value) -> Result<String, LkeErro
             if items.len() > 20
                 || items.iter().any(|item| {
                     item.as_str().is_none_or(|text| {
-                        text.len() > 512
-                            || text.chars().any(char::is_control)
-                            || sensitive(text)
+                        text.len() > 512 || text.chars().any(char::is_control) || sensitive(text)
                     })
                 })
             {
@@ -850,8 +848,7 @@ fn validate_session_summary(value: &serde_json::Value) -> Result<String, LkeErro
             let text = value.as_str().ok_or_else(|| {
                 LkeError::Input(format!("session summary {field} must be a commit hash"))
             })?;
-            if !(7..=64).contains(&text.len())
-                || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
+            if !(7..=64).contains(&text.len()) || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
             {
                 return Err(LkeError::Input(format!(
                     "session summary {field} is invalid"
@@ -877,10 +874,7 @@ fn validate_session_summary(value: &serde_json::Value) -> Result<String, LkeErro
                 let text = value.as_str().ok_or_else(|| {
                     LkeError::Input(format!("session validation {field} must be a string"))
                 })?;
-                if text.len() > max_len
-                    || text.chars().any(char::is_control)
-                    || sensitive(text)
-                {
+                if text.len() > max_len || text.chars().any(char::is_control) || sensitive(text) {
                     return Err(LkeError::Input(
                         "session validation text exceeds its limit".into(),
                     ));
@@ -891,8 +885,7 @@ fn validate_session_summary(value: &serde_json::Value) -> Result<String, LkeErro
             let text = value.as_str().ok_or_else(|| {
                 LkeError::Input("session validation commit must be a hash".into())
             })?;
-            if !(7..=64).contains(&text.len())
-                || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
+            if !(7..=64).contains(&text.len()) || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
             {
                 return Err(LkeError::Input(
                     "session validation commit is invalid".into(),
