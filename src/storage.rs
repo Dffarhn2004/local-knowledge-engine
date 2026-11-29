@@ -417,6 +417,15 @@ type MasterImportRow = (
     i64,
     Option<i64>,
 );
+type MasterImportActivationRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+);
 
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -5149,15 +5158,7 @@ fn activate_master_import_in_transaction(
     expected_manifest_sha256: &str,
     at: i64,
 ) -> Result<serde_json::Value, LkeError> {
-    let row: Option<(
-        String,
-        String,
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-    )> = transaction
+    let row: Option<MasterImportActivationRow> = transaction
         .query_row(
             "SELECT pack_id,version,manifest_json,manifest_sha256,status,
                         license_identifier,license_text_sha256
