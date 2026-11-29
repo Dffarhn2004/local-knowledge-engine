@@ -166,7 +166,9 @@ fn memory_view(paths: &DataPaths, memory: storage::Memory) -> Result<MemoryView,
 
 fn validate_request_id(request_id: Option<&str>) -> Result<(), LkeError> {
     if request_id.is_some_and(|value| value.len() > 128 || value.chars().any(char::is_control)) {
-        Err(LkeError::Input("request_id must be at most 128 printable characters".into()))
+        Err(LkeError::Input(
+            "request_id must be at most 128 printable characters".into(),
+        ))
     } else {
         Ok(())
     }
@@ -224,7 +226,7 @@ impl LkeMcpServer {
                     })),
                     Err(error) => tool_error(&error),
                 }
-            },
+            }
             Err(error) => tool_error(&error),
         }
     }
@@ -239,7 +241,9 @@ impl LkeMcpServer {
         match storage::get(&self.paths, &input.project_id, &input.node_id)
             .and_then(|item| memory_view(&self.paths, item))
         {
-            Ok(item) => success(json!({"schema_version":1,"item":item,"request_id":input.request_id})),
+            Ok(item) => {
+                success(json!({"schema_version":1,"item":item,"request_id":input.request_id}))
+            }
             Err(error) => tool_error(&error),
         }
     }
@@ -290,7 +294,9 @@ impl LkeMcpServer {
             &input.evidence_ref,
             &input.idempotency_key,
         ) {
-            Ok(edge_id) => success(json!({"edge_id": edge_id, "status": "created_or_existing","request_id":input.request_id})),
+            Ok(edge_id) => success(
+                json!({"edge_id": edge_id, "status": "created_or_existing","request_id":input.request_id}),
+            ),
             Err(error) => tool_error(&error),
         }
     }

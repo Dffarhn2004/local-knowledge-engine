@@ -853,7 +853,14 @@ pub fn write_as(p: &DataPaths, actor: &str, i: Write) -> Result<Memory, LkeError
     };
     t.execute(
         "INSERT INTO idempotency VALUES(?1,?2,?3,?4,?5,?6)",
-        rusqlite::params![i.scope, actor, i.idempotency_key, h, serde_json::to_string(&m)?, n],
+        rusqlite::params![
+            i.scope,
+            actor,
+            i.idempotency_key,
+            h,
+            serde_json::to_string(&m)?,
+            n
+        ],
     )?;
     audit(
         &t,
@@ -925,7 +932,11 @@ pub fn memory_details(
          ORDER BY e.created_at,e.id LIMIT 21",
     )?;
     let rows = statement.query_map(rusqlite::params![scope, node_id, revision], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
     })?;
     let mut node_type = None;
     let mut verification = None;
@@ -941,7 +952,8 @@ pub fn memory_details(
         }
     }
     Ok(MemoryDetails {
-        node_type: node_type.ok_or_else(|| LkeError::NotFound("memory revision not found".into()))?,
+        node_type: node_type
+            .ok_or_else(|| LkeError::NotFound("memory revision not found".into()))?,
         verification: verification.unwrap_or_else(|| "observed".into()),
         sources,
     })
@@ -1074,7 +1086,16 @@ pub fn relate(
     source_ref: &str,
 ) -> Result<String, LkeError> {
     let key = sha(serde_json::to_vec(&(scope, source, target, relation, source_ref))?.as_slice());
-    relate_as(p, "owner-cli", scope, source, target, relation, source_ref, &key)
+    relate_as(
+        p,
+        "owner-cli",
+        scope,
+        source,
+        target,
+        relation,
+        source_ref,
+        &key,
+    )
 }
 
 pub fn relate_as(
@@ -1088,9 +1109,21 @@ pub fn relate_as(
     idempotency_key: &str,
 ) -> Result<String, LkeError> {
     const RELATIONS: &[&str] = &[
-        "contains", "uses", "depends_on", "implements", "satisfies", "violates",
-        "affects", "caused_by", "resolved_by", "verified_by", "relates_to",
-        "documents", "supersedes", "contradicts", "derived_from",
+        "contains",
+        "uses",
+        "depends_on",
+        "implements",
+        "satisfies",
+        "violates",
+        "affects",
+        "caused_by",
+        "resolved_by",
+        "verified_by",
+        "relates_to",
+        "documents",
+        "supersedes",
+        "contradicts",
+        "derived_from",
     ];
     if actor.trim().is_empty()
         || actor.len() > 128
@@ -1105,7 +1138,9 @@ pub fn relate_as(
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
     {
-        return Err(LkeError::Input("invalid relation or evidence reference".into()));
+        return Err(LkeError::Input(
+            "invalid relation or evidence reference".into(),
+        ));
     }
     if source == target && relation != "relates_to" {
         return Err(LkeError::Input(
@@ -1117,7 +1152,9 @@ pub fn relate_as(
     } else {
         (source, target)
     };
-    let hash = sha(&serde_json::to_vec(&(scope, source, target, relation, source_ref))?);
+    let hash = sha(&serde_json::to_vec(&(
+        scope, source, target, relation, source_ref,
+    ))?);
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let old: Option<(String, String)> = t
