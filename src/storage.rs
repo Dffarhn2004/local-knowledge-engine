@@ -5137,6 +5137,100 @@ pub fn get_master_import_after_dashboard_auth(
     }))
 }
 
+pub fn revise_master_import_after_dashboard_auth(
+    p: &DataPaths,
+    import_id: &str,
+    expected_manifest_sha256: &str,
+    input: &MasterImportInput,
+) -> Result<serde_json::Value, LkeError> {
+    if import_id.len() > 128
+        || expected_manifest_sha256.len() != 64
+        || !expected_manifest_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(LkeError::Input("invalid quarantined import revision request".into()));
+    }
+    let manifest_json = validate_master_import(input)?;
+    let new_hash = sha(manifest_json.as_bytes());
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current: Option<(String,String,String,String,i64)> = transaction.query_row(
+        "SELECT pack_id,version,manifest_sha256,status,length(CAST(manifest_json AS BLOB))
+         FROM master_imports WHERE import_id=?1",
+        [import_id],
+        |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)),
+    ).optional()?;
+    let (pack_id,version,current_hash,status,current_bytes)=current
+        .ok_or_else(||LkeError::NotFound("skill import not found".into()))?;
+    if current_hash!=expected_manifest_sha256 || status!="quarantined" {
+        return Err(LkeError::Conflict("only the exact quarantined manifest can be revised".into()));
+    }
+    if input.pack_id!=pack_id || input.version!=version {
+        return Err(LkeError::Input("a quarantined correction must retain its pack ID and version".into()));
+    }
+    let reserved_pack_id: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND origin<>'external')",
+        [&pack_id],
+        |row|row.get(0),
+    )?;
+    if reserved_pack_id {
+        return Err(LkeError::Conflict("external imports cannot replace bundled or local Master packs".into()));
+    }
+    let total_bytes:i64=transaction.query_row(
+        "SELECT COALESCE(sum(length(CAST(manifest_json AS BLOB))),0) FROM master_imports",
+        [],
+        |row|row.get(0),
+    )?;
+    if total_bytes
+        .saturating_sub(current_bytes)
+        .saturating_add(manifest_json.len() as i64)
+        > 25*1024*1024
+    {
+        return Err(LkeError::Quota("Master import quarantine is at its bounded capacity".into()));
+    }
+    let at=now()?;
+    let changed=transaction.execute(
+        "UPDATE master_imports SET
+             source_url=?1,upstream_revision=?2,source_path=?3,license_identifier=?4,
+             license_text_sha256=?5,manifest_json=?6,manifest_sha256=?7,
+             review_notes=NULL,reviewed_at=NULL
+         WHERE import_id=?8 AND manifest_sha256=?9 AND status='quarantined'",
+        rusqlite::params![
+            input.source_url,input.upstream_revision,input.source_path,input.license_identifier,
+            input.license_text_sha256,manifest_json,new_hash,import_id,expected_manifest_sha256
+        ],
+    )?;
+    if changed!=1 {
+        return Err(LkeError::Conflict("quarantined import changed during correction".into()));
+    }
+    audit(
+        &transaction,
+        "master",
+        "master_import_manifest_revised",
+        import_id,
+        at,
+        &serde_json::json!({
+            "previous_manifest_sha256":current_hash,
+            "manifest_sha256":new_hash,
+            "pack_id":pack_id,
+            "version":version
+        }).to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(serde_json::json!({
+        "import_id":import_id,
+        "pack_id":pack_id,
+        "version":version,
+        "manifest_sha256":new_hash,
+        "status":"quarantined",
+        "license_candidate_eligible":valid_import_license(
+            &input.license_identifier,
+            input.license_text_sha256.as_deref()
+        ),
+        "requires_new_review":true,
+        "active":false
+    }))
+}
+
 pub fn review_master_import_after_dashboard_auth(
     p: &DataPaths,
     import_id: &str,
@@ -7790,6 +7884,26 @@ mod tests {
         let still_quarantined = get_master_import_after_dashboard_auth(&paths, id)
             .expect("unchanged after failed review");
         assert_eq!(still_quarantined["status"], "quarantined");
+        let mut corrected = input.clone();
+        corrected.license_identifier = "MIT".into();
+        let revised = revise_master_import_after_dashboard_auth(&paths, id, hash, &corrected)
+            .expect("correct manifest license while quarantined");
+        let revised_hash = revised["manifest_sha256"].as_str().expect("revised hash");
+        assert_ne!(hash, revised_hash);
+        assert!(matches!(
+            review_master_import_after_dashboard_auth(&paths, id, hash, "approve", true, None),
+            Err(LkeError::Conflict(_))
+        ));
+        let approved = review_master_import_after_dashboard_auth(
+            &paths,
+            id,
+            revised_hash,
+            "approve",
+            true,
+            Some("Verified the corrected license"),
+        )
+        .expect("review corrected manifest");
+        assert_eq!(approved["status"], "approved_pending_activation");
         let _ = std::fs::remove_dir_all(paths.root);
     }
 
