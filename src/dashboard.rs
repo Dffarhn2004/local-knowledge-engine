@@ -1,0 +1,183 @@
+use crate::{error::LkeError, paths::DataPaths, storage};
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const HOST: &str = "127.0.0.1:7890";
+const ORIGIN: &str = "http://127.0.0.1:7890";
+const SESSION_TTL: Duration = Duration::from_secs(1800);
+
+#[derive(Clone)]
+struct StateData {
+    paths: DataPaths,
+    sessions: Arc<Mutex<Sessions>>,
+}
+#[derive(Default)]
+struct Sessions {
+    values: HashMap<String, OwnerSession>,
+    attempts: VecDeque<Instant>,
+}
+struct OwnerSession {
+    csrf: String,
+    csrf_hash: String,
+    expires: Instant,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login { token: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopeQuery { scope_id: String, offset: Option<usize>, limit: Option<usize> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review { scope_id: String, expected_revision: i64 }
+
+pub fn router(paths: DataPaths) -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/health", get(health))
+        .route("/api/v1/session", get(session).post(login).delete(logout))
+        .route("/api/v1/projects", get(projects))
+        .route("/api/v1/stats", get(stats))
+        .route("/api/v1/graph", get(graph))
+        .route("/api/v1/nodes/{node_id}", get(node))
+        .route("/api/v1/nodes/{node_id}/review", axum::routing::post(review))
+        .layer(DefaultBodyLimit::max(4096))
+        .with_state(StateData { paths, sessions: Arc::new(Mutex::new(Sessions::default())) })
+}
+
+fn browser_ok(h: &HeaderMap) -> bool {
+    h.get(header::HOST).and_then(|v| v.to_str().ok()) == Some(HOST)
+        && h.get(header::ORIGIN).and_then(|v| v.to_str().ok()).is_none_or(|v| v == ORIGIN)
+}
+fn index(h: HeaderMap) -> Response {
+    if !browser_ok(&h) { return err(StatusCode::FORBIDDEN,"FORBIDDEN","request not allowed"); }
+    ([
+        (header::CONTENT_TYPE,"text/html; charset=utf-8"),
+        (header::CACHE_CONTROL,"no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS,"nosniff"),
+        (header::CONTENT_SECURITY_POLICY,"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
+    ], include_str!("../assets/dashboard.html")).into_response()
+}
+fn health(h: HeaderMap) -> Response {
+    if !browser_ok(&h) { return err(StatusCode::FORBIDDEN,"FORBIDDEN","request not allowed"); }
+    Json(json!({"status":"ok"})).into_response()
+}
+fn hash(s: &str) -> String { format!("{:x}", Sha256::digest(s.as_bytes())) }
+fn ct(a: &[u8], b: &[u8]) -> bool {
+    a.len()==b.len() && a.iter().zip(b).fold(0_u8,|x,(a,b)|x|(a^b))==0
+}
+fn cookie(h: &HeaderMap) -> Option<&str> {
+    h.get(header::COOKIE)?.to_str().ok()?.split(';')
+        .filter_map(|p|p.trim().split_once('='))
+        .find_map(|(k,v)|(k=="lke_owner").then_some(v))
+}
+fn auth(s: &StateData,h: &HeaderMap,csrf: bool)->Result<String,StatusCode>{
+    if !browser_ok(h) { return Err(StatusCode::FORBIDDEN); }
+    let raw=cookie(h).ok_or(StatusCode::UNAUTHORIZED)?;
+    if raw.len()!=64 || !raw.bytes().all(|b|b.is_ascii_hexdigit()){return Err(StatusCode::UNAUTHORIZED)}
+    let key=hash(raw); let now=Instant::now();
+    let mut sessions=s.sessions.lock().map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    sessions.values.retain(|_,v|now<v.expires);
+    let session=sessions.values.get_mut(&key).ok_or(StatusCode::UNAUTHORIZED)?;
+    if csrf {
+        let supplied=h.get("x-lke-csrf").and_then(|v|v.to_str().ok()).ok_or(StatusCode::FORBIDDEN)?;
+        if !ct(session.csrf_hash.as_bytes(),hash(supplied).as_bytes()){return Err(StatusCode::FORBIDDEN)}
+    }
+    session.expires=now+SESSION_TTL; Ok(key)
+}
+fn random_hex()->Result<String,()>{
+    let mut b=[0_u8;32];getrandom::getrandom(&mut b).map_err(|_|())?;
+    Ok(b.iter().map(|x|format!("{x:02x}")).collect())
+}
+async fn login(State(s):State<StateData>,h:HeaderMap,Json(input):Json<Login>)->Response{
+    if !browser_ok(&h){return err(StatusCode::FORBIDDEN,"FORBIDDEN","request not allowed")}
+    {
+        let mut sessions=match s.sessions.lock(){Ok(v)=>v,Err(_)=>return err500()};
+        let now=Instant::now();
+        while sessions.attempts.front().is_some_and(|v|now.duration_since(*v)>=Duration::from_secs(60)){sessions.attempts.pop_front();}
+        if sessions.attempts.len()>=5{return err(StatusCode::TOO_MANY_REQUESTS,"RATE_LIMITED","too many login attempts")}
+        sessions.attempts.push_back(now);
+    }
+    if input.token.is_empty()||input.token.len()>1024{return err(StatusCode::UNAUTHORIZED,"UNAUTHENTICATED","owner login required")}
+    match storage::owner_token_matches(&s.paths,&input.token){
+        Ok(true)=>{},Ok(false)=>return err(StatusCode::UNAUTHORIZED,"UNAUTHENTICATED","owner login required"),Err(_)=>return err500()
+    }
+    let token=match random_hex(){Ok(v)=>v,Err(())=>return err500()};
+    let csrf=match random_hex(){Ok(v)=>v,Err(())=>return err500()};
+    let key=hash(&token);let now=Instant::now();
+    let mut sessions=match s.sessions.lock(){Ok(v)=>v,Err(_)=>return err500()};
+    sessions.values.retain(|_,v|now<v.expires);
+    if sessions.values.len()>=128 {
+        if let Some(old)=sessions.values.iter().min_by_key(|(_,v)|v.expires).map(|(k,_)|k.clone()){sessions.values.remove(&old);}
+    }
+    sessions.values.insert(key,OwnerSession{csrf_hash:hash(&csrf),csrf:csrf.clone(),expires:now+SESSION_TTL});
+    drop(sessions);
+    let mut r=Json(json!({"data":{"authenticated":true,"csrf_token":csrf,"expires_in_seconds":SESSION_TTL.as_secs()}})).into_response();
+    let cookie=match HeaderValue::from_str(&format!("lke_owner={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",SESSION_TTL.as_secs())){Ok(v)=>v,Err(_)=>return err500()};
+    r.headers_mut().insert(header::SET_COOKIE,cookie);r.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));r
+}
+async fn session(State(s):State<StateData>,h:HeaderMap)->Response{
+    let key=match auth(&s,&h,false){Ok(v)=>v,Err(v)=>return status_error(v)};
+    let values=match s.sessions.lock(){Ok(v)=>v,Err(_)=>return err500()};
+    match values.values.get(&key){Some(v)=>Json(json!({"data":{"authenticated":true,"csrf_token":v.csrf,"expires_in_seconds":SESSION_TTL.as_secs()}})).into_response(),None=>status_error(StatusCode::UNAUTHORIZED)}
+}
+async fn logout(State(s):State<StateData>,h:HeaderMap)->Response{
+    let key=match auth(&s,&h,true){Ok(v)=>v,Err(v)=>return status_error(v)};
+    let mut values=match s.sessions.lock(){Ok(v)=>v,Err(_)=>return err500()};values.values.remove(&key);drop(values);
+    let mut r=Json(json!({"data":{"authenticated":false}})).into_response();
+    r.headers_mut().insert(header::SET_COOKIE,HeaderValue::from_static("lke_owner=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"));r
+}
+async fn projects(State(s):State<StateData>,h:HeaderMap)->Response{
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    match storage::project_list(&s.paths){Ok(v)=>Json(json!({"data":v.into_iter().map(|p|json!({"project_id":p.id,"scope_id":p.scope,"name":p.name})).collect::<Vec<Value>>()})).into_response(),Err(e)=>store_error(e)}
+}
+async fn stats(State(s):State<StateData>,h:HeaderMap)->Response{
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    match storage::dashboard_stats(&s.paths){Ok(v)=>Json(json!({"data":v})).into_response(),Err(e)=>store_error(e)}
+}
+async fn graph(State(s):State<StateData>,h:HeaderMap,Query(q):Query<ScopeQuery>)->Response{
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    match storage::dashboard_graph_page(&s.paths,&q.scope_id,q.offset.unwrap_or(0),q.limit.unwrap_or(50)){Ok(v)=>Json(json!({"data":v})).into_response(),Err(e)=>store_error(e)}
+}
+async fn node(State(s):State<StateData>,h:HeaderMap,Path(id):Path<String>,Query(q):Query<ScopeQuery>)->Response{
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    let n=match storage::get(&s.paths,&q.scope_id,&id){Ok(v)=>v,Err(e)=>return store_error(e)};
+    let d=match storage::memory_details(&s.paths,&q.scope_id,&id,n.revision){Ok(v)=>v,Err(e)=>return store_error(e)};
+    let history=match storage::node_revisions(&s.paths,&q.scope_id,&id,5){Ok(v)=>v.into_iter().map(|r|json!({"revision":r.revision,"title":r.title,"status":r.status,"verification":r.verification,"created_at":r.created_at,"sources":r.sources.into_iter().take(3).map(|s|s.chars().take(200).collect::<String>()).collect::<Vec<_>>()})).collect::<Vec<Value>>(),Err(e)=>return store_error(e)};
+    let sources=d.sources.into_iter().take(5).map(|v|v.chars().take(200).collect::<String>()).collect::<Vec<_>>();
+    Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history}})).into_response()
+}
+async fn review(State(s):State<StateData>,h:HeaderMap,Path(id):Path<String>,Query(q):Query<ScopeQuery>,Json(input):Json<Review>)->Response{
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    if q.scope_id!=input.scope_id{return err(StatusCode::BAD_REQUEST,"INVALID_ARGUMENT","scope mismatch")}
+    match storage::review_after_dashboard_auth(&s.paths,&q.scope_id,&id,input.expected_revision){Ok(v)=>Json(json!({"data":{"node":v}})).into_response(),Err(e)=>store_error(e)}
+}
+fn store_error(e:LkeError)->Response{
+    match e{
+        LkeError::Input(_)=>err(StatusCode::BAD_REQUEST,"INVALID_ARGUMENT","request is invalid"),
+        LkeError::NotFound(_)=>err(StatusCode::NOT_FOUND,"NOT_FOUND","resource not found"),
+        LkeError::Conflict(_)=>err(StatusCode::CONFLICT,"VERSION_CONFLICT","record changed; refresh and retry"),
+        LkeError::Forbidden(_)=>err(StatusCode::FORBIDDEN,"FORBIDDEN","access denied"),
+        LkeError::Quota(_)=>err(StatusCode::INSUFFICIENT_STORAGE,"QUOTA_EXCEEDED","storage quota reached"),
+        _=>err500()
+    }
+}
+fn err500()->Response{err(StatusCode::INTERNAL_SERVER_ERROR,"STORAGE_ERROR","request could not be completed")}
+fn status_error(s:StatusCode)->Response{
+    let (c,m)=match s{StatusCode::UNAUTHORIZED=>("UNAUTHENTICATED","owner login required"),StatusCode::FORBIDDEN=>("FORBIDDEN","request not allowed"),StatusCode::TOO_MANY_REQUESTS=>("RATE_LIMITED","retry after a short delay"),_=>("STORAGE_ERROR","request could not be completed")};err(s,c,m)
+}
+fn err(s:StatusCode,c:&str,m:&str)->Response{(s,Json(json!({"error":{"code":c,"message":m}}))).into_response()}
