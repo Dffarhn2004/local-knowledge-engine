@@ -128,6 +128,27 @@ struct ConflictListInput {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct CompactionProposeInput {
+    project_id: String,
+    node_id: String,
+    expected_revision: i64,
+    input_revisions: Vec<i64>,
+    proposed_title: String,
+    proposed_content: String,
+    idempotency_key: String,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PendingCompactionsInput {
+    project_id: String,
+    limit: Option<usize>,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct FeedbackInput {
     project_id: String,
     node_id: String,
@@ -633,6 +654,80 @@ impl LkeMcpServer {
                 "items": items,
                 "request_id": input.request_id
             })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Propose a bounded same-node revision consolidation. This is an untrusted proposal; an owner must review it in the dashboard before it changes memory.")]
+    fn propose_compaction(
+        &self,
+        Parameters(input): Parameters<CompactionProposeInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        match storage::propose_compaction(
+            &self.paths,
+            &self.auth.agent_id,
+            storage::CompactionWrite {
+                scope_id: input.project_id,
+                node_id: input.node_id,
+                expected_revision: input.expected_revision,
+                input_revisions: input.input_revisions,
+                proposed_title: input.proposed_title,
+                proposed_content: input.proposed_content,
+                idempotency_key: input.idempotency_key,
+            },
+        ) {
+            Ok(plan) => success(json!({
+                "schema_version":1,
+                "plan_id":plan.id,
+                "scope_id":plan.scope_id,
+                "node_id":plan.node_id,
+                "expected_revision":plan.expected_revision,
+                "input_revisions":plan.input_revisions,
+                "expected_hash":plan.expected_hash,
+                "state":plan.state,
+                "expires_at":plan.expires_at,
+                "request_id":input.request_id
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "List bounded pending compaction proposals for an authorized project. Full proposal content remains in the owner dashboard.")]
+    fn get_pending_compactions(
+        &self,
+        Parameters(input): Parameters<PendingCompactionsInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        let limit=input.limit.unwrap_or(10);
+        if !(1..=20).contains(&limit) {
+            return tool_error(&LkeError::Input("compaction limit must be 1–20".into()));
+        }
+        match storage::list_compaction_plans(&self.paths,&input.project_id,limit) {
+            Ok(plans) => {
+                let items=plans.into_iter().map(|plan|json!({
+                    "plan_id":plan.id,
+                    "node_id":plan.node_id,
+                    "expected_revision":plan.expected_revision,
+                    "input_revisions":plan.input_revisions,
+                    "proposed_title":plan.proposed_title,
+                    "proposal_bytes":plan.proposed_content.len(),
+                    "expected_hash":plan.expected_hash,
+                    "expires_at":plan.expires_at,
+                    "state":plan.state
+                })).collect::<Vec<_>>();
+                success(json!({"schema_version":1,"items":items,"request_id":input.request_id}))
+            }
             Err(error) => tool_error(&error),
         }
     }

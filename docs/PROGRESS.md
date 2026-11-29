@@ -5,10 +5,10 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 | Phase | State | Evidence and remaining work |
 |---|---|---|
 | 0 Bootstrap | Complete | Offline seed validation and earlier Linux/Windows CI passed. The embedded registry contains 305 catalog targets, 15 inactive draft skills, and 15 source records. |
-| 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v4, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, conflict candidates with explicit owner resolution, owner pins, feedback and scoped statistics. Master seed remains offline and inactive pending owner review. Compaction, retention, import quarantine, license review, and skill activation/rollback remain. |
+| 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v5, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, conflict candidates with explicit owner resolution, owner pins, feedback, scoped statistics, and owner-reviewed same-node compaction with CAS apply/undo. Master seed remains offline and inactive pending owner review. Retention, multi-node graph compaction/redirects, import quarantine, license review, and skill activation/rollback remain. |
 | 2 MCP and handover | In progress | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, and bounded checkpoint schema. Actual Cursor/Codex/Claude Code smoke tests remain. |
 | 3 Dashboard | First vertical slice implemented; CI pending | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details. Run `lke serve` and open `http://127.0.0.1:7890/`; dashboard behavior has not been manually smoke-tested. |
-| 4 Lifecycle and governance | In progress | Audit, quotas, verified backup, restore-to-scratch, and conflict report/list/owner-resolution with stale-revision rejection. Compaction plan/apply/undo, retention and scheduler remain. |
+| 4 Lifecycle and governance | In progress | Audit, quotas, verified backup, restore-to-scratch, conflict report/list/owner-resolution, and owner-reviewed same-node compaction plan/apply/undo with stale checks. Retention scheduler and cross-node graph merge remain. |
 | 5–7 Optional and release hardening | Not started | Embeddings, capture adapters, scoped import/export, Windows packaging, resource/soak tests, benchmark report, client compatibility matrix and release checklist remain. |
 
 ## Latest verification
@@ -37,8 +37,10 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 
 ## Known gaps
 
-This is still a development branch, not a complete release. In particular, MCP client compatibility, dashboard browser behavior, conflicts, pinning, compaction/undo, retention, import/license governance, skill lifecycle management, Windows packaging, performance benchmarks and release hardening are not complete. Keep these gaps visible until they have implementation and evidence.
+This is still a development branch, not a complete release. Remaining release work includes actual MCP-client compatibility, dashboard browser smoke coverage, retention and bounded cleanup, import/export quarantine and license governance, skill lifecycle management, Windows packaging, performance benchmarks, and release hardening. Keep these gaps visible until they have implementation and evidence.
 
-- 2026-11-30: Added schema v3 conflict candidates, scoped MCP reporting/listing, and owner dashboard resolution that keeps the current assertion or accepts a candidate under revision CAS. Conflicting writes and generic draft review cannot bypass owner resolution. Linux/Windows CI is pending.
+- 2026-11-30: Added schema v3 conflict candidates, scoped MCP reporting/listing, and owner dashboard resolution that keeps the current assertion or accepts a candidate under revision CAS. Conflicting writes and generic draft review cannot bypass owner resolution. Linux/Windows CI passed in run 42.
 
-- 2026-11-30: Added owner-controlled pin/unpin, scoped revision feedback that never changes truth state, and MCP memory statistics. Migration v4 plus Linux/Windows CI pending.
+- 2026-11-30: Added owner-controlled pin/unpin, scoped revision feedback that never changes truth state, and MCP memory statistics. Migration v4 passed Linux and Windows CI in run 42.
+
+- 2026-11-30: Added same-node compaction proposals from agents, bounded pending review, owner approve/reject, evidence-preserving revision creation, and CAS undo. Pinned or conflicted nodes are refused, and plans expire after 24 hours. CI pending for this slice.

@@ -71,6 +71,18 @@ struct PinInput {
     scope_id: String,
     reason: Option<String>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompactionQuery {
+    scope_id: String,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompactionDecisionInput {
+    scope_id: String,
+    expected_hash: String,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
@@ -81,6 +93,19 @@ pub fn router(paths: DataPaths) -> Router {
         .route("/api/v1/stats", get(stats))
         .route("/api/v1/graph", get(graph))
         .route("/api/v1/conflicts", get(conflicts))
+        .route("/api/v1/compactions", get(compactions))
+        .route(
+            "/api/v1/compactions/{plan_id}/commit",
+            axum::routing::post(apply_compaction),
+        )
+        .route(
+            "/api/v1/compactions/{plan_id}/reject",
+            axum::routing::post(reject_compaction),
+        )
+        .route(
+            "/api/v1/compactions/operations/{operation_id}/undo",
+            axum::routing::post(undo_compaction),
+        )
         .route(
             "/api/v1/conflicts/{conflict_id}/resolve",
             axum::routing::post(resolve_conflict),
@@ -352,6 +377,72 @@ async fn node(
         .collect::<Vec<_>>();
     Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history,"pinned":pinned}})).into_response()
 }
+async fn compactions(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    let limit=q.limit.unwrap_or(20);
+    let plans=match storage::list_compaction_plans(&s.paths,&q.scope_id,limit) {
+        Ok(values)=>values,
+        Err(error)=>return store_error(error),
+    };
+    let operations=match storage::list_compaction_operations(&s.paths,&q.scope_id,limit) {
+        Ok(values)=>values,
+        Err(error)=>return store_error(error),
+    };
+    Json(json!({"data":{"plans":plans,"operations":operations}})).into_response()
+}
+async fn apply_compaction(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<CompactionDecisionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::apply_compaction_after_dashboard_auth(
+        &s.paths,&input.scope_id,&id,&input.expected_hash
+    ) {
+        Ok(operation)=>Json(json!({"data":{"operation":operation}})).into_response(),
+        Err(error)=>store_error(error),
+    }
+}
+async fn reject_compaction(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<CompactionDecisionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::reject_compaction_after_dashboard_auth(
+        &s.paths,&input.scope_id,&id,&input.expected_hash
+    ) {
+        Ok(())=>Json(json!({"data":{"plan_id":id,"state":"rejected"}})).into_response(),
+        Err(error)=>store_error(error),
+    }
+}
+async fn undo_compaction(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::undo_compaction_after_dashboard_auth(&s.paths,&q.scope_id,&id) {
+        Ok(node)=>Json(json!({"data":{"node":node,"undone":true}})).into_response(),
+        Err(error)=>store_error(error),
+    }
+}
+
 async fn pin(
     State(s): State<StateData>,
     h: HeaderMap,
