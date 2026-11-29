@@ -7,6 +7,8 @@ Issue separate high-entropy scoped agent credential through owner CLI; store onl
 
 ## 2. Tool registry (v1, snake_case, strict JSON schemas)
 All tools accept request_id optional for trace, writes require idempotency_key (max 128 chars) and expected revision where changing existing state. Actor derived from auth, never caller-supplied. Default read scope required. Common limits in ARCHITECTURE.md. Unknown fields rejected for write requests; document version evolution.
+
+Implementation status on the current feature branch: implemented tools are `resolve_project`, `get_project_context`, `search_memory`, `get_node`, `get_neighbors`, `upsert_memory`, `add_relation`, `search_master`, `start_session`, `checkpoint_session`, `end_session`, and `get_handover`. The current schemas are narrower than several rows below: search cursor/type filters, historical get-node selection, relation qualifiers, conflict/compaction/feedback tools, memory stats, and context handover injection are not implemented yet. `get_handover` currently takes an explicit session ID. Treat the remaining rows as contract requirements, not available tools.
 | Tool | Input (principal fields) | Output / behavior |
 |---|---|---|
 | resolve_project | repo_root, branch?, commit_sha? | project_id, canonical root label, status; ambiguity error |

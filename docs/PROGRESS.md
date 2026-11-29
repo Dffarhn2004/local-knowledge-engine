@@ -1,41 +1,40 @@
 # Development progress
 
-Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/phase-0-bootstrap`. The worktree runner became unavailable, so edits and commits are being made directly to this isolated public GitHub branch. The default branch remains unchanged.
+Status: implementation continues on the isolated public branch `codex/phase-0-bootstrap`; `main` remains unchanged. The local Rust worktree runner is unavailable, so the GitHub Actions Linux and Windows workflow is the source of build/test evidence.
 
-| Phase | State | Evidence |
+| Phase | State | Evidence and remaining work |
 |---|---|---|
-| Specification and seed review | Complete | v0.2 requirements, roadmap, security, lifecycle, MCP and Master Brain docs reviewed; offline manifests validated. |
-| 0 Bootstrap | Complete | CI run 46303855993 passed on Linux and Windows; later runs also passed formatter, clippy, tests, release build and embedded seed validation, including run 46309964679 for scratch restore. |
-| 1 Local storage and Master Brain | In progress | SQLite migration, WAL/foreign keys, owner token, scoped project/personal memory, evidence/revisions, CAS/idempotency, FTS, review, edges, backups and offline seed registry are implemented. Commit `623eadfd026800b6e051b426738b0504091067c0` adds the missing quota error variant and stronger bounded input checks; renewed CI is pending. |
-| 2 MCP and handover | In progress | Official rmcp Streamable HTTP endpoint, bearer authentication, Host/Origin validation, request/body/rate bounds, scoped memory tools, Master read grant, and agent credential CLI are implemented. Session tools and real client smoke tests remain. Writes now use the authenticated agent ID for idempotency, and tool outputs include request IDs and bounded evidence provenance. |
-| 3 Dashboard | Not started | Embedded local UI, owner session/CSRF and bounded graph views remain. |
-| 4 Lifecycle and governance | Partial foundation | Audit, budgets, backup verification, and non-destructive restore-to-scratch are implemented. Conflict workflow, compaction, retention, import quarantine, license review, and full activation/rollback remain. |
-| Optional and release hardening | Not started | Offline embedding, adapters, Windows packaging, resource/soak tests and release checklist remain. |
+| 0 Bootstrap | Complete | Offline seed validation and earlier Linux/Windows CI passed. The embedded registry contains 305 catalog targets, 15 inactive draft skills, and 15 source records. |
+| 1 Storage and Master Brain | Core implemented; governance incomplete | SQLite migrations v1/v2, scoped memory and evidence, CAS/idempotency, FTS, projects/worktree aliases, agent grants/revocation, quotas, backup, and restore-to-scratch. Master seed is offline and inactive pending owner review. Conflict lifecycle, pins, compaction, retention, import quarantine, license review, and skill activation/rollback remain. |
+| 2 MCP and handover | In progress | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, and bounded checkpoint schema. Actual Cursor/Codex/Claude Code smoke tests remain. |
+| 3 Dashboard | First vertical slice implemented; CI pending | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details. Run `lke serve` and open `http://127.0.0.1:7890/`; dashboard behavior has not been manually smoke-tested. |
+| 4 Lifecycle and governance | Partial foundation | Audit, quotas, verified backup and non-destructive restore-to-scratch exist. Conflict workflow, compaction plan/apply/undo, retention and scheduler remain. |
+| 5–7 Optional and release hardening | Not started | Embeddings, capture adapters, scoped import/export, Windows packaging, resource/soak tests, benchmark report, client compatibility matrix and release checklist remain. |
 
-## Latest verified checks
+## Latest verification
 
-- Commit `8081e78d1ffbc9a2069b49fddcae9bbd788066ba`, CI run 46308120436: Linux and Windows passed formatting, clippy, tests, release build, and `lke validate-seeds`.
-- Commit `1b96270847fbd66d3e6de7bcc0926a9aa37d1575`, CI run 46308362485: succeeded after adding Master Brain browse/search; Linux and Windows jobs completed successfully.
-- Commit `2bde9797a24972137ddc68a57bc56a2556704dfd`, CI run 46309964679: Linux and Windows passed format, clippy, all tests (13), release build, and embedded seed validation.
-- Commit `6bdd3998c512421ba4d97b6bc54f81fc7dac1d92`, CI run 46308626254: failed in clippy/build on both platforms because `LkeError::Quota` was used but not declared. The formatter commit `9b828b3629d1c66b16614c0364871a32f62ff2b6` includes that same source; the enum fix below is not yet verified.
-- Local Rust runner is unavailable. Remote GitHub Actions is the only compiler/test evidence; no client smoke test has been performed.
+- Commit `9fbe863377b7632549d4e2cfa6eef76910d91be4`, workflow run `46313153602`: Linux and Windows format, clippy, tests and release build completed successfully for authenticated MCP session/checkpoint/handover tools.
+- Commit `258afdefae316d92b45a146f3ebda7c6ede40662`, workflow run `46313925054`: Linux and Windows checks passed after correcting the valid checkpoint test fixture; this branch includes bounded graph traversal.
+- Commit `964ca8dd232d4cf8ffd96e1f197e512887f51bef`, workflow run `46314214058`: clippy failed because dashboard storage APIs were added before their callers. The dashboard wiring is in commit `dec6d2416830fcb5fdc63f863b7992a2aaae0d66`; its new Linux/Windows run `46314979955` is pending.
+- No project/user data has been imported, no external skills activated, no client config edited, and no merge or release performed.
 
 ## Work log
 
-- 2026-11-30: Reviewed repository instructions and the v0.2 implementation specifications on the isolated branch.
-- 2026-11-30: Added offline seed validation and verified 305 catalog entries, 15 starter skill candidates and 15 sources.
-- 2026-11-30: Implemented SQLite initialization, transactional seed insertion, scoped projects/memories, evidence and immutable revisions, optimistic concurrency, idempotent writes, bounded FTS search, owner review, same-scope graph edges, Master registry search, and verified backup creation.
-- 2026-11-30: Added project listing/worktree alias registration, storage/audit/idempotency budgets, sensitive-value rejection, stricter write validation, quota error type, and regression tests for CAS, relations, aliases, backup/restore, secret rejection, and node cap. The first restore preview test is included in the current CI run. Windows CI caught a path-prefix assertion mismatch caused by canonical Windows paths; the test now canonicalizes its expected scratch path. New CI is pending; formatting CI caught invalid separator/NUL literals and they are corrected in the current changeset.
-- 2026-11-30: No project/user memories were imported. Bundled skill candidates remain inactive and review-required; no external skill source was activated.
+- 2026-11-30: Reviewed repository instructions and v0.2 specifications; kept changes on the feature branch.
+- 2026-11-30: Implemented SQLite scoped storage, offline Master seed, project aliases, quotas, secret-like content rejection, verified backups and restore previews.
+- 2026-11-30: Added agent credentials with hash-only persistence, per-call grant checks, scoped idempotency, evidence result metadata, and request IDs.
+- 2026-11-30: Added session creation, sequence-CAS checkpoints with a latest-three retention rule, atomic close/handover, and cross-agent same-scope handover reads. Checkpoint summaries reject unknown fields and are bounded.
+- 2026-11-30: Added authenticated MCP tools for session lifecycle and bounded graph neighbors.
+- 2026-11-30: Added the first embedded owner dashboard slice with loopback Host/Origin checks, expiring HttpOnly session cookies, CSRF validation, bounded login/session maps, real SQLite graph pages, revision/evidence details and draft review. Automated CI is pending; actual browser and MCP-client compatibility are not verified.
 
 ## Next actions
 
-1. Rerun Linux/Windows CI after connecting credential verification to the CLI.
-2. Run remote CI for migration upgrade, credential hash/scope/revoke, storage quota, CAS/idempotency, aliases, relations, backup and scratch restore.
-3. Implement authenticated session/checkpoint/handover tools and exercise SDK protocol requests.
-4. Extend lifecycle governance with conflict handling, bounded compaction, retention, and import quarantine; then build the dashboard.
-5. Update this file with the actual commit and CI outcome after each slice.
+1. Resolve Linux/Windows CI results for the dashboard commit and fix compiler, lint, or test findings.
+2. Exercise MCP initialization, list-tools, read, write, revoke, reconnect and cross-agent handover with the official SDK; document client-version smoke results separately.
+3. Add conflict reporting/listing and owner review, then compaction plan/apply/undo with CAS and failure-injection coverage.
+4. Add pinning and retention policies, bounded maintenance and scoped import/export quarantine.
+5. Extend dashboard with conflict, maintenance, agent and skill views; complete P0 gates before describing this as production-ready.
 
 ## Known gaps
 
-The feature branch is not a usable complete application yet. MCP, client compatibility, dashboard, session lifecycle, bounded compaction, retention, import quarantine/license workflow, packaging and release hardening are unfinished. Never treat these as complete until implemented and exercised.
+This is still a development branch, not a complete release. In particular, MCP client compatibility, dashboard browser behavior, conflicts, pinning, compaction/undo, retention, import/license governance, skill lifecycle management, Windows packaging, performance benchmarks and release hardening are not complete. Keep these gaps visible until they have implementation and evidence.
