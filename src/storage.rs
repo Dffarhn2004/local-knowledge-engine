@@ -2369,7 +2369,7 @@ pub fn report_conflict(
         false,
     )?;
     let created_at = now()?;
-    check_idempotency_quota(&transaction, scope_id)?;
+    check_idempotency_quota(&transaction, &scope_id)?;
     let duplicate = transaction
         .query_row(
             "SELECT c.conflict_id,c.scope_id,c.node_id,c.base_revision,
@@ -2565,7 +2565,7 @@ pub fn resolve_conflict_after_dashboard_auth(
         )
         .optional()?
         .ok_or_else(|| LkeError::NotFound("conflict node not found".into()))?;
-    let (key, kind, current_revision, current_title, current_content, current_state) = current;
+    let (key, _kind, current_revision, current_title, current_content, current_state) = current;
     if current_revision != expected_revision || current_revision != base_revision {
         return Err(LkeError::Conflict(format!(
             "stale conflict; current revision is {current_revision}"
