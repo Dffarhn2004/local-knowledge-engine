@@ -389,7 +389,9 @@ fn validate_database(path: &Path) -> Result<(), LkeError> {
     }
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version != 1 {
-        return Err(LkeError::Integrity(format!("unsupported database schema version {version}")));
+        return Err(LkeError::Integrity(format!(
+            "unsupported database schema version {version}"
+        )));
     }
     let checksum: Option<String> = c
         .query_row(
@@ -399,7 +401,9 @@ fn validate_database(path: &Path) -> Result<(), LkeError> {
         )
         .optional()?;
     if checksum.as_deref() != Some(sha(MIG.as_bytes()).as_str()) {
-        return Err(LkeError::Integrity("schema migration checksum mismatch".into()));
+        return Err(LkeError::Integrity(
+            "schema migration checksum mismatch".into(),
+        ));
     }
     Ok(())
 }
@@ -976,7 +980,9 @@ pub fn restore_to_scratch(
 ) -> Result<PathBuf, LkeError> {
     let source = std::fs::canonicalize(source).map_err(|e| LkeError::Input(e.to_string()))?;
     if !source.is_file() {
-        return Err(LkeError::Input("restore source must be a database file".into()));
+        return Err(LkeError::Input(
+            "restore source must be a database file".into(),
+        ));
     }
     validate_database(&source)?;
     let scratch = p.root.join("scratch");
@@ -989,7 +995,9 @@ pub fn restore_to_scratch(
     let root = std::fs::canonicalize(&p.root).map_err(|e| LkeError::Input(e.to_string()))?;
     let scratch = std::fs::canonicalize(&scratch).map_err(|e| LkeError::Input(e.to_string()))?;
     if !scratch.starts_with(&root) {
-        return Err(LkeError::Input("scratch directory resolves outside the data root".into()));
+        return Err(LkeError::Input(
+            "scratch directory resolves outside the data root".into(),
+        ));
     }
     let requested = match destination {
         Some(path) => {
@@ -1013,7 +1021,9 @@ pub fn restore_to_scratch(
     }
     let parent = std::fs::canonicalize(parent).map_err(|e| LkeError::Input(e.to_string()))?;
     if !parent.starts_with(&scratch) {
-        return Err(LkeError::Input("restore destination must stay inside scratch".into()));
+        return Err(LkeError::Input(
+            "restore destination must stay inside scratch".into(),
+        ));
     }
     let filename = requested
         .file_name()
@@ -1022,7 +1032,8 @@ pub fn restore_to_scratch(
     if target.exists() {
         return Err(LkeError::Input("restore destination already exists".into()));
     }
-    let source_connection = Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let source_connection =
+        Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut destination_connection = Connection::open(&target)?;
     let copy_result = {
         let backup = Backup::new(&source_connection, &mut destination_connection)?;
