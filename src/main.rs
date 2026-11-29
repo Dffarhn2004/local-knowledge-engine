@@ -46,17 +46,22 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
         }
         Some("master") => match a.next().as_deref() {
             Some("status") => {
-                let c=storage::master_counts(&paths::DataPaths::resolve()?)?;
-                println!("catalog={} starter={} sources={} active={}",c.0,c.1,c.2,c.3);
+                let c = storage::master_counts(&paths::DataPaths::resolve()?)?;
+                println!(
+                    "catalog={} starter={} sources={} active={}",
+                    c.0, c.1, c.2, c.3
+                );
                 Ok(())
             }
             Some("search") => {
-                let query=arg(&mut a,"query")?;
-                let results=storage::master_search(&paths::DataPaths::resolve()?,&query)?;
-                println!("{}",serde_json::to_string(&results)?);
+                let query = arg(&mut a, "query")?;
+                let results = storage::master_search(&paths::DataPaths::resolve()?, &query)?;
+                println!("{}", serde_json::to_string(&results)?);
                 Ok(())
             }
-            _=>Err(error::LkeError::Input("usage: lke master <status|search>".into()))
+            _ => Err(error::LkeError::Input(
+                "usage: lke master <status|search>".into(),
+            )),
         },
         Some("memory") => match a.next().as_deref() {
             Some("write") => {
