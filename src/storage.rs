@@ -18,7 +18,6 @@ const MIGRATION_7: &str = include_str!("../migrations/0007_skill_feedback.sql");
 const MIGRATION_8: &str = include_str!("../migrations/0008_master_import_quarantine.sql");
 const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle.sql");
 const MIGRATION_10: &str = include_str!("../migrations/0010_master_pack_activation_history.sql");
-const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle.sql");
 const MIGRATIONS: [(i64, &str); 10] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
