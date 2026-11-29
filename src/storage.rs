@@ -1,6 +1,6 @@
 use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -68,6 +68,49 @@ pub struct MemoryDetails {
     pub verification: String,
     pub sources: Vec<String>,
 }
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct SessionRecord {
+    pub id: String,
+    pub scope_id: String,
+    pub agent_id: String,
+    pub goal: String,
+    pub branch: Option<String>,
+    pub commit_sha: Option<String>,
+    pub status: String,
+    pub latest_sequence: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct SessionCheckpoint {
+    pub id: String,
+    pub session_id: String,
+    pub sequence: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct Handover {
+    pub id: String,
+    pub session_id: String,
+    pub summary: serde_json::Value,
+    pub branch: Option<String>,
+    pub commit_sha: Option<String>,
+    pub state: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct SessionEnd {
+    pub session_id: String,
+    pub checkpoint_id: String,
+    pub handover_id: String,
+    pub sequence: i64,
+    pub state: String,
+    pub closed_at: i64,
+}
+
 
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -662,6 +705,510 @@ pub fn project_resolve(p: &DataPaths, path: &str) -> Result<Project, LkeError> {
     )
     .optional()?
     .ok_or_else(|| LkeError::NotFound("project not found".into()))
+}
+
+
+fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
+    Ok(SessionRecord {
+        id: row.get(0)?,
+        scope_id: row.get(1)?,
+        agent_id: row.get(2)?,
+        goal: row.get(3)?,
+        branch: row.get(4)?,
+        commit_sha: row.get(5)?,
+        status: row.get(6)?,
+        latest_sequence: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+fn validate_idempotency_key(key: &str) -> Result<(), LkeError> {
+    if key.is_empty()
+        || key.len() > 128
+        || !key
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_.:".contains(character))
+    {
+        return Err(LkeError::Input("invalid idempotency key".into()));
+    }
+    Ok(())
+}
+
+fn validate_session_actor_scope(agent_id: &str, scope_id: &str) -> Result<(), LkeError> {
+    if agent_id.trim().is_empty()
+        || agent_id.len() > 128
+        || scope_id.trim().is_empty()
+        || scope_id.len() > 128
+    {
+        return Err(LkeError::Input("invalid session identity or scope".into()));
+    }
+    Ok(())
+}
+
+fn validate_session_metadata(
+    goal: Option<&str>,
+    branch: Option<&str>,
+    commit_sha: Option<&str>,
+) -> Result<(), LkeError> {
+    if goal.is_some_and(|value| value.trim().is_empty() || value.len() > 2000 || sensitive(value))
+        || branch.is_some_and(|value| {
+            value.trim().is_empty()
+                || value.len() > 255
+                || value.chars().any(char::is_control)
+        })
+        || commit_sha.is_some_and(|value| {
+            !(7..=64).contains(&value.len())
+                || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+    {
+        return Err(LkeError::Input("invalid session metadata".into()));
+    }
+    Ok(())
+}
+
+fn validate_session_summary(value: &serde_json::Value) -> Result<String, LkeError> {
+    if !value.is_object() {
+        return Err(LkeError::Input(
+            "session summary must be a JSON object".into(),
+        ));
+    }
+    let encoded = serde_json::to_string(value)?;
+    if encoded.len() > 4096 || sensitive(&encoded) {
+        return Err(LkeError::Input(
+            "session summary exceeds 4 KiB or contains secret-like data".into(),
+        ));
+    }
+    Ok(encoded)
+}
+
+fn ensure_agent_grant_tx(
+    transaction: &rusqlite::Transaction<'_>,
+    agent_id: &str,
+    scope_id: &str,
+    write: bool,
+) -> Result<(), LkeError> {
+    let allowed: i64 = transaction.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM agents a
+            JOIN agent_grants g ON g.agent_id=a.agent_id
+            WHERE a.agent_id=?1 AND a.revoked_at IS NULL AND g.scope_id=?2
+              AND g.can_read=1 AND (?3=0 OR g.can_write=1)
+        )",
+        rusqlite::params![agent_id, scope_id, i64::from(write)],
+        |row| row.get(0),
+    )?;
+    if allowed != 1 {
+        return Err(LkeError::Forbidden(
+            "agent scope grant is missing or revoked".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn idempotency_replay<T: DeserializeOwned>(
+    transaction: &rusqlite::Transaction<'_>,
+    scope_id: &str,
+    actor: &str,
+    key: &str,
+    hash: &str,
+) -> Result<Option<T>, LkeError> {
+    let old: Option<(String, String)> = transaction
+        .query_row(
+            "SELECT hash,result_json FROM idempotency WHERE scope_id=?1 AND actor=?2 AND key=?3",
+            rusqlite::params![scope_id, actor, key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    match old {
+        Some((old_hash, result)) if old_hash == hash => {
+            Ok(Some(serde_json::from_str(&result)?))
+        }
+        Some(_) => Err(LkeError::Conflict("idempotency key reused".into())),
+        None => Ok(None),
+    }
+}
+
+fn idempotency_store<T: Serialize>(
+    transaction: &rusqlite::Transaction<'_>,
+    scope_id: &str,
+    actor: &str,
+    key: &str,
+    hash: &str,
+    value: &T,
+    created_at: i64,
+) -> Result<(), LkeError> {
+    check_idempotency_quota(transaction, scope_id)?;
+    transaction.execute(
+        "INSERT INTO idempotency(scope_id,actor,key,hash,result_json,created_at)
+         VALUES(?1,?2,?3,?4,?5,?6)",
+        rusqlite::params![
+            scope_id,
+            actor,
+            key,
+            hash,
+            serde_json::to_string(value)?,
+            created_at
+        ],
+    )?;
+    Ok(())
+}
+
+fn session_by_id(
+    transaction: &rusqlite::Transaction<'_>,
+    scope_id: &str,
+    session_id: &str,
+) -> Result<SessionRecord, LkeError> {
+    transaction
+        .query_row(
+            "SELECT id,scope_id,agent_id,goal,branch,commit_sha,status,latest_sequence,created_at,updated_at
+             FROM sessions WHERE scope_id=?1 AND id=?2",
+            rusqlite::params![scope_id, session_id],
+            session_row,
+        )
+        .optional()?
+        .ok_or_else(|| LkeError::NotFound("session not found".into()))
+}
+
+fn insert_checkpoint(
+    transaction: &rusqlite::Transaction<'_>,
+    scope_id: &str,
+    session_id: &str,
+    sequence: i64,
+    summary_json: &str,
+    created_at: i64,
+) -> Result<String, LkeError> {
+    let id = Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT INTO checkpoints(id,scope_id,session_id,sequence,summary_json,created_at)
+         VALUES(?1,?2,?3,?4,?5,?6)",
+        rusqlite::params![id, scope_id, session_id, sequence, summary_json, created_at],
+    )?;
+    transaction.execute(
+        "DELETE FROM checkpoints WHERE scope_id=?1 AND session_id=?2 AND sequence<=?3",
+        rusqlite::params![scope_id, session_id, sequence.saturating_sub(3)],
+    )?;
+    Ok(id)
+}
+
+pub fn session_start(
+    p: &DataPaths,
+    agent_id: &str,
+    scope_id: &str,
+    goal: &str,
+    branch: Option<&str>,
+    commit_sha: Option<&str>,
+    idempotency_key: &str,
+) -> Result<SessionRecord, LkeError> {
+    validate_session_actor_scope(agent_id, scope_id)?;
+    validate_session_metadata(Some(goal), branch, commit_sha)?;
+    validate_idempotency_key(idempotency_key)?;
+    let payload = serde_json::json!({
+        "operation":"session_start","scope_id":scope_id,"goal":goal,
+        "branch":branch,"commit_sha":commit_sha
+    });
+    let hash = sha(&serde_json::to_vec(&payload)?);
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    ensure_agent_grant_tx(&transaction, agent_id, scope_id, true)?;
+    if let Some(existing) = idempotency_replay::<SessionRecord>(
+        &transaction,
+        scope_id,
+        agent_id,
+        idempotency_key,
+        &hash,
+    )? {
+        return Ok(existing);
+    }
+    let active: i64 = transaction.query_row(
+        "SELECT count(*) FROM sessions WHERE agent_id=?1 AND status='active'",
+        [agent_id],
+        |row| row.get(0),
+    )?;
+    if active >= 100 {
+        return Err(LkeError::Quota("agent active session limit reached".into()));
+    }
+    let created_at = now()?;
+    let record = SessionRecord {
+        id: Uuid::new_v4().to_string(),
+        scope_id: scope_id.to_string(),
+        agent_id: agent_id.to_string(),
+        goal: goal.to_string(),
+        branch: branch.map(str::to_string),
+        commit_sha: commit_sha.map(str::to_string),
+        status: "active".into(),
+        latest_sequence: 0,
+        created_at,
+        updated_at: created_at,
+    };
+    transaction.execute(
+        "INSERT INTO sessions(id,scope_id,agent_id,goal,branch,commit_sha,status,latest_sequence,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,'active',0,?7,?7)",
+        rusqlite::params![
+            record.id,
+            record.scope_id,
+            record.agent_id,
+            record.goal,
+            record.branch,
+            record.commit_sha,
+            created_at
+        ],
+    )?;
+    audit(
+        &transaction,
+        scope_id,
+        "session.start",
+        &record.id,
+        created_at,
+        &serde_json::json!({"agent_id":agent_id}).to_string(),
+    )?;
+    idempotency_store(
+        &transaction,
+        scope_id,
+        agent_id,
+        idempotency_key,
+        &hash,
+        &record,
+        created_at,
+    )?;
+    transaction.commit()?;
+    Ok(record)
+}
+
+pub fn session_checkpoint(
+    p: &DataPaths,
+    agent_id: &str,
+    scope_id: &str,
+    session_id: &str,
+    expected_sequence: i64,
+    summary: &serde_json::Value,
+    idempotency_key: &str,
+) -> Result<SessionCheckpoint, LkeError> {
+    validate_session_actor_scope(agent_id, scope_id)?;
+    if session_id.trim().is_empty() || session_id.len() > 64 || expected_sequence < 0 {
+        return Err(LkeError::Input("invalid checkpoint session or sequence".into()));
+    }
+    let summary_json = validate_session_summary(summary)?;
+    validate_idempotency_key(idempotency_key)?;
+    let payload = serde_json::json!({
+        "operation":"session_checkpoint","scope_id":scope_id,"session_id":session_id,
+        "expected_sequence":expected_sequence,"summary":summary
+    });
+    let hash = sha(&serde_json::to_vec(&payload)?);
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    ensure_agent_grant_tx(&transaction, agent_id, scope_id, true)?;
+    if let Some(existing) = idempotency_replay::<SessionCheckpoint>(
+        &transaction,
+        scope_id,
+        agent_id,
+        idempotency_key,
+        &hash,
+    )? {
+        return Ok(existing);
+    }
+    let session = session_by_id(&transaction, scope_id, session_id)?;
+    if session.agent_id != agent_id {
+        return Err(LkeError::Forbidden("session belongs to another agent".into()));
+    }
+    if session.status != "active" || session.latest_sequence != expected_sequence {
+        return Err(LkeError::Conflict(
+            "session status or checkpoint sequence changed".into(),
+        ));
+    }
+    let sequence = expected_sequence
+        .checked_add(1)
+        .ok_or_else(|| LkeError::Input("checkpoint sequence overflow".into()))?;
+    let created_at = now()?;
+    let id = insert_checkpoint(
+        &transaction,
+        scope_id,
+        session_id,
+        sequence,
+        &summary_json,
+        created_at,
+    )?;
+    let changed = transaction.execute(
+        "UPDATE sessions SET latest_sequence=?1,updated_at=?2
+         WHERE scope_id=?3 AND id=?4 AND agent_id=?5 AND status='active' AND latest_sequence=?6",
+        rusqlite::params![sequence, created_at, scope_id, session_id, agent_id, expected_sequence],
+    )?;
+    if changed != 1 {
+        return Err(LkeError::Conflict("session checkpoint compare-and-swap failed".into()));
+    }
+    let checkpoint = SessionCheckpoint {
+        id,
+        session_id: session_id.into(),
+        sequence,
+        created_at,
+    };
+    audit(
+        &transaction,
+        scope_id,
+        "session.checkpoint",
+        session_id,
+        created_at,
+        &serde_json::json!({"sequence":sequence,"agent_id":agent_id}).to_string(),
+    )?;
+    idempotency_store(
+        &transaction,
+        scope_id,
+        agent_id,
+        idempotency_key,
+        &hash,
+        &checkpoint,
+        created_at,
+    )?;
+    transaction.commit()?;
+    Ok(checkpoint)
+}
+
+pub fn session_end(
+    p: &DataPaths,
+    agent_id: &str,
+    scope_id: &str,
+    session_id: &str,
+    expected_sequence: i64,
+    summary: &serde_json::Value,
+    state: &str,
+    idempotency_key: &str,
+) -> Result<SessionEnd, LkeError> {
+    validate_session_actor_scope(agent_id, scope_id)?;
+    if session_id.trim().is_empty()
+        || session_id.len() > 64
+        || expected_sequence < 0
+        || !matches!(state, "complete" | "partial")
+    {
+        return Err(LkeError::Input("invalid session end metadata".into()));
+    }
+    let summary_json = validate_session_summary(summary)?;
+    validate_idempotency_key(idempotency_key)?;
+    let payload = serde_json::json!({
+        "operation":"session_end","scope_id":scope_id,"session_id":session_id,
+        "expected_sequence":expected_sequence,"summary":summary,"state":state
+    });
+    let hash = sha(&serde_json::to_vec(&payload)?);
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    ensure_agent_grant_tx(&transaction, agent_id, scope_id, true)?;
+    if let Some(existing) = idempotency_replay::<SessionEnd>(
+        &transaction,
+        scope_id,
+        agent_id,
+        idempotency_key,
+        &hash,
+    )? {
+        return Ok(existing);
+    }
+    let session = session_by_id(&transaction, scope_id, session_id)?;
+    if session.agent_id != agent_id {
+        return Err(LkeError::Forbidden("session belongs to another agent".into()));
+    }
+    if session.status != "active" || session.latest_sequence != expected_sequence {
+        return Err(LkeError::Conflict(
+            "session status or checkpoint sequence changed".into(),
+        ));
+    }
+    let sequence = expected_sequence
+        .checked_add(1)
+        .ok_or_else(|| LkeError::Input("checkpoint sequence overflow".into()))?;
+    let closed_at = now()?;
+    let checkpoint_id = insert_checkpoint(
+        &transaction,
+        scope_id,
+        session_id,
+        sequence,
+        &summary_json,
+        closed_at,
+    )?;
+    let handover_id = Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT INTO handovers(id,scope_id,session_id,summary_json,branch,commit_sha,state,created_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        rusqlite::params![
+            handover_id,
+            scope_id,
+            session_id,
+            summary_json,
+            session.branch,
+            session.commit_sha,
+            state,
+            closed_at
+        ],
+    )?;
+    let changed = transaction.execute(
+        "UPDATE sessions SET status='closed',latest_sequence=?1,updated_at=?2
+         WHERE scope_id=?3 AND id=?4 AND agent_id=?5 AND status='active' AND latest_sequence=?6",
+        rusqlite::params![sequence, closed_at, scope_id, session_id, agent_id, expected_sequence],
+    )?;
+    if changed != 1 {
+        return Err(LkeError::Conflict("session end compare-and-swap failed".into()));
+    }
+    let result = SessionEnd {
+        session_id: session_id.into(),
+        checkpoint_id,
+        handover_id,
+        sequence,
+        state: state.into(),
+        closed_at,
+    };
+    audit(
+        &transaction,
+        scope_id,
+        "session.end",
+        session_id,
+        closed_at,
+        &serde_json::json!({"sequence":sequence,"state":state,"agent_id":agent_id}).to_string(),
+    )?;
+    idempotency_store(
+        &transaction,
+        scope_id,
+        agent_id,
+        idempotency_key,
+        &hash,
+        &result,
+        closed_at,
+    )?;
+    transaction.commit()?;
+    Ok(result)
+}
+
+pub fn get_handover(
+    p: &DataPaths,
+    agent_id: &str,
+    scope_id: &str,
+    session_id: &str,
+) -> Result<Handover, LkeError> {
+    validate_session_actor_scope(agent_id, scope_id)?;
+    if session_id.trim().is_empty() || session_id.len() > 64 {
+        return Err(LkeError::Input("invalid handover session".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    ensure_agent_grant_tx(&transaction, agent_id, scope_id, false)?;
+    let row: Option<(String, String, Option<String>, Option<String>, String, i64)> = transaction
+        .query_row(
+            "SELECT id,summary_json,branch,commit_sha,state,created_at
+             FROM handovers WHERE scope_id=?1 AND session_id=?2
+             ORDER BY created_at DESC,id DESC LIMIT 1",
+            rusqlite::params![scope_id, session_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+        )
+        .optional()?;
+    let (id, summary_json, branch, commit_sha, state, created_at) =
+        row.ok_or_else(|| LkeError::NotFound("handover not found".into()))?;
+    let summary = serde_json::from_str(&summary_json)
+        .map_err(|_| LkeError::Integrity("stored handover is invalid".into()))?;
+    transaction.commit()?;
+    Ok(Handover {
+        id,
+        session_id: session_id.into(),
+        summary,
+        branch,
+        commit_sha,
+        state,
+        created_at,
+    })
 }
 
 pub fn agent_scope_check(
@@ -1739,6 +2286,166 @@ mod tests {
         assert!(matches!(
             authorize_agent(&p, &issued.token),
             Err(LkeError::Input(_))
+        ));
+        let _ = std::fs::remove_dir_all(p.root);
+    }
+
+    #[test]
+    fn session_checkpoints_are_ordered_retained_and_end_atomically_with_handover() {
+        let p = fixture("sessions");
+        init(&p).expect("init");
+        let project_root = p.root.join("session-project");
+        std::fs::create_dir_all(&project_root).expect("project directory");
+        let project = project(&p, project_root.to_str().expect("utf-8"), Some("sessions"))
+            .expect("register project");
+        let first_agent = agent_issue(&p, &project.scope, "session-writer").expect("writer");
+        let second_agent = agent_issue(&p, &project.scope, "handover-reader").expect("reader");
+        let session = session_start(
+            &p,
+            &first_agent.agent_id,
+            &project.scope,
+            "Implement the storage lifecycle",
+            Some("feature/sessions"),
+            Some("abcdef0123456789"),
+            "session-start-1",
+        )
+        .expect("start session");
+        assert_eq!(session.latest_sequence, 0);
+        let replay = session_start(
+            &p,
+            &first_agent.agent_id,
+            &project.scope,
+            "Implement the storage lifecycle",
+            Some("feature/sessions"),
+            Some("abcdef0123456789"),
+            "session-start-1",
+        )
+        .expect("idempotent start");
+        assert_eq!(replay.id, session.id);
+
+        for sequence in 0..5 {
+            let checkpoint = session_checkpoint(
+                &p,
+                &first_agent.agent_id,
+                &project.scope,
+                &session.id,
+                sequence,
+                &serde_json::json!({"done":[format!("step-{sequence}")]}),
+                &format!("checkpoint-{sequence}"),
+            )
+            .expect("checkpoint");
+            assert_eq!(checkpoint.sequence, sequence + 1);
+        }
+        let c = open(&p.database()).expect("open");
+        let (count, first_sequence): (i64, i64) = c
+            .query_row(
+                "SELECT count(*),min(sequence) FROM checkpoints WHERE scope_id=?1 AND session_id=?2",
+                rusqlite::params![project.scope, session.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("retained checkpoint range");
+        assert_eq!(count, 3);
+        assert_eq!(first_sequence, 3);
+        drop(c);
+
+        assert!(matches!(
+            session_checkpoint(
+                &p,
+                &first_agent.agent_id,
+                &project.scope,
+                &session.id,
+                0,
+                &serde_json::json!({"done":["stale"]}),
+                "checkpoint-stale"
+            ),
+            Err(LkeError::Conflict(_))
+        ));
+        let end = session_end(
+            &p,
+            &first_agent.agent_id,
+            &project.scope,
+            &session.id,
+            5,
+            &serde_json::json!({"done":["all"],"next":["review"]}),
+            "partial",
+            "session-end-1",
+        )
+        .expect("end");
+        assert_eq!(end.sequence, 6);
+        let handover = get_handover(&p, &second_agent.agent_id, &project.scope, &session.id)
+            .expect("handover visible to another authorized agent");
+        assert_eq!(handover.state, "partial");
+        assert_eq!(handover.summary["next"][0], "review");
+        let replay_end = session_end(
+            &p,
+            &first_agent.agent_id,
+            &project.scope,
+            &session.id,
+            5,
+            &serde_json::json!({"done":["all"],"next":["review"]}),
+            "partial",
+            "session-end-1",
+        )
+        .expect("idempotent end");
+        assert_eq!(replay_end.handover_id, end.handover_id);
+        assert!(matches!(
+            session_checkpoint(
+                &p,
+                &first_agent.agent_id,
+                &project.scope,
+                &session.id,
+                6,
+                &serde_json::json!({"next":["should fail"]}),
+                "checkpoint-closed"
+            ),
+            Err(LkeError::Conflict(_))
+        ));
+        let _ = std::fs::remove_dir_all(p.root);
+    }
+
+    #[test]
+    fn session_scope_revocation_and_secret_summaries_are_rejected() {
+        let p = fixture("session-guard");
+        init(&p).expect("init");
+        let project_root = p.root.join("guarded-project");
+        std::fs::create_dir_all(&project_root).expect("project directory");
+        let project = project(&p, project_root.to_str().expect("utf-8"), Some("guarded"))
+            .expect("register project");
+        let issued = agent_issue(&p, &project.scope, "guarded-writer").expect("writer");
+        let session = session_start(
+            &p,
+            &issued.agent_id,
+            &project.scope,
+            "Validate access",
+            None,
+            None,
+            "start-guarded",
+        )
+        .expect("start");
+        assert!(matches!(
+            session_checkpoint(
+                &p,
+                &issued.agent_id,
+                &project.scope,
+                &session.id,
+                0,
+                &serde_json::json!({"secret":"ghp_abcdefghijklmnopqrstuvwxyz123456"}),
+                "secret-checkpoint"
+            ),
+            Err(LkeError::Input(_))
+        ));
+        agent_revoke(&p, &issued.agent_id).expect("revoke");
+        assert!(matches!(
+            session_checkpoint(
+                &p,
+                &issued.agent_id,
+                &project.scope,
+                &session.id,
+                0,
+                &serde_json::json!({"done":["anything"]}),
+                "revoked-checkpoint"
+            ),
+            Err(LkeError::Forbidden(_))
         ));
         let _ = std::fs::remove_dir_all(p.root);
     }
