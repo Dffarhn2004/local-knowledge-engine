@@ -13,7 +13,7 @@ Current implementation exposes active-only list/search/get/route/feedback for th
 | route_skills | project_id, task, stack?, task_type?, max_skills?, max_bytes? | selected approved guidance, dependency/conflict reasons, omitted, budget |
 | record_skill_feedback | project_id, stable_key, revision, useful, evidence_ref?, reason?, idempotency_key | idempotent project-scoped feedback; no truth/approval mutation |
 
-get_project_context may accept include_skills=false by default for backwards compatibility, task summary, stack and skill_budget; if true combine project memory and routed skills under shared cap. Response planes explicitly separated, master skill read cannot imply global personal grant. Agent cannot use arbitrary skill content to call other tools. Owner-only dashboard/CLI for lifecycle operations.
+`get_project_context` accepts `include_skills=false` by default for backwards compatibility. When true, it requires both the project read grant and an explicit Master read grant, then returns project memories and the advisory `skill_route` under one serialized byte cap. If the cap is tight, route details and selected skills are trimmed and marked truncated; project and Master planes remain explicit. Task summary, stack filters, and a skill-specific budget are not implemented yet. Agent cannot use arbitrary skill content to call other tools. Owner-only dashboard/CLI for lifecycle operations.
 
 Example (planned response, synthetic):
 ```json
