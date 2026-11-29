@@ -5,7 +5,7 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 | Phase | State | Evidence |
 |---|---|---|
 | Specification and seed review | Complete | v0.2 requirements, roadmap, security, lifecycle, MCP and Master Brain docs reviewed; offline manifests validated. |
-| 0 Bootstrap | Complete | CI run 46303855993 passed on Linux and Windows; later runs also passed formatter, clippy, tests, release build and embedded seed validation. |
+| 0 Bootstrap | Complete | CI run 46303855993 passed on Linux and Windows; later runs also passed formatter, clippy, tests, release build and embedded seed validation, including run 46309964679 for scratch restore. |
 | 1 Local storage and Master Brain | In progress | SQLite migration, WAL/foreign keys, owner token, scoped project/personal memory, evidence/revisions, CAS/idempotency, FTS, review, edges, backups and offline seed registry are implemented. Commit `623eadfd026800b6e051b426738b0504091067c0` adds the missing quota error variant and stronger bounded input checks; renewed CI is pending. |
 | 2 MCP and handover | Foundation in progress | Versioned agent credential/grant storage and session/checkpoint/handover schema are now in migration 2; CLI token issue/revoke is implemented. Official rmcp HTTP transport, scoped tools, rate limiting and client compatibility remain. |
 | 3 Dashboard | Not started | Embedded local UI, owner session/CSRF and bounded graph views remain. |
@@ -16,7 +16,7 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 
 - Commit `8081e78d1ffbc9a2069b49fddcae9bbd788066ba`, CI run 46308120436: Linux and Windows passed formatting, clippy, tests, release build, and `lke validate-seeds`.
 - Commit `1b96270847fbd66d3e6de7bcc0926a9aa37d1575`, CI run 46308362485: succeeded after adding Master Brain browse/search; Linux and Windows jobs completed successfully.
-- Commit `94e7178505647575284cd57cbaa454821f2c6a82`, CI run 46309582336: Linux passed all checks; Windows passed format, clippy, tests, release build and seed validation before job completion. The following restore-test revision exposed a Windows-only test path-prefix assertion, now normalized through `canonicalize`.
+- Commit `2bde9797a24972137ddc68a57bc56a2556704dfd`, CI run 46309964679: Linux and Windows passed format, clippy, all tests (13), release build, and embedded seed validation.
 - Commit `6bdd3998c512421ba4d97b6bc54f81fc7dac1d92`, CI run 46308626254: failed in clippy/build on both platforms because `LkeError::Quota` was used but not declared. The formatter commit `9b828b3629d1c66b16614c0364871a32f62ff2b6` includes that same source; the enum fix below is not yet verified.
 - Local Rust runner is unavailable. Remote GitHub Actions is the only compiler/test evidence; no client smoke test has been performed.
 
@@ -30,8 +30,8 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 
 ## Next actions
 
-1. Correct two invalid Rust character literals discovered by formatting CI, then rerun Linux/Windows CI.
-2. Run remote CI for storage quota, CAS/idempotency, aliases, relation, backup and scratch-restore regression tests.
+1. Verify migration-2 and credential-scope tests on Linux and Windows CI.
+2. Run remote CI for migration upgrade, credential hash/scope/revoke, storage quota, CAS/idempotency, aliases, relations, backup and scratch restore.
 3. Implement the official rmcp Streamable HTTP endpoint with strict Host/Origin checks and scoped tools.
 4. Extend lifecycle governance with conflict handling, bounded compaction, retention, and import quarantine; then build the dashboard.
 5. Update this file with the actual commit and CI outcome after each slice.

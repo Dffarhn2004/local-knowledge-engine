@@ -1466,6 +1466,66 @@ mod tests {
     }
 
     #[test]
+    fn schema_v1_upgrades_to_v2_without_rewriting_migration_one() {
+        let mut c = Connection::open_in_memory().expect("in-memory database");
+        c.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);")
+            .expect("migration table");
+        c.execute_batch(MIGRATION_1).expect("schema v1");
+        c.execute(
+            "INSERT INTO schema_migrations VALUES(1,?1,?2)",
+            rusqlite::params![sha(MIGRATION_1.as_bytes()), 1_i64],
+        )
+        .expect("record v1");
+        c.pragma_update(None, "user_version", 1).expect("version 1");
+        migrate(&mut c).expect("upgrade");
+        let version: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("read version");
+        assert_eq!(version, LATEST_SCHEMA_VERSION);
+        let agents: i64 = c
+            .query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='agents'", [], |r| r.get(0))
+            .expect("agent schema");
+        assert_eq!(agents, 1);
+    }
+
+    #[test]
+    fn agent_tokens_are_hashed_scoped_and_revocable() {
+        let p = fixture("agent-auth");
+        init(&p).expect("init");
+        let project_root = p.root.join("authorized-project");
+        std::fs::create_dir_all(&project_root).expect("project directory");
+        let project = project(&p, project_root.to_str().expect("utf-8"), Some("authorized"))
+            .expect("register project");
+        let issued = agent_issue(&p, &project.scope, "cursor").expect("issue project credential");
+        let auth = authorize_agent(&p, &issued.token).expect("authorize");
+        assert!(agent_has_scope(&auth, &project.scope, false));
+        assert!(agent_has_scope(&auth, &project.scope, true));
+        assert!(!agent_has_scope(&auth, "personal", false));
+        let c = open(&p.database()).expect("open database");
+        let stored_hash: String = c
+            .query_row(
+                "SELECT token_sha256 FROM agents WHERE agent_id=?1",
+                [&issued.agent_id],
+                |r| r.get(0),
+            )
+            .expect("stored verifier");
+        assert_eq!(stored_hash, sha(issued.token.as_bytes()));
+        drop(c);
+
+        let master = agent_issue(&p, "master", "master-reader").expect("issue Master credential");
+        let master_auth = authorize_agent(&p, &master.token).expect("authorize Master reader");
+        assert!(agent_has_scope(&master_auth, "master", false));
+        assert!(!agent_has_scope(&master_auth, "master", true));
+
+        agent_revoke(&p, &issued.agent_id).expect("revoke");
+        assert!(matches!(
+            authorize_agent(&p, &issued.token),
+            Err(LkeError::Input(_))
+        ));
+        let _ = std::fs::remove_dir_all(p.root);
+    }
+
+    #[test]
     fn init_seeds_master_once_and_owner_review_activates_scoped_memory() {
         let p = fixture("seed");
         let first = init(&p).expect("init");
