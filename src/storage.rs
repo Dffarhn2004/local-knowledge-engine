@@ -91,6 +91,32 @@ fn migrate(c: &mut Connection) -> Result<(), LkeError> {
     t.commit()?;
     Ok(())
 }
+
+fn sensitive(value:&str)->bool{
+ let compact:String=value.chars().filter(|c|!c.is_whitespace()).collect();
+ let lower=compact.to_ascii_lowercase();
+ ["-----begin","github_pat_","ghp_","gho_","ghu_","ghs_","ghr_","xoxb-","xoxp-","akia"].iter().any(|m|lower.contains(m))
+ || (lower.starts_with("sk-")&&lower.len()>24)
+ || value.lines().any(|line|{let line=line.trim_start().to_ascii_lowercase();["password","passwd","secret","api_key","access_token","private_key"].iter().any(|k|line.starts_with(k)&&(line.contains('=')||line.contains(':')))})
+}
+fn check_quota(t:&rusqlite::Transaction<'_>,scope:&str,extra:usize,new_node:bool)->Result<(),LkeError>{
+ let used:i64=t.query_row("SELECT COALESCE(sum(length(title)+length(content)),0) FROM node_revisions",[],|r|r.get(0))?;
+ if used.saturating_add(extra as i64)>3*1024*1024*1024{return Err(LkeError::Quota("local memory budget reached 3 GiB".into()));}
+ let plane:Option<String>=t.query_row("SELECT plane FROM scopes WHERE id=?1",[scope],|r|r.get(0)).optional()?;
+ let plane=plane.ok_or_else(||LkeError::NotFound("scope not found".into()))?;
+ if plane=="master"{return Err(LkeError::Input("Master registry is read-only to general memory writes".into()));}
+ if new_node&&plane=="project"{
+  let count:i64=t.query_row("SELECT count(*) FROM nodes WHERE scope_id=?1",[scope],|r|r.get(0))?;
+  if count>=20_000{return Err(LkeError::Quota("project node limit reached".into()));}
+ }
+ Ok(())
+}
+fn audit(t:&rusqlite::Transaction<'_>,scope:&str,action:&str,id:&str,at:i64,metadata:&str)->Result<(),LkeError>{
+ let bytes:i64=t.query_row("SELECT COALESCE(sum(length(metadata_json)),0) FROM audit_events",[],|r|r.get(0))?;
+ if bytes.saturating_add(metadata.len() as i64)>100*1024*1024{return Err(LkeError::Quota("audit limit reached".into()));}
+ t.execute("INSERT INTO audit_events VALUES(?1,?2,?3,?4,?5,?6)",rusqlite::params![Uuid::new_v4().to_string(),scope,action,id,at,metadata])?;Ok(())
+}
+
 pub fn init(p: &DataPaths) -> Result<Init, LkeError> {
     p.create()?;
     let db = p.database();
@@ -300,14 +326,29 @@ pub fn project(p: &DataPaths, path: &str, name: Option<&str>) -> Result<Project,
         rusqlite::params![id, n],
     )?;
     t.execute("INSERT INTO projects(scope_id,project_uuid,name,root_path,created_at) VALUES(?1,?1,?2,?3,?4)",rusqlite::params![id,name,root,n])?;
+    t.execute("INSERT INTO project_aliases VALUES(?1,?2,?3)",rusqlite::params![root,id,n])?;
+    audit(&t,&id,"project.register",&id,n,&serde_json::json!({"name":name}).to_string())?;
     t.commit()?;
-    Ok(Project {
-        id: id.clone(),
-        scope: id,
-        name: name.into(),
-        root,
-    })
+    Ok(Project { id:id.clone(), scope:id, name:name.into(), root })
 }
+
+pub fn project_list(p:&DataPaths)->Result<Vec<Project>,LkeError>{
+ let c=open(&p.database())?;let mut s=c.prepare("SELECT project_uuid,scope_id,name,root_path FROM projects ORDER BY name COLLATE NOCASE,project_uuid")?;
+ let rows=s.query_map([],|r|Ok(Project{id:r.get(0)?,scope:r.get(1)?,name:r.get(2)?,root:r.get(3)?}))?;
+ rows.collect::<Result<Vec<_>,_>>().map_err(Into::into)
+}
+pub fn project_alias(p:&DataPaths,project_id:&str,path:&str)->Result<Project,LkeError>{
+ let canonical=std::fs::canonicalize(path).map_err(|e|LkeError::Input(e.to_string()))?;
+ if !canonical.is_dir(){return Err(LkeError::Input("worktree path must be a directory".into()));}
+ let mut root=canonical.to_string_lossy().replace('\\',"/");if cfg!(windows){root=root.to_lowercase();}
+ let mut c=open(&p.database())?;let t=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+ let project:Project=t.query_row("SELECT project_uuid,scope_id,name,root_path FROM projects WHERE project_uuid=?1",[project_id],|r|Ok(Project{id:r.get(0)?,scope:r.get(1)?,name:r.get(2)?,root:r.get(3)?})).optional()?.ok_or_else(||LkeError::NotFound("project not found".into()))?;
+ let old:Option<String>=t.query_row("SELECT scope_id FROM project_aliases WHERE path=?1",[&root],|r|r.get(0)).optional()?;
+ if old.as_deref().is_some_and(|scope|scope!=project.scope){return Err(LkeError::Conflict("worktree path belongs to another project".into()));}
+ if old.is_none(){let n=now()?;t.execute("INSERT INTO project_aliases VALUES(?1,?2,?3)",rusqlite::params![root,project.scope,n])?;audit(&t,&project.scope,"project.alias",&project.id,n,&serde_json::json!({"path_sha256":sha(root.as_bytes())}).to_string())?;}
+ t.commit()?;Ok(project)
+}
+
 pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
     if i.scope == "master" {
         return Err(LkeError::Input(
@@ -324,10 +365,7 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
     {
         return Err(LkeError::Input("empty or oversized fields".into()));
     }
-    if i.content.contains("-----BEGIN ")
-        || i.content.contains("github_pat_")
-        || i.content.contains("ghp_")
-    {
+    if sensitive(&i.content) || sensitive(&i.source_ref) {
         return Err(LkeError::Input("secret-like content rejected".into()));
     }
     let mut c = open(&p.database())?;
@@ -341,6 +379,7 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
         }
         return Ok(serde_json::from_str(&b)?);
     }
+    check_quota(&t,&i.scope,i.title.len()+i.content.len()+i.source_ref.len()+512,false)?;
     let current:Option<Memory>=t.query_row("SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.canonical_key=?2 AND r.is_current=1",rusqlite::params![i.scope,i.key],|r|Ok(Memory{id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,content:r.get(5)?,state:r.get(6)?})).optional()?;
     let n = now()?;
     let m = if let Some(o) = current {
@@ -356,6 +395,8 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
             insert(&t, &i, &o.id, o.revision + 1, n)?
         }
     } else {
+        if i.expected_revision.is_some() { return Err(LkeError::Conflict("expected revision supplied for a new memory".into())); }
+        check_quota(&t,&i.scope,i.title.len()+i.content.len()+i.source_ref.len()+1024,true)?;
         let id = Uuid::new_v4().to_string();
         t.execute(
             "INSERT INTO nodes VALUES(?1,?2,?3,?4,?5)",
@@ -367,6 +408,7 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
         "INSERT INTO idempotency VALUES(?1,'owner-cli',?2,?3,?4,?5)",
         rusqlite::params![i.scope, i.idempotency_key, h, serde_json::to_string(&m)?, n],
     )?;
+    audit(&t,&i.scope,"memory.write",&m.id,n,&serde_json::json!({"revision":m.revision}).to_string())?;
     t.commit()?;
     Ok(m)
 }
@@ -672,14 +714,15 @@ pub fn master_search(p: &DataPaths, query: &str) -> Result<Vec<MasterHit>, LkeEr
 }
 
 pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
+    if !p.database().is_file(){return Err(LkeError::Input("run lke init first".into()));}
     let src = open(&p.database())?;
     let target = d.map(PathBuf::from).unwrap_or_else(|| {
         p.backups
             .join(format!("lke-{}.sqlite3", now().unwrap_or(0)))
     });
-    if target.exists() {
-        return Err(LkeError::Input("backup destination exists".into()));
-    }
+    if target.exists() { return Err(LkeError::Input("backup destination exists".into())); }
+    let parent=target.parent().filter(|v|!v.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if !parent.is_dir(){return Err(LkeError::Input("backup parent directory does not exist".into()));}
     let mut dst = Connection::open(&target)?;
     {
         let b = Backup::new(&src, &mut dst)?;
