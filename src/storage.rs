@@ -291,7 +291,31 @@ pub fn get(p: &DataPaths, s: &str, id: &str) -> Result<Memory, LkeError> {
     let c = open(&p.database())?;
     c.query_row("SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",rusqlite::params![s,id],|r|Ok(Memory{id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,content:r.get(5)?,state:r.get(6)?})).optional()?.ok_or_else(||LkeError::NotFound("memory not found".into()))
 }
-pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
+pub fn search(p: &DataPaths, scope: &str, query: &str, include_drafts: bool, limit: usize) -> Result<Vec<Memory>, LkeError> {
+    if query.trim().is_empty() || query.len() > 512 || !(1..=200).contains(&limit) {
+        return Err(LkeError::Input("search query must be 1–512 bytes and limit 1–200".into()));
+    }
+    let terms = query.split_whitespace().take(16)
+        .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
+        .collect::<Vec<_>>().join(" AND ");
+    if terms.is_empty() {
+        return Err(LkeError::Input("search query has no terms".into()));
+    }
+    let states = if include_drafts { "('draft','active','disputed')" } else { "('active')" };
+    let sql = format!("SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,snippet(node_fts,2,'[',']','…',12),r.state
+        FROM node_fts JOIN nodes n ON n.scope_id=node_fts.scope_id AND n.id=node_fts.node_id
+        JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+        WHERE node_fts MATCH ?1 AND n.scope_id=?2 AND r.state IN {states}
+        ORDER BY bm25(node_fts),n.canonical_key LIMIT ?3");
+    let c = open(&p.database())?;
+    let mut statement = c.prepare(&sql)?;
+    let rows = statement.query_map(rusqlite::params![terms,scope,limit as i64], |r| Ok(Memory {
+        id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,
+        content:r.get(5)?,state:r.get(6)?,
+    }))?;
+    rows.collect::<Result<Vec<_>,_>>().map_err(Into::into)
+}
+\npub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
     let src = open(&p.database())?;
     let target = d.map(PathBuf::from).unwrap_or_else(|| {
         p.backups

@@ -68,6 +68,18 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                 );
                 Ok(())
             }
+            Some("search") => {
+                let scope = arg(&mut a, "scope")?;
+                let query = arg(&mut a, "query")?;
+                let include_drafts = match a.next().as_deref() {
+                    Some("--include-drafts") => true,
+                    None => false,
+                    Some(value) => return Err(error::LkeError::Input(format!("unexpected argument {value}"))),
+                };
+                let results = storage::search(&paths::DataPaths::resolve()?, &scope, &query, include_drafts, 8)?;
+                println!("{}", serde_json::to_string(&results)?);
+                Ok(())
+            }
             _ => Err(error::LkeError::Input(
                 "usage: lke memory <write|get>".into(),
             )),
