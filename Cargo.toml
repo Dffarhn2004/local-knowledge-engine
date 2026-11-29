@@ -8,7 +8,7 @@ description="A local-first shared knowledge engine for coding agents"
 name="lke"
 path="src/main.rs"
 [dependencies]
-axum={version="0.8",default-features=false,features=["http1","tokio"]}
+axum={version="0.8",default-features=false,features=["http1","json","query","tokio"]}
 getrandom="0.2.17"
 rmcp={version="3.12.0",default-features=false,features=["macros","server","transport-streamable-http-server"]}
 rusqlite={version="0.39",features=["bundled","backup"]}
