@@ -16,7 +16,8 @@ const MIGRATION_5: &str = include_str!("../migrations/0005_compaction.sql");
 const MIGRATION_6: &str = include_str!("../migrations/0006_retention.sql");
 const MIGRATION_7: &str = include_str!("../migrations/0007_skill_feedback.sql");
 const MIGRATION_8: &str = include_str!("../migrations/0008_master_import_quarantine.sql");
-const MIGRATIONS: [(i64, &str); 8] = [
+const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle.sql");
+const MIGRATIONS: [(i64, &str); 9] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -25,8 +26,9 @@ const MIGRATIONS: [(i64, &str); 8] = [
     (6, MIGRATION_6),
     (7, MIGRATION_7),
     (8, MIGRATION_8),
+    (9, MIGRATION_9),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 8;
+const LATEST_SCHEMA_VERSION: i64 = 9;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -4723,7 +4725,8 @@ fn skill_value(skill: &ActiveSkill, include_content: bool) -> serde_json::Value 
         "trust_state": skill.trust_state,
         "status": skill.status,
         "protected": skill.protected,
-        "license_state": "repository_license_undecided",
+        "license_state": skill.content.get("license_state").and_then(|value| value.as_str()).unwrap_or("repository_license_undecided"),
+        "license_identifier": skill.content.get("license_identifier").and_then(|value| value.as_str()),
         "source": source,
         "execution": skill.content.get("execution").and_then(|value| value.as_str()).unwrap_or("text_only")
     });
@@ -5140,6 +5143,314 @@ pub fn review_master_import_after_dashboard_auth(
     }))
 }
 
+
+fn activate_master_import_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    import_id: &str,
+    expected_manifest_sha256: &str,
+    at: i64,
+) -> Result<serde_json::Value, LkeError> {
+    let row: Option<(String, String, String, String, String, String, Option<String>)> =
+        transaction
+            .query_row(
+                "SELECT pack_id,version,manifest_json,manifest_sha256,status,
+                        license_identifier,license_text_sha256
+                 FROM master_imports WHERE import_id=?1",
+                [import_id],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?)),
+            )
+            .optional()?;
+    let (pack_id, version, manifest_json, manifest_sha256, status, license_identifier, license_text_sha256) =
+        row.ok_or_else(|| LkeError::NotFound("skill import not found".into()))?;
+    if manifest_sha256 != expected_manifest_sha256
+        || !["approved_pending_activation", "activated"].contains(&status.as_str())
+    {
+        return Err(LkeError::Conflict("import is not owner-approved for this exact manifest".into()));
+    }
+    if !valid_import_license(&license_identifier, license_text_sha256.as_deref()) {
+        return Err(LkeError::Input("import license is not eligible for activation".into()));
+    }
+    let manifest: MasterImportInput = serde_json::from_str(&manifest_json)?;
+    let canonical = validate_master_import(&manifest)?;
+    if sha(canonical.as_bytes()) != manifest_sha256
+        || manifest.pack_id != pack_id
+        || manifest.version != version
+    {
+        return Err(LkeError::Integrity("staged import manifest no longer matches its owner-reviewed hash".into()));
+    }
+    let reserved_pack_id: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND origin<>'external')",
+        [&pack_id],
+        |row| row.get(0),
+    )?;
+    if reserved_pack_id {
+        return Err(LkeError::Conflict("external imports cannot replace bundled or local Master packs".into()));
+    }
+    let existing: Option<(String, String, String, i64)> = transaction
+        .query_row(
+            "SELECT manifest_sha256,origin,review_state,active
+             FROM master_packs WHERE pack_id=?1 AND version=?2",
+            rusqlite::params![pack_id, version],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+        )
+        .optional()?;
+    if let Some((installed_hash, origin, review_state, active)) = &existing {
+        if installed_hash != &manifest_sha256 || origin != "external" || review_state != "owner_approved" {
+            return Err(LkeError::Conflict("installed pack version does not match the reviewed import".into()));
+        }
+        if *active == 1 && status == "activated" {
+            return Ok(serde_json::json!({
+                "import_id":import_id,
+                "pack_id":pack_id,
+                "version":version,
+                "manifest_sha256":manifest_sha256,
+                "status":"activated",
+                "active":true,
+                "execution":"disabled"
+            }));
+        }
+    }
+    transaction.execute(
+        "UPDATE master_skills SET active=0,status='superseded'
+         WHERE pack_id=?1 AND active=1 AND version<>?2",
+        rusqlite::params![pack_id, version],
+    )?;
+    transaction.execute(
+        "UPDATE master_packs SET active=0 WHERE pack_id=?1 AND active=1 AND version<>?2",
+        rusqlite::params![pack_id, version],
+    )?;
+    transaction.execute(
+        "UPDATE master_imports SET status='approved_pending_activation'
+         WHERE pack_id=?1 AND status='activated' AND version<>?2",
+        rusqlite::params![pack_id, version],
+    )?;
+    if existing.is_none() {
+        transaction.execute(
+            "INSERT INTO master_packs(pack_id,version,origin,review_state,manifest_sha256,active)
+             VALUES(?1,?2,'external','owner_approved',?3,0)",
+            rusqlite::params![pack_id,version,manifest_sha256],
+        )?;
+        for skill in &manifest.skills {
+            let stable_key = format!("{}::{}", pack_id, skill.id);
+            let content = serde_json::json!({
+                "id":stable_key,
+                "title":skill.title,
+                "description":skill.description,
+                "version":version,
+                "origin":"external",
+                "trust":"owner_approved",
+                "status":"active",
+                "protected":false,
+                "triggers":[],
+                "steps":[skill.content_markdown],
+                "anti_patterns":[],
+                "verification":[],
+                "related":[],
+                "requires":[],
+                "source":{
+                    "kind":"external",
+                    "path":manifest.source_path,
+                    "url":manifest.source_url,
+                    "revision":manifest.upstream_revision
+                },
+                "execution":"text_only",
+                "license_state":"owner_reviewed",
+                "license_identifier":manifest.license_identifier,
+                "content_markdown":skill.content_markdown
+            });
+            transaction.execute(
+                "INSERT INTO master_skills(skill_id,pack_id,version,title,description,
+                    content_json,trust_state,status,protected,active)
+                 VALUES(?1,?2,?3,?4,?5,?6,'owner_approved','inactive',0,0)",
+                rusqlite::params![
+                    stable_key,
+                    pack_id,
+                    version,
+                    skill.title,
+                    skill.description,
+                    serde_json::to_string(&content)?,
+                ],
+            )?;
+            transaction.execute(
+                "INSERT INTO master_fts(kind,item_id,title,description) VALUES('skill',?1,?2,?3)",
+                rusqlite::params![stable_key,skill.title,skill.description],
+            )?;
+        }
+    }
+    transaction.execute(
+        "UPDATE master_packs SET active=1 WHERE pack_id=?1 AND version=?2",
+        rusqlite::params![pack_id, version],
+    )?;
+    let active_skills = transaction.execute(
+        "UPDATE master_skills SET active=1,status='active',trust_state='owner_approved'
+         WHERE pack_id=?1 AND version=?2",
+        rusqlite::params![pack_id, version],
+    )?;
+    if active_skills != manifest.skills.len() {
+        return Err(LkeError::Integrity("installed pack skill count does not match its reviewed manifest".into()));
+    }
+    let changed = transaction.execute(
+        "UPDATE master_imports SET status='activated',reviewed_at=?1
+         WHERE import_id=?2 AND manifest_sha256=?3
+           AND status IN('approved_pending_activation','activated')",
+        rusqlite::params![at,import_id,manifest_sha256],
+    )?;
+    if changed != 1 {
+        return Err(LkeError::Conflict("skill import changed during activation".into()));
+    }
+    audit(
+        transaction,
+        "master",
+        "master_import_activated",
+        import_id,
+        at,
+        &serde_json::json!({
+            "manifest_sha256":manifest_sha256,
+            "pack_id":pack_id,
+            "version":version,
+            "skill_count":manifest.skills.len(),
+            "license_identifier":license_identifier
+        }).to_string(),
+    )?;
+    Ok(serde_json::json!({
+        "import_id":import_id,
+        "pack_id":pack_id,
+        "version":version,
+        "manifest_sha256":manifest_sha256,
+        "status":"activated",
+        "active":true,
+        "skill_count":active_skills,
+        "execution":"disabled"
+    }))
+}
+
+pub fn activate_master_import_after_dashboard_auth(
+    p: &DataPaths,
+    import_id: &str,
+    expected_manifest_sha256: &str,
+) -> Result<serde_json::Value, LkeError> {
+    if expected_manifest_sha256.len() != 64
+        || !expected_manifest_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(LkeError::Input("invalid skill import manifest hash".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let result = activate_master_import_in_transaction(
+        &transaction,
+        import_id,
+        expected_manifest_sha256,
+        now()?,
+    )?;
+    transaction.commit()?;
+    Ok(result)
+}
+
+pub fn rollback_master_import_after_dashboard_auth(
+    p: &DataPaths,
+    import_id: &str,
+    expected_manifest_sha256: &str,
+) -> Result<serde_json::Value, LkeError> {
+    if expected_manifest_sha256.len() != 64
+        || !expected_manifest_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(LkeError::Input("invalid skill import manifest hash".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let row: Option<(String,String,String,i64)> = transaction.query_row(
+        "SELECT pack_id,version,status,created_at FROM master_imports
+         WHERE import_id=?1 AND manifest_sha256=?2",
+        rusqlite::params![import_id,expected_manifest_sha256],
+        |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+    ).optional()?;
+    let (pack_id,version,status,created_at)=row
+        .ok_or_else(||LkeError::NotFound("skill import not found".into()))?;
+    if status!="activated" {
+        return Err(LkeError::Conflict("only the active approved pack version can be rolled back".into()));
+    }
+    let active: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND version=?2 AND active=1)",
+        rusqlite::params![pack_id,version],
+        |row|row.get(0),
+    )?;
+    if !active {
+        return Err(LkeError::Conflict("approved import is not the active pack version".into()));
+    }
+    let previous: Option<(String,String)> = transaction.query_row(
+        "SELECT i.import_id,i.manifest_sha256
+         FROM master_imports i JOIN master_packs p
+           ON p.pack_id=i.pack_id AND p.version=i.version
+         WHERE i.pack_id=?1 AND i.version<>?2
+           AND i.status='approved_pending_activation' AND p.origin='external'
+           AND i.created_at<?3
+         ORDER BY i.created_at DESC,i.import_id DESC LIMIT 1",
+        rusqlite::params![pack_id,version,created_at],
+        |row|Ok((row.get(0)?,row.get(1)?)),
+    ).optional()?;
+    let at=now()?;
+    let result = if let Some((previous_id,previous_hash))=previous {
+        let activated = activate_master_import_in_transaction(
+            &transaction,&previous_id,&previous_hash,at
+        )?;
+        audit(
+            &transaction,
+            "master",
+            "master_import_rolled_back",
+            import_id,
+            at,
+            &serde_json::json!({
+                "from_version":version,
+                "to_version":activated["version"],
+                "restored_import_id":previous_id,
+                "manifest_sha256":expected_manifest_sha256
+            }).to_string(),
+        )?;
+        serde_json::json!({
+            "import_id":import_id,
+            "status":"rolled_back",
+            "active_version":activated["version"],
+            "restored_import_id":previous_id,
+            "active":true
+        })
+    } else {
+        transaction.execute(
+            "UPDATE master_skills SET active=0,status='revoked'
+             WHERE pack_id=?1 AND version=?2 AND active=1",
+            rusqlite::params![pack_id,version],
+        )?;
+        transaction.execute(
+            "UPDATE master_packs SET active=0 WHERE pack_id=?1 AND version=?2 AND active=1",
+            rusqlite::params![pack_id,version],
+        )?;
+        transaction.execute(
+            "UPDATE master_imports SET status='approved_pending_activation'
+             WHERE import_id=?1 AND manifest_sha256=?2 AND status='activated'",
+            rusqlite::params![import_id,expected_manifest_sha256],
+        )?;
+        audit(
+            &transaction,
+            "master",
+            "master_import_rolled_back",
+            import_id,
+            at,
+            &serde_json::json!({
+                "from_version":version,
+                "to_version":null,
+                "manifest_sha256":expected_manifest_sha256
+            }).to_string(),
+        )?;
+        serde_json::json!({
+            "import_id":import_id,
+            "status":"rolled_back",
+            "active_version":null,
+            "active":false
+        })
+    };
+    transaction.commit()?;
+    Ok(result)
+}
+
 pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json::Value, LkeError> {
     if !(1..=50).contains(&limit) {
         return Err(LkeError::Input("skill inventory limit must be 1–50".into()));
@@ -5205,7 +5516,8 @@ pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json:
                     "trust_state":trust_state,
                     "status":status,
                     "protected":protected,
-                    "license_state":"repository_license_undecided",
+                    "license_state":content.get("license_state").and_then(|value|value.as_str()).unwrap_or("repository_license_undecided"),
+                    "license_identifier":content.get("license_identifier").and_then(|value|value.as_str()),
                     "active":row.get::<_,i64>(7)?==1,
                     "skill":content
                 }))
@@ -5668,7 +5980,8 @@ pub fn route_skills(
                 "anti_patterns":item.content.get("anti_patterns").cloned().unwrap_or(serde_json::json!([])),
                 "verification":item.content.get("verification").cloned().unwrap_or(serde_json::json!([])),
                 "source_ref":item.content.get("source").and_then(|value|value.get("path")).and_then(|value|value.as_str()).unwrap_or(""),
-                "license_state":"repository_license_undecided",
+                "license_state":item.content.get("license_state").and_then(|value|value.as_str()).unwrap_or("repository_license_undecided"),
+                "license_identifier":item.content.get("license_identifier").and_then(|value|value.as_str()).unwrap_or(""),
                 "execution":item.content.get("execution").and_then(|value|value.as_str()).unwrap_or("text_only")
             }));
         }
@@ -6248,7 +6561,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v1_upgrades_to_v8_without_rewriting_migration_one() {
+    fn schema_v1_upgrades_to_v9_without_rewriting_migration_one() {
         let mut c = Connection::open_in_memory().expect("in-memory database");
         c.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);")
             .expect("migration table");
