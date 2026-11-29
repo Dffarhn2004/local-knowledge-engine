@@ -124,18 +124,34 @@ fn sensitive(value: &str) -> bool {
             .any(|k| line.starts_with(k) && (line.contains('=') || line.contains(':')))
         })
 }
+fn canonical_root(path: &str, label: &str) -> Result<String, LkeError> {
+    let canonical = std::fs::canonicalize(path).map_err(|e| LkeError::Input(e.to_string()))?;
+    if !canonical.is_dir() {
+        return Err(LkeError::Input(format!("{label} must be a directory")));
+    }
+    let mut root = canonical.to_string_lossy().replace('\\\\', "/");
+    if cfg!(windows) {
+        root = root.to_lowercase();
+    }
+    Ok(root)
+}
 fn check_quota(
     t: &rusqlite::Transaction<'_>,
     scope: &str,
     extra: usize,
     new_node: bool,
 ) -> Result<(), LkeError> {
-    let used: i64 = t.query_row(
-        "SELECT COALESCE(sum(length(title)+length(content)),0) FROM node_revisions",
+    let revisions: i64 = t.query_row(
+        "SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(content AS BLOB))),0) FROM node_revisions",
         [],
         |r| r.get(0),
     )?;
-    if used.saturating_add(extra as i64) > 3 * 1024 * 1024 * 1024 {
+    let evidence: i64 = t.query_row(
+        "SELECT COALESCE(sum(length(CAST(source_ref AS BLOB))),0) FROM evidence",
+        [],
+        |r| r.get(0),
+    )?;
+    if revisions.saturating_add(evidence).saturating_add(extra as i64) > 3 * 1024 * 1024 * 1024 {
         return Err(LkeError::Quota("local memory budget reached 3 GiB".into()));
     }
     let plane: Option<String> = t
@@ -149,15 +165,29 @@ fn check_quota(
             "Master registry is read-only to general memory writes".into(),
         ));
     }
-    if new_node && plane == "project" {
+    if new_node {
         let count: i64 = t.query_row(
             "SELECT count(*) FROM nodes WHERE scope_id=?1",
             [scope],
             |r| r.get(0),
         )?;
         if count >= 20_000 {
-            return Err(LkeError::Quota("project node limit reached".into()));
+            return Err(LkeError::Quota("scope node limit reached 20,000".into()));
         }
+    }
+    Ok(())
+}
+fn check_idempotency_quota(
+    t: &rusqlite::Transaction<'_>,
+    scope: &str,
+) -> Result<(), LkeError> {
+    let (count, bytes): (i64, i64) = t.query_row(
+        "SELECT count(*),COALESCE(sum(length(CAST(result_json AS BLOB))),0) FROM idempotency WHERE scope_id=?1",
+        [scope],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if count >= 100_000 || bytes >= 100 * 1024 * 1024 {
+        return Err(LkeError::Quota("idempotency history limit reached".into()));
     }
     Ok(())
 }
@@ -355,11 +385,7 @@ pub fn doctor(p: &DataPaths) -> Result<String, LkeError> {
     Ok("ok".into())
 }
 pub fn project(p: &DataPaths, path: &str, name: Option<&str>) -> Result<Project, LkeError> {
-    let root = std::fs::canonicalize(path).map_err(|e| LkeError::Input(e.to_string()))?;
-    if !root.is_dir() {
-        return Err(LkeError::Input("root must be directory".into()));
-    }
-    let root = root.to_string_lossy().replace('\\', "/");
+    let root = canonical_root(path, "project root")?;
     let name = name.unwrap_or_else(|| {
         Path::new(&root)
             .file_name()
@@ -428,14 +454,7 @@ pub fn project_list(p: &DataPaths) -> Result<Vec<Project>, LkeError> {
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 pub fn project_alias(p: &DataPaths, project_id: &str, path: &str) -> Result<Project, LkeError> {
-    let canonical = std::fs::canonicalize(path).map_err(|e| LkeError::Input(e.to_string()))?;
-    if !canonical.is_dir() {
-        return Err(LkeError::Input("worktree path must be a directory".into()));
-    }
-    let mut root = canonical.to_string_lossy().replace('\\', "/");
-    if cfg!(windows) {
-        root = root.to_lowercase();
-    }
+    let root = canonical_root(path, "worktree path")?;
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let project: Project = t
@@ -490,17 +509,25 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
             "Master is read-only to general memory".into(),
         ));
     }
-    if i.key.is_empty()
+    if i.key.trim().is_empty()
         || i.key.len() > 200
+        || i.kind.trim().is_empty()
+        || i.kind.len() > 64
         || i.content.is_empty()
         || i.content.len() > 16384
-        || i.title.is_empty()
+        || i.title.trim().is_empty()
         || i.title.len() > 512
-        || i.source_ref.is_empty()
+        || i.source_ref.trim().is_empty()
+        || i.source_ref.len() > 1024
+        || i.idempotency_key.is_empty()
+        || i.idempotency_key.len() > 128
+        || !i.idempotency_key.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
+        || [i.key.as_str(), i.kind.as_str(), i.title.as_str(), i.content.as_str(), i.source_ref.as_str()]
+            .iter().any(|value| value.contains('\\0'))
     {
-        return Err(LkeError::Input("empty or oversized fields".into()));
+        return Err(LkeError::Input("empty, invalid, or oversized fields".into()));
     }
-    if sensitive(&i.content) || sensitive(&i.source_ref) {
+    if sensitive(&i.key) || sensitive(&i.title) || sensitive(&i.content) || sensitive(&i.source_ref) {
         return Err(LkeError::Input("secret-like content rejected".into()));
     }
     let mut c = open(&p.database())?;
@@ -522,6 +549,7 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
     )?;
     let current:Option<Memory>=t.query_row("SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.canonical_key=?2 AND r.is_current=1",rusqlite::params![i.scope,i.key],|r|Ok(Memory{id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,content:r.get(5)?,state:r.get(6)?})).optional()?;
     let n = now()?;
+    check_idempotency_quota(&t, &i.scope)?;
     let m = if let Some(o) = current {
         if o.title == i.title && o.content == i.content {
             o
@@ -712,15 +740,13 @@ pub fn review(
         rusqlite::params![scope, id, revision, evidence],
     )?;
     t.execute("UPDATE node_revisions SET verification='owner_confirmed',state='active' WHERE scope_id=?1 AND node_id=?2 AND revision=?3 AND is_current=1",rusqlite::params![scope,id,revision])?;
-    t.execute(
-        "INSERT INTO audit_events VALUES(?1,?2,'memory.review',?3,?4,?5)",
-        rusqlite::params![
-            Uuid::new_v4().to_string(),
-            scope,
-            id,
-            n,
-            serde_json::json!({"revision":revision}).to_string()
-        ],
+    audit(
+        &t,
+        scope,
+        "memory.review",
+        id,
+        n,
+        &serde_json::json!({"revision":revision}).to_string(),
     )?;
     let result=t.query_row(
         "SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",
@@ -755,7 +781,11 @@ pub fn relate(
         "contradicts",
         "derived_from",
     ];
-    if !RELATIONS.contains(&relation) || source_ref.trim().is_empty() || source_ref.len() > 1024 {
+    if !RELATIONS.contains(&relation)
+        || source_ref.trim().is_empty()
+        || source_ref.len() > 1024
+        || sensitive(source_ref)
+    {
         return Err(LkeError::Input(
             "invalid relation or evidence reference".into(),
         ));
@@ -772,6 +802,7 @@ pub fn relate(
     };
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    check_quota(&t, scope, source_ref.len() + 512, false)?;
     let endpoints: i64 = t.query_row(
         "SELECT count(*) FROM nodes WHERE scope_id=?1 AND id IN(?2,?3)",
         rusqlite::params![scope, source, target],
@@ -806,15 +837,13 @@ pub fn relate(
         "INSERT INTO edge_evidence VALUES(?1,?2,?3)",
         rusqlite::params![scope, id, eid],
     )?;
-    t.execute(
-        "INSERT INTO audit_events VALUES(?1,?2,'edge.create',?3,?4,?5)",
-        rusqlite::params![
-            Uuid::new_v4().to_string(),
-            scope,
-            id,
-            n,
-            serde_json::json!({"relation":relation}).to_string()
-        ],
+    audit(
+        &t,
+        scope,
+        "edge.create",
+        &id,
+        n,
+        &serde_json::json!({"relation":relation}).to_string(),
     )?;
     t.commit()?;
     Ok(id)
@@ -874,10 +903,10 @@ pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
         return Err(LkeError::Input("run lke init first".into()));
     }
     let src = open(&p.database())?;
-    let target = d.map(PathBuf::from).unwrap_or_else(|| {
-        p.backups
-            .join(format!("lke-{}.sqlite3", now().unwrap_or(0)))
-    });
+    let target = match d {
+        Some(path) => PathBuf::from(path),
+        None => p.backups.join(format!("lke-{}.sqlite3", now()?)),
+    };
     if target.exists() {
         return Err(LkeError::Input("backup destination exists".into()));
     }
@@ -898,8 +927,10 @@ pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
     drop(dst);
     let check = Connection::open(&target)?;
     let v: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-    if v != "ok" {
-        return Err(LkeError::Integrity(v));
+    let foreign_keys_clean = check.prepare("PRAGMA foreign_key_check")?.query([])?.next()?.is_none();
+    if v != "ok" || !foreign_keys_clean {
+        let _ = std::fs::remove_file(&target);
+        return Err(LkeError::Integrity(if v != "ok" { v } else { "foreign key violation".into() }));
     }
     Ok(target)
 }

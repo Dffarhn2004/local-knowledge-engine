@@ -1,35 +1,40 @@
 # Development progress
 
-Status: Phase 0 bootstrap code is in progress on branch `codex/phase-0-bootstrap`. Runtime checks and client compatibility are not yet verified.
+Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/phase-0-bootstrap`. The worktree runner became unavailable, so edits and commits are being made directly to this isolated public GitHub branch. The default branch remains unchanged.
 
 | Phase | State | Evidence |
 |---|---|---|
-| Specification | Complete initial draft | README and normative docs in Git |
-| 0 Bootstrap | In progress — remote CI verification pending | Rust seed validator, CLI command, tests, and Linux/Windows workflow added locally; local Rust/Cargo unavailable. |
-| 1–7 | Not started | ROADMAP.md |
+| Specification and seed review | Complete | v0.2 requirements, roadmap, security, lifecycle, MCP and Master Brain docs reviewed; offline manifests validated. |
+| 0 Bootstrap | Complete | CI run 46303855993 passed on Linux and Windows; later runs also passed formatter, clippy, tests, release build and embedded seed validation. |
+| 1 Local storage and Master Brain | In progress | SQLite migration, WAL/foreign keys, owner token, scoped project/personal memory, evidence/revisions, CAS/idempotency, FTS, review, edges, backups and offline seed registry are implemented. Latest quota/worktree commit exposed a missing error enum variant; correction is in progress. |
+| 2 MCP and handover | Not started | Protocol transport, per-agent authorization, session/checkpoint/handover and client compatibility remain. |
+| 3 Dashboard | Not started | Embedded local UI, owner session/CSRF and bounded graph views remain. |
+| 4 Lifecycle and governance | Partial foundation | Audit, budgets and backup verification exist. Restore, conflict workflow, compaction, retention, import quarantine, license review, and full activation/rollback remain. |
+| Optional and release hardening | Not started | Offline embedding, adapters, Windows packaging, resource/soak tests and release checklist remain. |
 
-## Next action
-Use the CI runner to verify the Phase 0 code, collect a generated Cargo.lock, fix compiler/lint/test failures, and record actual outputs. After Phase 0 passes, continue into Phase 1 even if local Windows validation remains unavailable; keep platform gaps explicit.
+## Latest verified checks
+
+- Commit `8081e78d1ffbc9a2069b49fddcae9bbd788066ba`, CI run 46308120436: Linux and Windows passed formatting, clippy, tests, release build, and `lke validate-seeds`.
+- Commit `1b96270847fbd66d3e6de7bcc0926a9aa37d1575`, CI run 46308362485: succeeded after adding Master Brain browse/search; Linux and Windows jobs completed successfully.
+- Commit `6bdd3998c512421ba4d97b6bc54f81fc7dac1d92`, CI run 46308626254: failed in clippy/build on both platforms because `LkeError::Quota` was used but not declared. The formatter commit `9b828b3629d1c66b16614c0364871a32f62ff2b6` includes that same source; the enum fix below is not yet verified.
+- Local Rust runner is unavailable. Remote GitHub Actions is the only compiler/test evidence; no client smoke test has been performed.
 
 ## Work log
-- 2026-11-30: Cloned public `main` into a clean local worktree and created isolated local and remote branch `codex/phase-0-bootstrap`; `main` remains untouched.
-- 2026-11-30: Reviewed repository instructions, roadmap, requirements, architecture, security, lifecycle, MCP, Master Brain, skill engine/catalog, ADR, handoff, and seed guidance.
-- 2026-11-30: Preliminary one-off structural check of `seeds/catalog.json`, `seeds/core-v1.json`, and `seeds/sources.json`: 305 unique catalog entries; per-domain counts match; 15 unique starter IDs all in catalog; 15 unique source IDs; starter relations resolve to catalog topics; all starter cards declare `text_only`; no oversized starter card found.
-- 2026-11-30: `rustc --version` and `cargo --version` could not run because neither executable is installed. Therefore no Rust code, lockfile, compiler, formatter, clippy, Rust tests, or release build has been produced or verified. The structural check is not the formal Phase 0 validator.
-- 2026-11-30: Confirmed `rustup` is absent, no cached Rust/Cargo Debian package exists, and direct access to `static.rust-lang.org` times out. No attempted package install or permission escalation was performed.
-- 2026-11-30: Added `docs/IMPLEMENTATION_PLAN.md` with end-to-end sequence and exit gates.
-- 2026-11-30: Added a minimal Rust executable with `validate-seeds`, typed seed errors and records, offline embedded manifests, structural checks, canonical SHA-256 hash, and six unit tests (bundled acceptance, duplicate IDs, dangling relations, activation-state guard, domain-count mismatch, stable hash).
-- 2026-11-30: Added a Linux/Windows GitHub Actions workflow to install stable Rust and run locked format/clippy/tests/release build plus the seed validator. Local execution remains blocked.
-- 2026-11-30: Remote CI resolved a 21-package `Cargo.lock` under Rust 1.85 compatibility and the generated lockfile is included. First CI run stopped because formatting differed; second run passed formatting and exposed a missing `Serialize` derive for the bounded serialized-skill size check. Fixed locally; refreshed remote verification is pending.
 
-## Entry template
-- Date / agent / commit:
-- Phase and acceptance IDs:
-- Changes:
-- Commands, exit codes and actual results:
-- Security / resource implications:
-- Deviations / ADR:
-- Blockers / next action:
+- 2026-11-30: Reviewed repository instructions and the v0.2 implementation specifications on the isolated branch.
+- 2026-11-30: Added offline seed validation and verified 305 catalog entries, 15 starter skill candidates and 15 sources.
+- 2026-11-30: Implemented SQLite initialization, transactional seed insertion, scoped projects/memories, evidence and immutable revisions, optimistic concurrency, idempotent writes, bounded FTS search, owner review, same-scope graph edges, Master registry search, and verified backup creation.
+- 2026-11-30: Added project listing/worktree alias registration, storage/audit budgets, sensitive-value rejection, and stricter write validation. CI found the missing `Quota` error variant; fix and renewed CI are pending.
+- 2026-11-30: No project/user memories were imported. Bundled skill candidates remain inactive and review-required; no external skill source was activated.
 
-## v0.2 specification update
-Master Brain extension, 305-topic machine-readable catalog, 15 original draft skill cards, source candidate registry and implementation handoff are committed. No runtime or external imports/approvals yet. Next Phase 0 validate schemas and manifest hashes, then build core. Use MASTER_BRAIN.md, SKILL_ENGINE.md and ROADMAP.md extension. Review original starter before release; actual client compatibility, licenses, security and benchmarks remain unverified.
+## Next actions
+
+1. Add the quota error variant and rerun Linux/Windows CI.
+2. Add tests for budgets, CAS/idempotency, project aliases, relations and backup behavior.
+3. Implement validated restore-to-scratch and document the operator workflow.
+4. Continue with MCP authorization/session handover, then the dashboard and remaining lifecycle requirements.
+5. Update this file with the actual commit and CI outcome after each slice.
+
+## Known gaps
+
+The feature branch is not a usable complete application yet. MCP, client compatibility, dashboard, restore, session lifecycle, bounded compaction, retention, import quarantine/license workflow, packaging and release hardening are unfinished. Never treat these as complete until implemented and exercised.

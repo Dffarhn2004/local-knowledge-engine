@@ -43,8 +43,11 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 - [x] Implemented the first Rust Phase 0 slice locally: typed seed structures/errors, embedded offline manifests, bounded structural validation, canonical SHA-256 bundle fingerprint, CLI validation command, and positive/negative unit tests.
 - [x] Added a Linux/Windows CI workflow with a pinned checkout action; remote runner verification is pending.
 - [x] Resolve a Cargo lockfile on Windows stable Rust 1.100.1 (21 packages, constrained by declared MSRV 1.85); lockfile is now included in the feature branch.
-- [ ] Run Phase 0 formatter, clippy, tests, and release build on remote CI; update progress with actual output.
+- [x] Phase 0 formatter, clippy, unit tests, release build, and seed validation passed on Linux and Windows in remote CI (run 46303855993; repeated on later Phase 1 revisions).
+- [x] First Phase 1 vertical storage slice implemented: SQLite schema, scoped writes/search/review/relations, offline Master registry, and backup creation.
+- [ ] Complete Phase 1 test coverage and lifecycle gates; quota hardening currently has a compiler fix in progress after run 46308626254 identified a missing `LkeError::Quota` variant.
+- [ ] Implement MCP/handover, dashboard, restore, governance lifecycle, Windows packaging, and release acceptance evidence.
 
 ## Current blocker
 
-The local environment has neither `rustc`, `cargo`, nor `rustup`, and direct access to `static.rust-lang.org` timed out. CI is being used for actual Rust verification. The first CI pass confirmed both runners can install stable Rust and resolve the dependency set, but stopped at formatting; the second formatted successfully and exposed a missing `Serialize` derive, now fixed locally. Do not mark Phase 0 complete until the refreshed CI tests and Windows checks pass. The preliminary one-off manifest check is not a substitute for Rust tests.
+The local worktree runner is unavailable and does not provide a Rust toolchain. Use the remote GitHub Actions workflow for actual compilation and tests; never infer success from formatter commits. Latest completed CI run 46308626254 failed on both platforms because the quota error variant was missing. The feature branch is being corrected, with renewed CI required before marking that slice verified.

@@ -42,7 +42,7 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
             match first.as_str() {
                 "list" => {
                     for p in storage::project_list(&paths::DataPaths::resolve()?)? {
-                        println!("{}\\t{}\\t{}", p.id, p.name, p.root);
+                        println!("{}\t{}\t{}", p.id, p.name, p.root);
                     }
                     Ok(())
                 }
