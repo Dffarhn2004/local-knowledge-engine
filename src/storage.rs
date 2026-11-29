@@ -5134,10 +5134,13 @@ pub fn route_skills(
             matched.len() as f64 / task_terms.len() as f64
         };
         let stack_matches = stack_terms.intersection(&skill_terms).count();
-        let stack_score =
-            if stack_terms.is_empty() || skill.content.get("applicable_stacks").is_none() {
-                stack_matches as f64 / stack_terms.len() as f64
-            };
+        let stack_score = if stack_terms.is_empty()
+            || skill.content.get("applicable_stacks").is_none()
+        {
+            0.5
+        } else {
+            stack_matches as f64 / stack_terms.len() as f64
+        };
         if task_score == 0.0 && (stack_terms.is_empty() || stack_matches == 0) {
             continue;
         }
