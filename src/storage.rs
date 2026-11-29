@@ -17,7 +17,9 @@ const MIGRATION_6: &str = include_str!("../migrations/0006_retention.sql");
 const MIGRATION_7: &str = include_str!("../migrations/0007_skill_feedback.sql");
 const MIGRATION_8: &str = include_str!("../migrations/0008_master_import_quarantine.sql");
 const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle.sql");
-const MIGRATIONS: [(i64, &str); 9] = [
+const MIGRATION_10: &str = include_str!("../migrations/0010_master_pack_activation_history.sql");
+const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle.sql");
+const MIGRATIONS: [(i64, &str); 10] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -27,8 +29,9 @@ const MIGRATIONS: [(i64, &str); 9] = [
     (7, MIGRATION_7),
     (8, MIGRATION_8),
     (9, MIGRATION_9),
+    (10, MIGRATION_10),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 9;
+const LATEST_SCHEMA_VERSION: i64 = 10;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -5542,6 +5545,12 @@ fn activate_master_import_in_transaction(
             "skill import changed during activation".into(),
         ));
     }
+    transaction.execute(
+        "INSERT INTO master_pack_activation_history(
+            import_id,pack_id,version,manifest_sha256,event_type,created_at
+         ) VALUES(?1,?2,?3,?4,'activated',?5)",
+        rusqlite::params![import_id,pack_id,version,manifest_sha256,at],
+    )?;
     audit(
         transaction,
         "master",
@@ -5607,15 +5616,15 @@ pub fn rollback_master_import_after_dashboard_auth(
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let row: Option<(String, String, String, i64)> = transaction
+    let row: Option<(String, String, String)> = transaction
         .query_row(
-            "SELECT pack_id,version,status,created_at FROM master_imports
-         WHERE import_id=?1 AND manifest_sha256=?2",
+            "SELECT pack_id,version,status FROM master_imports
+             WHERE import_id=?1 AND manifest_sha256=?2",
             rusqlite::params![import_id, expected_manifest_sha256],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let (pack_id, version, status, created_at) =
+    let (pack_id, version, status) =
         row.ok_or_else(|| LkeError::NotFound("skill import not found".into()))?;
     if status != "activated" {
         return Err(LkeError::Conflict(
@@ -5635,13 +5644,14 @@ pub fn rollback_master_import_after_dashboard_auth(
     let previous: Option<(String, String)> = transaction
         .query_row(
             "SELECT i.import_id,i.manifest_sha256
-         FROM master_imports i JOIN master_packs p
-           ON p.pack_id=i.pack_id AND p.version=i.version
-         WHERE i.pack_id=?1 AND i.version<>?2
-           AND i.status='approved_pending_activation' AND p.origin='external'
-           AND i.created_at<?3
-         ORDER BY i.created_at DESC,i.import_id DESC LIMIT 1",
-            rusqlite::params![pack_id, version, created_at],
+             FROM master_pack_activation_history h
+             JOIN master_imports i ON i.import_id=h.import_id
+             JOIN master_packs p ON p.pack_id=i.pack_id AND p.version=i.version
+             WHERE h.pack_id=?1 AND h.import_id<>?2 AND h.event_type='activated'
+               AND i.status='approved_pending_activation'
+               AND p.origin='external' AND p.active=0
+             ORDER BY h.event_id DESC LIMIT 1",
+            rusqlite::params![pack_id, import_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
@@ -5649,6 +5659,12 @@ pub fn rollback_master_import_after_dashboard_auth(
     let result = if let Some((previous_id, previous_hash)) = previous {
         let activated =
             activate_master_import_in_transaction(&transaction, &previous_id, &previous_hash, at)?;
+        transaction.execute(
+            "INSERT INTO master_pack_activation_history(
+                import_id,pack_id,version,manifest_sha256,event_type,created_at
+             ) VALUES(?1,?2,?3,?4,'rolled_back',?5)",
+            rusqlite::params![import_id,pack_id,version,expected_manifest_sha256,at],
+        )?;
         audit(
             &transaction,
             "master",
@@ -5684,6 +5700,12 @@ pub fn rollback_master_import_after_dashboard_auth(
             "UPDATE master_imports SET status='approved_pending_activation'
              WHERE import_id=?1 AND manifest_sha256=?2 AND status='activated'",
             rusqlite::params![import_id, expected_manifest_sha256],
+        )?;
+        transaction.execute(
+            "INSERT INTO master_pack_activation_history(
+                import_id,pack_id,version,manifest_sha256,event_type,created_at
+             ) VALUES(?1,?2,?3,?4,'disabled',?5)",
+            rusqlite::params![import_id,pack_id,version,expected_manifest_sha256,at],
         )?;
         audit(
             &transaction,
@@ -6819,7 +6841,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v1_upgrades_to_v9_without_rewriting_migration_one() {
+    fn schema_v1_upgrades_to_v10_without_rewriting_migration_one() {
         let mut c = Connection::open_in_memory().expect("in-memory database");
         c.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);")
             .expect("migration table");
