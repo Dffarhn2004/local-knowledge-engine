@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "pack_id": "sample-debugging",
+  "version": "1.0.0",
+  "source_url": "https://example.org/sample-debugging",
+  "upstream_revision": "example-source-revision-001",
+  "source_path": "skills/debugging/SKILL.md",
+  "license_identifier": "MIT",
+  "license_text_sha256": null,
+  "skills": [
+    {
+      "id": "systematic-debugging",
+      "title": "Systematic debugging",
+      "description": "A short evidence-first debugging checklist.",
+      "content_markdown": "# Systematic debugging\n\nReproduce the failure. Change one hypothesis at a time. Record the passing regression check."
+    }
+  ]
+}
