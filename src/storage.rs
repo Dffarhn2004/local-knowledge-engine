@@ -1532,7 +1532,7 @@ pub fn is_pinned(p: &DataPaths, scope_id: &str, node_id: &str) -> Result<bool, L
     let connection = open(&p.database())?;
     let found: i64 = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM memory_pins WHERE scope_id=?1 AND node_id=?2)",
-        rusqlite::params![scope_id,node_id],
+        rusqlite::params![scope_id, node_id],
         |row| row.get(0),
     )?;
     Ok(found == 1)
@@ -1561,7 +1561,7 @@ pub fn pin_node_after_dashboard_auth(
             SELECT 1 FROM nodes n JOIN scopes s ON s.id=n.scope_id
             WHERE n.scope_id=?1 AND n.id=?2 AND s.plane<>'master'
         )",
-        rusqlite::params![scope_id,node_id],
+        rusqlite::params![scope_id, node_id],
         |row| row.get(0),
     )?;
     if node != 1 {
@@ -1573,7 +1573,7 @@ pub fn pin_node_after_dashboard_auth(
          VALUES(?1,?2,?3,?4,'owner-dashboard')
          ON CONFLICT(scope_id,node_id) DO UPDATE SET
            pinned_at=excluded.pinned_at,reason=excluded.reason,created_by=excluded.created_by",
-        rusqlite::params![scope_id,node_id,at,reason],
+        rusqlite::params![scope_id, node_id, at, reason],
     )?;
     audit(
         &transaction,
@@ -1592,25 +1592,22 @@ pub fn unpin_node_after_dashboard_auth(
     scope_id: &str,
     node_id: &str,
 ) -> Result<bool, LkeError> {
-    if scope_id.trim().is_empty() || scope_id.len() > 128 || node_id.trim().is_empty() || node_id.len() > 128 {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || node_id.trim().is_empty()
+        || node_id.len() > 128
+    {
         return Err(LkeError::Input("invalid unpin request".into()));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let removed = transaction.execute(
         "DELETE FROM memory_pins WHERE scope_id=?1 AND node_id=?2",
-        rusqlite::params![scope_id,node_id],
+        rusqlite::params![scope_id, node_id],
     )? > 0;
     if removed {
         let at = now()?;
-        audit(
-            &transaction,
-            scope_id,
-            "memory.unpin",
-            node_id,
-            at,
-            "{}",
-        )?;
+        audit(&transaction, scope_id, "memory.unpin", node_id, at, "{}")?;
     }
     transaction.commit()?;
     Ok(removed)
@@ -1634,7 +1631,9 @@ pub fn record_feedback(
     if node_id.trim().is_empty()
         || node_id.len() > 128
         || revision < 1
-        || reason.as_deref().is_some_and(|value| value.len() > 1000 || sensitive(value))
+        || reason
+            .as_deref()
+            .is_some_and(|value| value.len() > 1000 || sensitive(value))
     {
         return Err(LkeError::Input("invalid feedback request".into()));
     }
@@ -1660,11 +1659,13 @@ pub fn record_feedback(
             SELECT 1 FROM node_revisions
             WHERE scope_id=?1 AND node_id=?2 AND revision=?3
         )",
-        rusqlite::params![scope_id,node_id,revision],
+        rusqlite::params![scope_id, node_id, revision],
         |row| row.get(0),
     )?;
     if exists != 1 {
-        return Err(LkeError::NotFound("memory revision not found in scope".into()));
+        return Err(LkeError::NotFound(
+            "memory revision not found in scope".into(),
+        ));
     }
     check_quota(
         &transaction,
@@ -1688,7 +1689,14 @@ pub fn record_feedback(
             feedback_id,scope_id,node_id,revision,agent_id,useful,reason,created_at
          ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
         rusqlite::params![
-            record.id,&scope_id,&node_id,revision,agent_id,i64::from(useful),reason,created_at
+            record.id,
+            &scope_id,
+            &node_id,
+            revision,
+            agent_id,
+            i64::from(useful),
+            reason,
+            created_at
         ],
     )?;
     idempotency_store(
@@ -1718,7 +1726,9 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
     }
     let connection = open(&p.database())?;
     let plane: Option<String> = connection
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     if plane.is_none() {
         return Err(LkeError::NotFound("scope not found".into()));
@@ -1756,25 +1766,36 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
         [],
         |row|row.get(0)
     )?;
-    Ok(MemoryStats{
-        scope_id:scope_id.into(),total_nodes,active_nodes,draft_nodes,disputed_nodes,
-        archived_nodes,edges,open_conflicts,pinned_nodes,feedback_entries,active_sessions,
-        scope_bytes,global_used_bytes,quota_bytes:3_i64*1024*1024*1024
+    Ok(MemoryStats {
+        scope_id: scope_id.into(),
+        total_nodes,
+        active_nodes,
+        draft_nodes,
+        disputed_nodes,
+        archived_nodes,
+        edges,
+        open_conflicts,
+        pinned_nodes,
+        feedback_entries,
+        active_sessions,
+        scope_bytes,
+        global_used_bytes,
+        quota_bytes: 3_i64 * 1024 * 1024 * 1024,
     })
 }
 
 pub fn dashboard_stats(p: &DataPaths) -> Result<DashboardStats, LkeError> {
     let connection = open(&p.database())?;
-    let (projects, active_nodes, draft_nodes, disputed_nodes, archived_nodes, edges, active_agents, pinned_nodes): (
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-    ) = connection.query_row(
+    let (
+        projects,
+        active_nodes,
+        draft_nodes,
+        disputed_nodes,
+        archived_nodes,
+        edges,
+        active_agents,
+        pinned_nodes,
+    ): (i64, i64, i64, i64, i64, i64, i64, i64) = connection.query_row(
         "SELECT
             (SELECT count(*) FROM projects),
             (SELECT count(*) FROM node_revisions WHERE is_current=1 AND state='active'),
@@ -4208,10 +4229,10 @@ mod tests {
             reason: Some("This fact was not relevant to the task.".into()),
             idempotency_key: "feedback-1".into(),
         };
-        let feedback = record_feedback(&paths, &agent.agent_id, input.clone())
-            .expect("record feedback");
-        let replay = record_feedback(&paths, &agent.agent_id, input)
-            .expect("idempotent feedback replay");
+        let feedback =
+            record_feedback(&paths, &agent.agent_id, input.clone()).expect("record feedback");
+        let replay =
+            record_feedback(&paths, &agent.agent_id, input).expect("idempotent feedback replay");
         assert_eq!(feedback, replay);
         let after = get(&paths, &project.scope, &current.id).expect("read after feedback");
         assert_eq!(before.revision, after.revision);
@@ -4219,8 +4240,9 @@ mod tests {
         let stats = memory_stats(&paths, &project.scope).expect("scope stats");
         assert_eq!(stats.pinned_nodes, 1);
         assert_eq!(stats.feedback_entries, 1);
-        assert!(unpin_node_after_dashboard_auth(&paths, &project.scope, &current.id)
-            .expect("unpin"));
+        assert!(
+            unpin_node_after_dashboard_auth(&paths, &project.scope, &current.id).expect("unpin")
+        );
         assert!(!is_pinned(&paths, &project.scope, &current.id).expect("pin removed"));
         let _ = std::fs::remove_dir_all(paths.root);
     }

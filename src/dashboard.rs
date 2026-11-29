@@ -381,7 +381,9 @@ async fn unpin(
         return status_error(v);
     }
     match storage::unpin_node_after_dashboard_auth(&s.paths, &q.scope_id, &id) {
-        Ok(removed) => Json(json!({"data":{"pinned":false,"removed":removed,"node_id":id}})).into_response(),
+        Ok(removed) => {
+            Json(json!({"data":{"pinned":false,"removed":removed,"node_id":id}})).into_response()
+        }
         Err(error) => store_error(error),
     }
 }

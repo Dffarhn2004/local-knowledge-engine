@@ -637,11 +637,10 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Record whether one scoped memory revision helped. Feedback never changes memory truth or verification.")]
-    fn record_feedback(
-        &self,
-        Parameters(input): Parameters<FeedbackInput>,
-    ) -> CallToolResult {
+    #[tool(
+        description = "Record whether one scoped memory revision helped. Feedback never changes memory truth or verification."
+    )]
+    fn record_feedback(&self, Parameters(input): Parameters<FeedbackInput>) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
@@ -660,16 +659,17 @@ impl LkeMcpServer {
                 idempotency_key: input.idempotency_key,
             },
         ) {
-            Ok(record) => success(json!({"schema_version":1,"feedback":record,"request_id":input.request_id})),
+            Ok(record) => {
+                success(json!({"schema_version":1,"feedback":record,"request_id":input.request_id}))
+            }
             Err(error) => tool_error(&error),
         }
     }
 
-    #[tool(description = "Return bounded memory, conflict, pin, feedback, session and quota statistics for one scope.")]
-    fn get_memory_stats(
-        &self,
-        Parameters(input): Parameters<MemoryStatsInput>,
-    ) -> CallToolResult {
+    #[tool(
+        description = "Return bounded memory, conflict, pin, feedback, session and quota statistics for one scope."
+    )]
+    fn get_memory_stats(&self, Parameters(input): Parameters<MemoryStatsInput>) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
@@ -677,7 +677,9 @@ impl LkeMcpServer {
             return tool_error(&error);
         }
         match storage::memory_stats(&self.paths, &input.project_id) {
-            Ok(stats) => success(json!({"schema_version":1,"stats":stats,"request_id":input.request_id})),
+            Ok(stats) => {
+                success(json!({"schema_version":1,"stats":stats,"request_id":input.request_id}))
+            }
             Err(error) => tool_error(&error),
         }
     }
