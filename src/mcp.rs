@@ -230,6 +230,7 @@ struct SkillFeedbackInput {
 struct ProjectContextInput {
     project_id: String,
     query: Option<String>,
+    include_skills: Option<bool>,
     branch: Option<String>,
     commit_sha: Option<String>,
     max_items: Option<usize>,
@@ -286,6 +287,8 @@ struct ProjectContextOutput {
     branch: Option<String>,
     commit_sha: Option<String>,
     items: Vec<MemoryView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill_route: Option<serde_json::Value>,
     truncated: bool,
     estimated_tokens: usize,
     request_id: Option<String>,
@@ -1082,6 +1085,38 @@ impl LkeMcpServer {
             }
             None => Vec::new(),
         };
+        let skill_route = if input.include_skills.unwrap_or(false) {
+            if let Err(error) = self.require_scope("master", false) {
+                return tool_error(&error);
+            }
+            match input.query.as_deref() {
+                Some(task) => match storage::route_skills(
+                    &self.paths,
+                    &input.project_id,
+                    task,
+                    None,
+                    None,
+                    3,
+                    max_bytes.min(8192),
+                ) {
+                    Ok(route) => Some(route),
+                    Err(error) => return tool_error(&error),
+                },
+                None => Some(json!({
+                    "schema_version": 1,
+                    "project_id": input.project_id,
+                    "master_plane": "master",
+                    "advisory_only": true,
+                    "selected": [],
+                    "deferred": [],
+                    "conflicts": [],
+                    "truncated": false,
+                    "estimated_tokens": 0
+                })),
+            }
+        } else {
+            None
+        };
         let initial_count = items.len();
         let mut output = ProjectContextOutput {
             schema_version: 1,
@@ -1089,6 +1124,7 @@ impl LkeMcpServer {
             branch: input.branch,
             commit_sha: input.commit_sha,
             items,
+            skill_route,
             truncated: false,
             estimated_tokens: 0,
             request_id: input.request_id,
@@ -1103,6 +1139,17 @@ impl LkeMcpServer {
             if encoded.len().saturating_add(256) <= max_bytes {
                 output.estimated_tokens = encoded.len().div_ceil(4);
                 return success(output);
+            }
+            let removed_skill = output
+                .skill_route
+                .as_mut()
+                .and_then(|route| route.get_mut("selected"))
+                .and_then(serde_json::Value::as_array_mut)
+                .and_then(Vec::pop)
+                .is_some();
+            if removed_skill {
+                output.truncated = true;
+                continue;
             }
             if output.items.pop().is_none() {
                 return tool_error(&LkeError::Quota(
