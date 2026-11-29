@@ -30,7 +30,7 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 
 ## Next actions
 
-1. Verify migration-2 and credential-scope tests on Linux and Windows CI.
+1. Rerun Linux/Windows CI after connecting credential verification to the CLI.
 2. Run remote CI for migration upgrade, credential hash/scope/revoke, storage quota, CAS/idempotency, aliases, relations, backup and scratch restore.
 3. Implement the official rmcp Streamable HTTP endpoint with strict Host/Origin checks and scoped tools.
 4. Extend lifecycle governance with conflict handling, bounded compaction, retention, and import quarantine; then build the dashboard.

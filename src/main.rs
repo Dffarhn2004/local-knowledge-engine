@@ -86,8 +86,36 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                 println!("revoked agent {id}");
                 Ok(())
             }
+            Some("verify") => {
+                let scope = arg(&mut a, "scope UUID")?;
+                let write = match a.next().as_deref() {
+                    Some("--write") => true,
+                    None => false,
+                    Some(value) => {
+                        return Err(error::LkeError::Input(format!("unexpected argument {value}")));
+                    }
+                };
+                let mut token = Vec::new();
+                std::io::stdin().lock().take(1025).read_to_end(&mut token)?;
+                if token.len() > 1024 {
+                    return Err(error::LkeError::Input("agent credential too long".into()));
+                }
+                let token = std::str::from_utf8(&token)
+                    .map_err(|_| error::LkeError::Input("agent credential must be UTF-8".into()))?;
+                let auth = storage::authorize_agent(&paths::DataPaths::resolve()?, token.trim())?;
+                if !storage::agent_has_scope(&auth, &scope, write) {
+                    return Err(error::LkeError::Input("agent is not authorized for requested scope".into()));
+                }
+                println!(
+                    "authorized agent={} scope={} access={}",
+                    auth.agent_id,
+                    scope,
+                    if write { "write" } else { "read" }
+                );
+                Ok(())
+            }
             _ => Err(error::LkeError::Input(
-                "usage: lke agent <add|revoke>".into(),
+                "usage: lke agent <add|revoke|verify>".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
@@ -220,7 +248,7 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
         }
         _ => {
             println!(
-                "lke init | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
