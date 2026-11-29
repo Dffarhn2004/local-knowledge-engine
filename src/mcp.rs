@@ -561,7 +561,9 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Report a competing memory assertion with evidence. The current assertion becomes disputed until owner review.")]
+    #[tool(
+        description = "Report a competing memory assertion with evidence. The current assertion becomes disputed until owner review."
+    )]
     fn report_conflict(
         &self,
         Parameters(input): Parameters<ConflictReportInput>,
@@ -595,10 +597,7 @@ impl LkeMcpServer {
     }
 
     #[tool(description = "List bounded open conflict candidates in one authorized project scope.")]
-    fn list_conflicts(
-        &self,
-        Parameters(input): Parameters<ConflictListInput>,
-    ) -> CallToolResult {
+    fn list_conflicts(&self, Parameters(input): Parameters<ConflictListInput>) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
