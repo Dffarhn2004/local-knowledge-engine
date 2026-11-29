@@ -107,6 +107,27 @@ struct RelationInput {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ConflictReportInput {
+    project_id: String,
+    node_id: String,
+    expected_revision: i64,
+    candidate_title: String,
+    candidate_content: String,
+    evidence_ref: String,
+    idempotency_key: String,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ConflictListInput {
+    project_id: String,
+    limit: Option<usize>,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct MasterSearchInput {
     query: String,
     request_id: Option<String>,
@@ -534,6 +555,64 @@ impl LkeMcpServer {
             Ok(handover) => success(json!({
                 "schema_version": 1,
                 "handover": handover,
+                "request_id": input.request_id
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Report a competing memory assertion with evidence. The current assertion becomes disputed until owner review.")]
+    fn report_conflict(
+        &self,
+        Parameters(input): Parameters<ConflictReportInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        match storage::report_conflict(
+            &self.paths,
+            &self.auth.agent_id,
+            storage::ConflictWrite {
+                scope_id: input.project_id.clone(),
+                node_id: input.node_id,
+                expected_revision: input.expected_revision,
+                candidate_title: input.candidate_title,
+                candidate_content: input.candidate_content,
+                evidence_ref: input.evidence_ref,
+                idempotency_key: input.idempotency_key,
+            },
+        ) {
+            Ok(conflict) => success(json!({
+                "schema_version": 1,
+                "conflict": conflict,
+                "request_id": input.request_id
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "List bounded open conflict candidates in one authorized project scope.")]
+    fn list_conflicts(
+        &self,
+        Parameters(input): Parameters<ConflictListInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        let limit = input.limit.unwrap_or(20);
+        if !(1..=50).contains(&limit) {
+            return tool_error(&LkeError::Input("limit must be between 1 and 50".into()));
+        }
+        match storage::list_conflicts(&self.paths, &input.project_id, limit) {
+            Ok(items) => success(json!({
+                "schema_version": 1,
+                "items": items,
                 "request_id": input.request_id
             })),
             Err(error) => tool_error(&error),

@@ -5,10 +5,10 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 | Phase | State | Evidence and remaining work |
 |---|---|---|
 | 0 Bootstrap | Complete | Offline seed validation and earlier Linux/Windows CI passed. The embedded registry contains 305 catalog targets, 15 inactive draft skills, and 15 source records. |
-| 1 Storage and Master Brain | Core implemented; governance incomplete | SQLite migrations v1/v2, scoped memory and evidence, CAS/idempotency, FTS, projects/worktree aliases, agent grants/revocation, quotas, backup, and restore-to-scratch. Master seed is offline and inactive pending owner review. Conflict lifecycle, pins, compaction, retention, import quarantine, license review, and skill activation/rollback remain. |
+| 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v3, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, and conflict candidates with explicit owner resolution. Master seed remains offline and inactive pending owner review. Pins, compaction, retention, import quarantine, license review, and skill activation/rollback remain. |
 | 2 MCP and handover | In progress | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, and bounded checkpoint schema. Actual Cursor/Codex/Claude Code smoke tests remain. |
 | 3 Dashboard | First vertical slice implemented; CI pending | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details. Run `lke serve` and open `http://127.0.0.1:7890/`; dashboard behavior has not been manually smoke-tested. |
-| 4 Lifecycle and governance | Partial foundation | Audit, quotas, verified backup and non-destructive restore-to-scratch exist. Conflict workflow, compaction plan/apply/undo, retention and scheduler remain. |
+| 4 Lifecycle and governance | In progress | Audit, quotas, verified backup, restore-to-scratch, and conflict report/list/owner-resolution with stale-revision rejection. Compaction plan/apply/undo, retention and scheduler remain. |
 | 5–7 Optional and release hardening | Not started | Embeddings, capture adapters, scoped import/export, Windows packaging, resource/soak tests, benchmark report, client compatibility matrix and release checklist remain. |
 
 ## Latest verification
@@ -38,3 +38,5 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 ## Known gaps
 
 This is still a development branch, not a complete release. In particular, MCP client compatibility, dashboard browser behavior, conflicts, pinning, compaction/undo, retention, import/license governance, skill lifecycle management, Windows packaging, performance benchmarks and release hardening are not complete. Keep these gaps visible until they have implementation and evidence.
+
+- 2026-11-30: Added schema v3 conflict candidates, scoped MCP reporting/listing, and owner dashboard resolution that keeps the current assertion or accepts a candidate under revision CAS. Conflicting writes and generic draft review cannot bypass owner resolution. Linux/Windows CI is pending.

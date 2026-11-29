@@ -52,6 +52,19 @@ struct Review {
     scope_id: String,
     expected_revision: i64,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConflictQuery {
+    scope_id: String,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConflictResolutionInput {
+    scope_id: String,
+    expected_revision: i64,
+    decision: String,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
@@ -61,6 +74,11 @@ pub fn router(paths: DataPaths) -> Router {
         .route("/api/v1/projects", get(projects))
         .route("/api/v1/stats", get(stats))
         .route("/api/v1/graph", get(graph))
+        .route("/api/v1/conflicts", get(conflicts))
+        .route(
+            "/api/v1/conflicts/{conflict_id}/resolve",
+            axum::routing::post(resolve_conflict),
+        )
         .route("/api/v1/nodes/{node_id}", get(node))
         .route(
             "/api/v1/nodes/{node_id}/review",
@@ -320,6 +338,48 @@ async fn node(
         .collect::<Vec<_>>();
     Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history}})).into_response()
 }
+async fn conflicts(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<ConflictQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::list_conflicts(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(items) => Json(json!({"data":items})).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+async fn resolve_conflict(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ConflictQuery>,
+    Json(input): Json<ConflictResolutionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    if q.scope_id != input.scope_id {
+        return err(
+            StatusCode::BAD_REQUEST,
+            "INVALID_ARGUMENT",
+            "scope mismatch",
+        );
+    }
+    match storage::resolve_conflict_after_dashboard_auth(
+        &s.paths,
+        &q.scope_id,
+        &id,
+        input.expected_revision,
+        &input.decision,
+    ) {
+        Ok(node) => Json(json!({"data":{"node":node}})).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+
 async fn review(
     State(s): State<StateData>,
     h: HeaderMap,

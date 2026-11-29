@@ -10,8 +10,13 @@ use std::{
 use uuid::Uuid;
 const MIGRATION_1: &str = include_str!("../migrations/0001_initial.sql");
 const MIGRATION_2: &str = include_str!("../migrations/0002_agents_sessions.sql");
-const MIGRATIONS: [(i64, &str); 2] = [(1, MIGRATION_1), (2, MIGRATION_2)];
-const LATEST_SCHEMA_VERSION: i64 = 2;
+const MIGRATION_3: &str = include_str!("../migrations/0003_conflicts.sql");
+const MIGRATIONS: [(i64, &str); 3] = [
+    (1, MIGRATION_1),
+    (2, MIGRATION_2),
+    (3, MIGRATION_3),
+];
+const LATEST_SCHEMA_VERSION: i64 = 3;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -128,6 +133,31 @@ pub struct DashboardStats {
     pub edges: i64,
     pub active_agents: i64,
     pub database_bytes: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConflictWrite {
+    pub scope_id: String,
+    pub node_id: String,
+    pub expected_revision: i64,
+    pub candidate_title: String,
+    pub candidate_content: String,
+    pub evidence_ref: String,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct ConflictRecord {
+    pub id: String,
+    pub scope_id: String,
+    pub node_id: String,
+    pub base_revision: i64,
+    pub candidate_title: String,
+    pub candidate_content: String,
+    pub evidence_ref: String,
+    pub reported_by: String,
+    pub state: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -1090,7 +1120,7 @@ pub fn session_start(
     let hash = sha(&serde_json::to_vec(&payload)?);
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    ensure_agent_grant_tx(&transaction, agent_id, scope_id, true)?;
+    ensure_agent_grant_tx(&transaction, agent_id, &scope_id, true)?;
     if let Some(existing) = idempotency_replay::<SessionRecord>(
         &transaction,
         scope_id,
@@ -1812,6 +1842,11 @@ pub fn write_as(p: &DataPaths, actor: &str, i: Write) -> Result<Memory, LkeError
         if o.title == i.title && o.content == i.content {
             o
         } else {
+            if o.state == "disputed" {
+                return Err(LkeError::Conflict(
+                    "memory has open conflict candidates; owner resolution is required".into(),
+                ));
+            }
             if i.expected_revision != Some(o.revision) {
                 return Err(LkeError::Conflict(
                     "stale or missing expected revision".into(),
@@ -2173,18 +2208,24 @@ fn review_inner(
             return Err(LkeError::Input("owner token is invalid".into()));
         }
     }
-    let current: Option<i64> = t
+    let current: Option<(i64, String)> = t
         .query_row(
-            "SELECT revision FROM node_revisions WHERE scope_id=?1 AND node_id=?2 AND is_current=1",
+            "SELECT revision,state FROM node_revisions WHERE scope_id=?1 AND node_id=?2 AND is_current=1",
             rusqlite::params![scope, id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    let current = current.ok_or_else(|| LkeError::NotFound("memory not found in scope".into()))?;
+    let (current, state) =
+        current.ok_or_else(|| LkeError::NotFound("memory not found in scope".into()))?;
     if current != revision {
         return Err(LkeError::Conflict(format!(
             "stale revision; current is {current}"
         )));
+    }
+    if state == "disputed" {
+        return Err(LkeError::Conflict(
+            "disputed memory requires an explicit conflict decision".into(),
+        ));
     }
     let n = now()?;
     let evidence = Uuid::new_v4().to_string();
@@ -2213,6 +2254,425 @@ fn review_inner(
     t.commit()?;
     Ok(result)
 }
+pub fn report_conflict(
+    p: &DataPaths,
+    agent_id: &str,
+    input: ConflictWrite,
+) -> Result<ConflictRecord, LkeError> {
+    let ConflictWrite {
+        scope_id,
+        node_id,
+        expected_revision,
+        candidate_title,
+        candidate_content,
+        evidence_ref,
+        idempotency_key,
+    } = input;
+    validate_session_actor_scope(agent_id, &scope_id)?;
+    validate_idempotency_key(&idempotency_key)?;
+    if node_id.trim().is_empty()
+        || node_id.len() > 128
+        || expected_revision < 1
+        || candidate_title.trim().is_empty()
+        || candidate_title.len() > 512
+        || candidate_content.is_empty()
+        || candidate_content.len() > 16_384
+        || evidence_ref.trim().is_empty()
+        || evidence_ref.len() > 1024
+        || !safe_evidence_ref(&evidence_ref)
+        || [&node_id, &candidate_title, &candidate_content, &evidence_ref]
+            .iter()
+            .any(|value| value.as_bytes().contains(&0) || sensitive(value))
+    {
+        return Err(LkeError::Input("invalid or secret-like conflict candidate".into()));
+    }
+    let payload = serde_json::json!({
+        "operation":"report_conflict",
+        "scope_id":scope_id,
+        "node_id":node_id,
+        "expected_revision":expected_revision,
+        "candidate_title":candidate_title,
+        "candidate_content":candidate_content,
+        "evidence_ref":evidence_ref
+    });
+    let payload_hash = sha(&serde_json::to_vec(&payload)?);
+    let candidate_hash = sha(&serde_json::to_vec(&(&candidate_title, &candidate_content))?);
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    ensure_agent_grant_tx(&transaction, agent_id, &scope_id, true)?;
+    if let Some(existing) = idempotency_replay::<ConflictRecord>(
+        &transaction,
+        &scope_id,
+        agent_id,
+        &idempotency_key,
+        &payload_hash,
+    )? {
+        return Ok(existing);
+    }
+    let plane: Option<String> = transaction
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    if plane.as_deref() != Some("project") {
+        return Err(LkeError::Input("conflicts are only supported in project scopes".into()));
+    }
+    let current = transaction
+        .query_row(
+            "SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state
+             FROM nodes n JOIN node_revisions r
+               ON r.scope_id=n.scope_id AND r.node_id=n.id
+             WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",
+            rusqlite::params![scope_id, node_id],
+            |row| {
+                Ok(Memory {
+                    id: row.get(0)?,
+                    scope: row.get(1)?,
+                    key: row.get(2)?,
+                    revision: row.get(3)?,
+                    title: row.get(4)?,
+                    content: row.get(5)?,
+                    state: row.get(6)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| LkeError::NotFound("memory not found in project scope".into()))?;
+    if current.revision != expected_revision {
+        return Err(LkeError::Conflict(format!(
+            "stale conflict base; current revision is {}",
+            current.revision
+        )));
+    }
+    if current.state == "archived" || current.state == "superseded" {
+        return Err(LkeError::Conflict("archived memory cannot receive a conflict candidate".into()));
+    }
+    if current.title == candidate_title && current.content == candidate_content {
+        return Err(LkeError::Input("candidate duplicates the current assertion".into()));
+    }
+    check_quota(
+        &transaction,
+        &scope_id,
+        candidate_title.len() + candidate_content.len() + evidence_ref.len() + 512,
+        false,
+    )?;
+    let created_at = now()?;
+    check_idempotency_quota(&transaction, scope_id)?;
+    let duplicate = transaction
+        .query_row(
+            "SELECT c.conflict_id,c.scope_id,c.node_id,c.base_revision,
+                    c.candidate_title,c.candidate_content,e.source_ref,
+                    c.reported_by,c.state,c.created_at
+             FROM conflicts c JOIN evidence e
+               ON e.scope_id=c.scope_id AND e.id=c.evidence_id
+             WHERE c.scope_id=?1 AND c.node_id=?2 AND c.base_revision=?3
+               AND c.candidate_sha256=?4 AND c.state='open'",
+            rusqlite::params![&scope_id, &node_id, expected_revision, &candidate_hash],
+            |row| {
+                Ok(ConflictRecord {
+                    id: row.get(0)?,
+                    scope_id: row.get(1)?,
+                    node_id: row.get(2)?,
+                    base_revision: row.get(3)?,
+                    candidate_title: row.get(4)?,
+                    candidate_content: row.get(5)?,
+                    evidence_ref: row.get(6)?,
+                    reported_by: row.get(7)?,
+                    state: row.get(8)?,
+                    created_at: row.get(9)?,
+                })
+            },
+        )
+        .optional()?;
+    if let Some(existing) = duplicate {
+        idempotency_store(
+            &transaction,
+            &scope_id,
+            agent_id,
+            &idempotency_key,
+            &payload_hash,
+            &existing,
+            created_at,
+        )?;
+        transaction.commit()?;
+        return Ok(existing);
+    }
+    let evidence_id = Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT INTO evidence(id,scope_id,source_ref,created_at) VALUES(?1,?2,?3,?4)",
+        rusqlite::params![evidence_id, &scope_id, &evidence_ref, created_at],
+    )?;
+    let id = Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT INTO conflicts(
+            conflict_id,scope_id,node_id,base_revision,candidate_title,
+            candidate_content,candidate_sha256,evidence_id,reported_by,state,
+            resolution_revision,resolution_note,created_at,resolved_at
+         ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'open',NULL,NULL,?10,NULL)",
+        rusqlite::params![
+            id,scope_id,node_id,expected_revision,candidate_title,
+            candidate_content,candidate_hash,evidence_id,agent_id,created_at
+        ],
+    )?;
+    transaction.execute(
+        "UPDATE node_revisions SET state='disputed'
+         WHERE scope_id=?1 AND node_id=?2 AND revision=?3 AND is_current=1",
+        rusqlite::params![scope_id, node_id, expected_revision],
+    )?;
+    let record = ConflictRecord {
+        id: id.clone(),
+        scope_id: scope_id.clone(),
+        node_id: node_id.clone(),
+        base_revision: expected_revision,
+        candidate_title: candidate_title.clone(),
+        candidate_content: candidate_content.clone(),
+        evidence_ref: evidence_ref.clone(),
+        reported_by: agent_id.into(),
+        state: "open".into(),
+        created_at,
+    };
+    idempotency_store(
+        &transaction,
+        &scope_id,
+        agent_id,
+        &idempotency_key,
+        &payload_hash,
+        &record,
+        created_at,
+    )?;
+    audit(
+        &transaction,
+        &scope_id,
+        "conflict.report",
+        &id,
+        created_at,
+        &serde_json::json!({"node_id":node_id,"base_revision":expected_revision}).to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(record)
+}
+
+pub fn list_conflicts(
+    p: &DataPaths,
+    scope_id: &str,
+    limit: usize,
+) -> Result<Vec<ConflictRecord>, LkeError> {
+    if scope_id.trim().is_empty() || scope_id.len() > 128 || !(1..=50).contains(&limit) {
+        return Err(LkeError::Input("conflict limit must be 1–50".into()));
+    }
+    let connection = open(&p.database())?;
+    let mut statement = connection.prepare(
+        "SELECT c.conflict_id,c.scope_id,c.node_id,c.base_revision,
+                c.candidate_title,c.candidate_content,e.source_ref,
+                c.reported_by,c.state,c.created_at
+         FROM conflicts c JOIN evidence e
+           ON e.scope_id=c.scope_id AND e.id=c.evidence_id
+         WHERE c.scope_id=?1 AND c.state='open'
+         ORDER BY c.created_at DESC,c.conflict_id LIMIT ?2",
+    )?;
+    let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
+        Ok(ConflictRecord {
+            id: row.get(0)?,
+            scope_id: row.get(1)?,
+            node_id: row.get(2)?,
+            base_revision: row.get(3)?,
+            candidate_title: row.get(4)?,
+            candidate_content: row.get(5)?,
+            evidence_ref: row.get(6)?,
+            reported_by: row.get(7)?,
+            state: row.get(8)?,
+            created_at: row.get(9)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(LkeError::from)
+}
+
+pub fn resolve_conflict_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    conflict_id: &str,
+    expected_revision: i64,
+    decision: &str,
+) -> Result<Memory, LkeError> {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || conflict_id.trim().is_empty()
+        || conflict_id.len() > 128
+        || expected_revision < 1
+        || !matches!(decision, "keep_current" | "accept_candidate")
+    {
+        return Err(LkeError::Input("invalid conflict resolution request".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let conflict = transaction
+        .query_row(
+            "SELECT node_id,base_revision,candidate_title,candidate_content,evidence_id
+             FROM conflicts WHERE scope_id=?1 AND conflict_id=?2 AND state='open'",
+            rusqlite::params![scope_id, conflict_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| LkeError::NotFound("open conflict not found".into()))?;
+    let (node_id, base_revision, candidate_title, candidate_content, evidence_id) = conflict;
+    let current = transaction
+        .query_row(
+            "SELECT n.canonical_key,n.node_type,r.revision,r.title,r.content,r.state
+             FROM nodes n JOIN node_revisions r
+               ON r.scope_id=n.scope_id AND r.node_id=n.id
+             WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",
+            rusqlite::params![scope_id, node_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| LkeError::NotFound("conflict node not found".into()))?;
+    let (key, kind, current_revision, current_title, current_content, current_state) = current;
+    if current_revision != expected_revision || current_revision != base_revision {
+        return Err(LkeError::Conflict(format!(
+            "stale conflict; current revision is {current_revision}"
+        )));
+    }
+    if current_state != "disputed" {
+        return Err(LkeError::Conflict("conflict node is no longer disputed".into()));
+    }
+    let at = now()?;
+    let result = if decision == "accept_candidate" {
+        check_quota(
+            &transaction,
+            scope_id,
+            candidate_title.len() + candidate_content.len() + 1024,
+            false,
+        )?;
+        let new_revision = current_revision + 1;
+        transaction.execute(
+            "UPDATE node_revisions SET is_current=0,state='superseded'
+             WHERE scope_id=?1 AND node_id=?2 AND revision=?3 AND is_current=1",
+            rusqlite::params![scope_id,node_id,current_revision],
+        )?;
+        transaction.execute(
+            "INSERT INTO node_revisions(
+                scope_id,node_id,revision,title,content,content_sha256,
+                verification,state,created_at,is_current
+             ) VALUES(?1,?2,?3,?4,?5,?6,'owner_confirmed','active',?7,1)",
+            rusqlite::params![
+                scope_id,node_id,new_revision,candidate_title,candidate_content,
+                sha(candidate_content.as_bytes()),at
+            ],
+        )?;
+        transaction.execute(
+            "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
+             VALUES(?1,?2,?3,?4)",
+            rusqlite::params![scope_id,node_id,new_revision,evidence_id],
+        )?;
+        transaction.execute(
+            "UPDATE conflicts SET state='accepted',resolution_revision=?3,
+                resolution_note='owner_accepted_candidate',resolved_at=?4
+             WHERE scope_id=?1 AND conflict_id=?2 AND state='open'",
+            rusqlite::params![scope_id,conflict_id,new_revision,at],
+        )?;
+        transaction.execute(
+            "UPDATE conflicts SET state='dismissed',resolution_revision=?3,
+                resolution_note='stale_after_candidate_acceptance',resolved_at=?4
+             WHERE scope_id=?1 AND node_id=?2 AND conflict_id<>?5 AND state='open'",
+            rusqlite::params![scope_id,node_id,new_revision,at,conflict_id],
+        )?;
+        Memory {
+            id: node_id.clone(),
+            scope: scope_id.into(),
+            key,
+            revision: new_revision,
+            title: candidate_title,
+            content: candidate_content,
+            state: "active".into(),
+        }
+    } else {
+        transaction.execute(
+            "UPDATE conflicts SET state='kept_current',resolution_revision=?3,
+                resolution_note='owner_kept_current',resolved_at=?4
+             WHERE scope_id=?1 AND conflict_id=?2 AND state='open'",
+            rusqlite::params![scope_id,conflict_id,current_revision,at],
+        )?;
+        let remaining: i64 = transaction.query_row(
+            "SELECT count(*) FROM conflicts WHERE scope_id=?1 AND node_id=?2 AND state='open'",
+            rusqlite::params![scope_id,node_id],
+            |row| row.get(0),
+        )?;
+        if remaining == 0 {
+            let owner_evidence = Uuid::new_v4().to_string();
+            transaction.execute(
+                "INSERT INTO evidence(id,scope_id,source_ref,created_at)
+                 VALUES(?1,?2,'owner-conflict-review',?3)",
+                rusqlite::params![owner_evidence,scope_id,at],
+            )?;
+            transaction.execute(
+                "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
+                 VALUES(?1,?2,?3,?4)",
+                rusqlite::params![scope_id,node_id,current_revision,owner_evidence],
+            )?;
+            transaction.execute(
+                "UPDATE node_revisions SET verification='owner_confirmed',state='active'
+                 WHERE scope_id=?1 AND node_id=?2 AND revision=?3 AND is_current=1",
+                rusqlite::params![scope_id,node_id,current_revision],
+            )?;
+            Memory {
+                id: node_id.clone(),
+                scope: scope_id.into(),
+                key,
+                revision: current_revision,
+                title: current_title,
+                content: current_content,
+                state: "active".into(),
+            }
+        } else {
+            Memory {
+                id: node_id.clone(),
+                scope: scope_id.into(),
+                key,
+                revision: current_revision,
+                title: current_title,
+                content: current_content,
+                state: "disputed".into(),
+            }
+        }
+    };
+    audit(
+        &transaction,
+        scope_id,
+        "conflict.resolve",
+        conflict_id,
+        at,
+        &serde_json::json!({
+            "node_id":node_id,
+            "decision":decision,
+            "revision":result.revision,
+            "remaining_open_conflicts":if decision=="accept_candidate" {0_i64} else {
+                transaction.query_row(
+                    "SELECT count(*) FROM conflicts WHERE scope_id=?1 AND node_id=?2 AND state='open'",
+                    rusqlite::params![scope_id,result.id],
+                    |row| row.get::<_,i64>(0)
+                )?
+            }
+        }).to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(result)
+}
+
 pub fn relate(
     p: &DataPaths,
     scope: &str,
@@ -2821,7 +3281,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v1_upgrades_to_v2_without_rewriting_migration_one() {
+    fn schema_v1_upgrades_to_v3_without_rewriting_migration_one() {
         let mut c = Connection::open_in_memory().expect("in-memory database");
         c.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);")
             .expect("migration table");
@@ -2845,6 +3305,14 @@ mod tests {
             )
             .expect("agent schema");
         assert_eq!(agents, 1);
+        let conflicts: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='conflicts'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("conflict schema");
+        assert_eq!(conflicts, 1);
     }
 
     #[test]
@@ -3215,5 +3683,153 @@ mod tests {
                 .is_empty()
         );
         let _ = std::fs::remove_dir_all(p.root);
+    }
+
+    fn conflict_setup(label: &str) -> (DataPaths, Project, IssuedAgent, Memory) {
+        let paths = fixture(label);
+        init(&paths).expect("initialize");
+        let root = paths.root.join("conflict-project");
+        std::fs::create_dir_all(&root).expect("project directory");
+        let project = project(
+            &paths,
+            root.to_str().expect("UTF-8 project path"),
+            Some("conflict-test"),
+        )
+        .expect("register project");
+        let agent = agent_issue(&paths, &project.scope, "conflict-test")
+            .expect("issue scoped agent");
+        let draft = write(
+            &paths,
+            write_input(
+                &project.scope,
+                "service.endpoint",
+                "Service endpoint",
+                "The service listens on port 8080.",
+                "conflict-initial",
+            ),
+        )
+        .expect("create initial memory");
+        let active = review_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            &draft.id,
+            draft.revision,
+        )
+        .expect("confirm initial memory");
+        (paths, project, agent, active)
+    }
+
+    #[test]
+    fn conflict_candidates_stay_disputed_until_owner_keeps_current() {
+        let (paths, project, agent, current) = conflict_setup("conflict-keep");
+        let first = report_conflict(
+            &paths,
+            &agent.agent_id,
+            ConflictWrite {
+                scope_id: project.scope.clone(),
+                node_id: current.id.clone(),
+                expected_revision: current.revision,
+                candidate_title: "Updated service endpoint".into(),
+                candidate_content: "The service listens on port 9090.".into(),
+                evidence_ref: "src/server.rs:22".into(),
+                idempotency_key: "conflict-report-1".into(),
+            },
+        )
+        .expect("report candidate");
+        assert_eq!(first.state, "open");
+        assert_eq!(get(&paths, &project.scope, &current.id).expect("read disputed").state, "disputed");
+        assert!(matches!(
+            review_after_dashboard_auth(&paths, &project.scope, &current.id, current.revision),
+            Err(LkeError::Conflict(_))
+        ));
+        let mut update = write_input(
+            &project.scope,
+            "service.endpoint",
+            "New endpoint",
+            "The service listens on port 9090.",
+            "conflict-write-bypass",
+        );
+        update.expected_revision = Some(current.revision);
+        assert!(matches!(
+            write_as(&paths, &agent.agent_id, update),
+            Err(LkeError::Conflict(_))
+        ));
+        let replay = report_conflict(
+            &paths,
+            &agent.agent_id,
+            ConflictWrite {
+                scope_id: project.scope.clone(),
+                node_id: current.id.clone(),
+                expected_revision: current.revision,
+                candidate_title: "Updated service endpoint".into(),
+                candidate_content: "The service listens on port 9090.".into(),
+                evidence_ref: "src/server.rs:23".into(),
+                idempotency_key: "conflict-report-duplicate".into(),
+            },
+        )
+        .expect("deduplicate open candidate");
+        assert_eq!(replay.id, first.id);
+        assert_eq!(list_conflicts(&paths, &project.scope, 20).expect("list conflicts").len(), 1);
+        assert!(matches!(
+            resolve_conflict_after_dashboard_auth(
+                &paths,
+                &project.scope,
+                &first.id,
+                current.revision + 1,
+                "keep_current"
+            ),
+            Err(LkeError::Conflict(_))
+        ));
+        let kept = resolve_conflict_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            &first.id,
+            current.revision,
+            "keep_current",
+        )
+        .expect("keep current assertion");
+        assert_eq!(kept.state, "active");
+        assert_eq!(kept.content, current.content);
+        assert!(list_conflicts(&paths, &project.scope, 20).expect("empty conflict queue").is_empty());
+        let details = memory_details(&paths, &project.scope, &current.id, current.revision)
+            .expect("review provenance");
+        assert_eq!(details.verification, "owner_confirmed");
+        assert!(details.sources.iter().any(|source| source == "owner-conflict-review"));
+        let _ = std::fs::remove_dir_all(paths.root);
+    }
+
+    #[test]
+    fn conflict_acceptance_creates_owner_confirmed_revision_with_candidate_evidence() {
+        let (paths, project, agent, current) = conflict_setup("conflict-accept");
+        let candidate = report_conflict(
+            &paths,
+            &agent.agent_id,
+            ConflictWrite {
+                scope_id: project.scope.clone(),
+                node_id: current.id.clone(),
+                expected_revision: current.revision,
+                candidate_title: "Updated service endpoint".into(),
+                candidate_content: "The service listens on port 9090.".into(),
+                evidence_ref: "src/server.rs:22".into(),
+                idempotency_key: "conflict-report-accept".into(),
+            },
+        )
+        .expect("report candidate");
+        let accepted = resolve_conflict_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            &candidate.id,
+            current.revision,
+            "accept_candidate",
+        )
+        .expect("accept candidate");
+        assert_eq!(accepted.revision, current.revision + 1);
+        assert_eq!(accepted.state, "active");
+        assert_eq!(accepted.content, "The service listens on port 9090.");
+        let details = memory_details(&paths, &project.scope, &accepted.id, accepted.revision)
+            .expect("accepted candidate provenance");
+        assert_eq!(details.verification, "owner_confirmed");
+        assert!(details.sources.iter().any(|source| source == "src/server.rs:22"));
+        let _ = std::fs::remove_dir_all(paths.root);
     }
 }
