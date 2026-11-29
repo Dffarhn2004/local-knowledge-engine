@@ -38,14 +38,38 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
             Ok(())
         }
         Some("project") => {
-            let first=arg(&mut a,"register, list, alias, or directory")?;
+            let first = arg(&mut a, "register, list, alias, or directory")?;
             match first.as_str() {
-                "list" => { for p in storage::project_list(&paths::DataPaths::resolve()?)? { println!("{}\\t{}\\t{}",p.id,p.name,p.root); } Ok(()) }
-                "register" => { let root=arg(&mut a,"directory")?;let name=a.next();let p=storage::project(&paths::DataPaths::resolve()?,&root,name.as_deref())?;println!("project={} scope={}",p.id,p.scope);Ok(()) }
-                "alias" => { let id=arg(&mut a,"project UUID")?;let root=arg(&mut a,"worktree directory")?;let p=storage::project_alias(&paths::DataPaths::resolve()?,&id,&root)?;println!("worktree linked to scope {}",p.scope);Ok(()) }
-                _ => { let name=a.next();let p=storage::project(&paths::DataPaths::resolve()?,&first,name.as_deref())?;println!("project={} scope={}",p.id,p.scope);Ok(()) }
+                "list" => {
+                    for p in storage::project_list(&paths::DataPaths::resolve()?)? {
+                        println!("{}\\t{}\\t{}", p.id, p.name, p.root);
+                    }
+                    Ok(())
+                }
+                "register" => {
+                    let root = arg(&mut a, "directory")?;
+                    let name = a.next();
+                    let p =
+                        storage::project(&paths::DataPaths::resolve()?, &root, name.as_deref())?;
+                    println!("project={} scope={}", p.id, p.scope);
+                    Ok(())
+                }
+                "alias" => {
+                    let id = arg(&mut a, "project UUID")?;
+                    let root = arg(&mut a, "worktree directory")?;
+                    let p = storage::project_alias(&paths::DataPaths::resolve()?, &id, &root)?;
+                    println!("worktree linked to scope {}", p.scope);
+                    Ok(())
+                }
+                _ => {
+                    let name = a.next();
+                    let p =
+                        storage::project(&paths::DataPaths::resolve()?, &first, name.as_deref())?;
+                    println!("project={} scope={}", p.id, p.scope);
+                    Ok(())
+                }
             }
-        },
+        }
         Some("master") => match a.next().as_deref() {
             Some("status") => {
                 let c = storage::master_counts(&paths::DataPaths::resolve()?)?;
