@@ -49,6 +49,7 @@ struct ResolveProjectInput {
     repo_root: String,
     branch: Option<String>,
     commit_sha: Option<String>,
+    request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -57,6 +58,7 @@ struct ProjectQueryInput {
     project_id: String,
     query: String,
     limit: Option<usize>,
+    request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -64,6 +66,7 @@ struct ProjectQueryInput {
 struct ProjectNodeInput {
     project_id: String,
     node_id: String,
+    request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -77,6 +80,7 @@ struct UpsertMemoryInput {
     source_ref: String,
     expected_revision: Option<i64>,
     idempotency_key: String,
+    request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -87,12 +91,15 @@ struct RelationInput {
     target_id: String,
     relation: String,
     evidence_ref: String,
+    idempotency_key: String,
+    request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MasterSearchInput {
     query: String,
+    request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -113,7 +120,7 @@ struct ProjectContextOutput {
     project_id: String,
     branch: Option<String>,
     commit_sha: Option<String>,
-    items: Vec<storage::Memory>,
+    items: Vec<MemoryView>,
     truncated: bool,
     estimated_tokens: usize,
     request_id: Option<String>,
@@ -131,6 +138,40 @@ impl LkeMcpServer {
     }
 }
 
+#[derive(Serialize)]
+struct MemoryView {
+    node_id: String,
+    revision: i64,
+    kind: String,
+    title: String,
+    content: String,
+    status: String,
+    verification: String,
+    sources: Vec<String>,
+}
+
+fn memory_view(paths: &DataPaths, memory: storage::Memory) -> Result<MemoryView, LkeError> {
+    let details = storage::memory_details(paths, &memory.scope, &memory.id, memory.revision)?;
+    Ok(MemoryView {
+        node_id: memory.id,
+        revision: memory.revision,
+        kind: details.node_type,
+        title: memory.title,
+        content: memory.content,
+        status: memory.state,
+        verification: details.verification,
+        sources: details.sources,
+    })
+}
+
+fn validate_request_id(request_id: Option<&str>) -> Result<(), LkeError> {
+    if request_id.is_some_and(|value| value.len() > 128 || value.chars().any(char::is_control)) {
+        Err(LkeError::Input("request_id must be at most 128 printable characters".into()))
+    } else {
+        Ok(())
+    }
+}
+
 #[tool_router(server_handler)]
 impl LkeMcpServer {
     #[tool(
@@ -140,6 +181,9 @@ impl LkeMcpServer {
         &self,
         Parameters(input): Parameters<ResolveProjectInput>,
     ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
         match storage::project_resolve(&self.paths, &input.repo_root) {
             Ok(project) => match self.require_scope(&project.scope, false) {
                 Ok(()) => success(json!({
@@ -147,7 +191,8 @@ impl LkeMcpServer {
                     "root_label": project.name,
                     "status": "registered",
                     "branch": input.branch,
-                    "commit_sha": input.commit_sha
+                    "commit_sha": input.commit_sha,
+                    "request_id": input.request_id
                 })),
                 Err(error) => tool_error(&error),
             },
@@ -165,11 +210,21 @@ impl LkeMcpServer {
             return tool_error(&LkeError::Input("limit must be between 1 and 50".into()));
         }
         match storage::search(&self.paths, &input.project_id, &input.query, false, limit) {
-            Ok(items) => success(json!({
-                "schema_version": 1,
-                "items": items,
-                "truncated": false
-            })),
+            Ok(items) => {
+                let items = items
+                    .into_iter()
+                    .map(|item| memory_view(&self.paths, item))
+                    .collect::<Result<Vec<_>, _>>();
+                match items {
+                    Ok(items) => success(json!({
+                        "schema_version": 1,
+                        "items": items,
+                        "truncated": false,
+                        "request_id": input.request_id
+                    })),
+                    Err(error) => tool_error(&error),
+                }
+            },
             Err(error) => tool_error(&error),
         }
     }
@@ -181,8 +236,10 @@ impl LkeMcpServer {
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }
-        match storage::get(&self.paths, &input.project_id, &input.node_id) {
-            Ok(item) => success(item),
+        match storage::get(&self.paths, &input.project_id, &input.node_id)
+            .and_then(|item| memory_view(&self.paths, item))
+        {
+            Ok(item) => success(json!({"schema_version":1,"item":item,"request_id":input.request_id})),
             Err(error) => tool_error(&error),
         }
     }
@@ -204,12 +261,13 @@ impl LkeMcpServer {
             expected_revision: input.expected_revision,
             idempotency_key: input.idempotency_key,
         };
-        match storage::write(&self.paths, write) {
+        match storage::write_as(&self.paths, &self.auth.agent_id, write) {
             Ok(item) => success(json!({
                 "status": if item.revision == 1 { "created" } else { "updated" },
                 "node_id": item.id,
                 "revision": item.revision,
-                "state": item.state
+                "state": item.state,
+                "request_id": input.request_id
             })),
             Err(error) => tool_error(&error),
         }
@@ -222,15 +280,17 @@ impl LkeMcpServer {
         if let Err(error) = self.require_scope(&input.project_id, true) {
             return tool_error(&error);
         }
-        match storage::relate(
+        match storage::relate_as(
             &self.paths,
+            &self.auth.agent_id,
             &input.project_id,
             &input.source_id,
             &input.target_id,
             &input.relation,
             &input.evidence_ref,
+            &input.idempotency_key,
         ) {
-            Ok(edge_id) => success(json!({"edge_id": edge_id, "status": "created_or_existing"})),
+            Ok(edge_id) => success(json!({"edge_id": edge_id, "status": "created_or_existing","request_id":input.request_id})),
             Err(error) => tool_error(&error),
         }
     }
@@ -243,7 +303,7 @@ impl LkeMcpServer {
             return tool_error(&error);
         }
         match storage::master_search(&self.paths, &input.query) {
-            Ok(items) => success(json!({"items": items})),
+            Ok(items) => success(json!({"items": items,"request_id":input.request_id})),
             Err(error) => tool_error(&error),
         }
     }
@@ -255,6 +315,12 @@ impl LkeMcpServer {
         &self,
         Parameters(input): Parameters<ProjectContextInput>,
     ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }

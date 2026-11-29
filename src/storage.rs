@@ -62,6 +62,13 @@ pub struct IssuedAgent {
     pub token: String,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct MemoryDetails {
+    pub node_type: String,
+    pub verification: String,
+    pub sources: Vec<String>,
+}
+
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -163,6 +170,15 @@ fn sensitive(value: &str) -> bool {
             .iter()
             .any(|k| line.starts_with(k) && (line.contains('=') || line.contains(':')))
         })
+}
+fn safe_evidence_ref(value: &str) -> bool {
+    let value = value.trim();
+    let bytes = value.as_bytes();
+    !value.is_empty()
+        && !value.starts_with('/')
+        && !value.starts_with('\\')
+        && !Path::new(value).is_absolute()
+        && !(bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
 }
 fn canonical_root(path: &str, label: &str) -> Result<String, LkeError> {
     let canonical = std::fs::canonicalize(path).map_err(|e| LkeError::Input(e.to_string()))?;
@@ -732,6 +748,12 @@ pub fn project_alias(p: &DataPaths, project_id: &str, path: &str) -> Result<Proj
 }
 
 pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
+    write_as(p, "owner-cli", i)
+}
+pub fn write_as(p: &DataPaths, actor: &str, i: Write) -> Result<Memory, LkeError> {
+    if actor.trim().is_empty() || actor.len() > 128 {
+        return Err(LkeError::Input("invalid write actor".into()));
+    }
     if i.scope == "master" {
         return Err(LkeError::Input(
             "Master is read-only to general memory".into(),
@@ -747,6 +769,7 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
         || i.title.len() > 512
         || i.source_ref.trim().is_empty()
         || i.source_ref.len() > 1024
+        || !safe_evidence_ref(&i.source_ref)
         || i.idempotency_key.is_empty()
         || i.idempotency_key.len() > 128
         || !i
@@ -775,7 +798,13 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let payload = serde_json::to_vec(&i)?;
     let h = sha(&payload);
-    let old:Option<(String,String)>=t.query_row("SELECT hash,result_json FROM idempotency WHERE scope_id=?1 AND actor='owner-cli' AND key=?2",rusqlite::params![i.scope,i.idempotency_key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+    let old: Option<(String, String)> = t
+        .query_row(
+            "SELECT hash,result_json FROM idempotency WHERE scope_id=?1 AND actor=?2 AND key=?3",
+            rusqlite::params![i.scope, actor, i.idempotency_key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
     if let Some((a, b)) = old {
         if a != h {
             return Err(LkeError::Conflict("idempotency key reused".into()));
@@ -823,8 +852,8 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
         insert(&t, &i, &id, 1, n)?
     };
     t.execute(
-        "INSERT INTO idempotency VALUES(?1,'owner-cli',?2,?3,?4,?5)",
-        rusqlite::params![i.scope, i.idempotency_key, h, serde_json::to_string(&m)?, n],
+        "INSERT INTO idempotency VALUES(?1,?2,?3,?4,?5,?6)",
+        rusqlite::params![i.scope, actor, i.idempotency_key, h, serde_json::to_string(&m)?, n],
     )?;
     audit(
         &t,
@@ -832,7 +861,7 @@ pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
         "memory.write",
         &m.id,
         n,
-        &serde_json::json!({"revision":m.revision}).to_string(),
+        &serde_json::json!({"revision":m.revision,"actor":actor}).to_string(),
     )?;
     t.commit()?;
     Ok(m)
@@ -879,6 +908,45 @@ pub fn get(p: &DataPaths, s: &str, id: &str) -> Result<Memory, LkeError> {
     let c = open(&p.database())?;
     c.query_row("SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",rusqlite::params![s,id],|r|Ok(Memory{id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,content:r.get(5)?,state:r.get(6)?})).optional()?.ok_or_else(||LkeError::NotFound("memory not found".into()))
 }
+pub fn memory_details(
+    p: &DataPaths,
+    scope: &str,
+    node_id: &str,
+    revision: i64,
+) -> Result<MemoryDetails, LkeError> {
+    let c = open(&p.database())?;
+    let mut statement = c.prepare(
+        "SELECT n.node_type,r.verification,e.source_ref
+         FROM nodes n
+         JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id
+         LEFT JOIN revision_evidence re ON re.scope_id=r.scope_id AND re.node_id=r.node_id AND re.revision=r.revision
+         LEFT JOIN evidence e ON e.scope_id=re.scope_id AND e.id=re.evidence_id
+         WHERE n.scope_id=?1 AND n.id=?2 AND r.revision=?3
+         ORDER BY e.created_at,e.id LIMIT 21",
+    )?;
+    let rows = statement.query_map(rusqlite::params![scope, node_id, revision], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+    })?;
+    let mut node_type = None;
+    let mut verification = None;
+    let mut sources = Vec::new();
+    for row in rows {
+        let (kind, verified, source) = row?;
+        node_type.get_or_insert(kind);
+        verification.get_or_insert(verified);
+        if let Some(source) = source {
+            if safe_evidence_ref(&source) && !sources.contains(&source) && sources.len() < 20 {
+                sources.push(source);
+            }
+        }
+    }
+    Ok(MemoryDetails {
+        node_type: node_type.ok_or_else(|| LkeError::NotFound("memory revision not found".into()))?,
+        verification: verification.unwrap_or_else(|| "observed".into()),
+        sources,
+    })
+}
+
 pub fn search(
     p: &DataPaths,
     scope: &str,
@@ -1005,31 +1073,39 @@ pub fn relate(
     relation: &str,
     source_ref: &str,
 ) -> Result<String, LkeError> {
+    let key = sha(serde_json::to_vec(&(scope, source, target, relation, source_ref))?.as_slice());
+    relate_as(p, "owner-cli", scope, source, target, relation, source_ref, &key)
+}
+
+pub fn relate_as(
+    p: &DataPaths,
+    actor: &str,
+    scope: &str,
+    source: &str,
+    target: &str,
+    relation: &str,
+    source_ref: &str,
+    idempotency_key: &str,
+) -> Result<String, LkeError> {
     const RELATIONS: &[&str] = &[
-        "contains",
-        "uses",
-        "depends_on",
-        "implements",
-        "satisfies",
-        "violates",
-        "affects",
-        "caused_by",
-        "resolved_by",
-        "verified_by",
-        "relates_to",
-        "documents",
-        "supersedes",
-        "contradicts",
-        "derived_from",
+        "contains", "uses", "depends_on", "implements", "satisfies", "violates",
+        "affects", "caused_by", "resolved_by", "verified_by", "relates_to",
+        "documents", "supersedes", "contradicts", "derived_from",
     ];
-    if !RELATIONS.contains(&relation)
+    if actor.trim().is_empty()
+        || actor.len() > 128
+        || !RELATIONS.contains(&relation)
         || source_ref.trim().is_empty()
         || source_ref.len() > 1024
+        || !safe_evidence_ref(source_ref)
         || sensitive(source_ref)
+        || idempotency_key.is_empty()
+        || idempotency_key.len() > 128
+        || !idempotency_key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
     {
-        return Err(LkeError::Input(
-            "invalid relation or evidence reference".into(),
-        ));
+        return Err(LkeError::Input("invalid relation or evidence reference".into()));
     }
     if source == target && relation != "relates_to" {
         return Err(LkeError::Input(
@@ -1041,8 +1117,23 @@ pub fn relate(
     } else {
         (source, target)
     };
+    let hash = sha(&serde_json::to_vec(&(scope, source, target, relation, source_ref))?);
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let old: Option<(String, String)> = t
+        .query_row(
+            "SELECT hash,result_json FROM idempotency WHERE scope_id=?1 AND actor=?2 AND key=?3",
+            rusqlite::params![scope, actor, idempotency_key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((old_hash, result)) = old {
+        if old_hash != hash {
+            return Err(LkeError::Conflict("idempotency key reused".into()));
+        }
+        return Ok(serde_json::from_str(&result)?);
+    }
+    check_idempotency_quota(&t, scope)?;
     check_quota(&t, scope, source_ref.len() + 512, false)?;
     let endpoints: i64 = t.query_row(
         "SELECT count(*) FROM nodes WHERE scope_id=?1 AND id IN(?2,?3)",
@@ -1055,39 +1146,82 @@ pub fn relate(
             "edge endpoint missing from scope".into(),
         ));
     }
-    let existing: Option<String> = t.query_row(
-        "SELECT id FROM edges WHERE scope_id=?1 AND source_id=?2 AND target_id=?3 AND relation=?4",
-        rusqlite::params![scope,source,target,relation], |r| r.get(0)
-    ).optional()?;
-    if let Some(existing) = existing {
-        t.commit()?;
-        return Ok(existing);
-    }
-    let id = Uuid::new_v4().to_string();
-    let eid = Uuid::new_v4().to_string();
     let n = now()?;
+    let existing: Option<String> = t
+        .query_row(
+            "SELECT id FROM edges WHERE scope_id=?1 AND source_id=?2 AND target_id=?3 AND relation=?4",
+            rusqlite::params![scope, source, target, relation],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let edge_id = if let Some(edge_id) = existing {
+        let evidence_exists: i64 = t.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM edge_evidence ee
+                JOIN evidence e ON e.scope_id=ee.scope_id AND e.id=ee.evidence_id
+                WHERE ee.scope_id=?1 AND ee.edge_id=?2 AND e.source_ref=?3
+            )",
+            rusqlite::params![scope, edge_id, source_ref],
+            |r| r.get(0),
+        )?;
+        if evidence_exists == 0 {
+            let evidence_id = Uuid::new_v4().to_string();
+            t.execute(
+                "INSERT INTO evidence VALUES(?1,?2,?3,?4)",
+                rusqlite::params![evidence_id, scope, source_ref, n],
+            )?;
+            t.execute(
+                "INSERT INTO edge_evidence VALUES(?1,?2,?3)",
+                rusqlite::params![scope, edge_id, evidence_id],
+            )?;
+            audit(
+                &t,
+                scope,
+                "edge.evidence",
+                &edge_id,
+                n,
+                &serde_json::json!({"actor":actor}).to_string(),
+            )?;
+        }
+        edge_id
+    } else {
+        let edge_id = Uuid::new_v4().to_string();
+        let evidence_id = Uuid::new_v4().to_string();
+        t.execute(
+            "INSERT INTO edges VALUES(?1,?2,?3,?4,?5,?6)",
+            rusqlite::params![edge_id, scope, source, target, relation, n],
+        )?;
+        t.execute(
+            "INSERT INTO evidence VALUES(?1,?2,?3,?4)",
+            rusqlite::params![evidence_id, scope, source_ref, n],
+        )?;
+        t.execute(
+            "INSERT INTO edge_evidence VALUES(?1,?2,?3)",
+            rusqlite::params![scope, edge_id, evidence_id],
+        )?;
+        audit(
+            &t,
+            scope,
+            "edge.create",
+            &edge_id,
+            n,
+            &serde_json::json!({"relation":relation,"actor":actor}).to_string(),
+        )?;
+        edge_id
+    };
     t.execute(
-        "INSERT INTO edges VALUES(?1,?2,?3,?4,?5,?6)",
-        rusqlite::params![id, scope, source, target, relation, n],
-    )?;
-    t.execute(
-        "INSERT INTO evidence VALUES(?1,?2,?3,?4)",
-        rusqlite::params![eid, scope, source_ref, n],
-    )?;
-    t.execute(
-        "INSERT INTO edge_evidence VALUES(?1,?2,?3)",
-        rusqlite::params![scope, id, eid],
-    )?;
-    audit(
-        &t,
-        scope,
-        "edge.create",
-        &id,
-        n,
-        &serde_json::json!({"relation":relation}).to_string(),
+        "INSERT INTO idempotency VALUES(?1,?2,?3,?4,?5,?6)",
+        rusqlite::params![
+            scope,
+            actor,
+            idempotency_key,
+            hash,
+            serde_json::to_string(&edge_id)?,
+            n
+        ],
     )?;
     t.commit()?;
-    Ok(id)
+    Ok(edge_id)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
