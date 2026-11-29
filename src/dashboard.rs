@@ -113,6 +113,12 @@ struct SkillImportLifecycleInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SkillImportRevisionInput {
+    expected_manifest_sha256: String,
+    manifest: storage::MasterImportInput,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RetentionPreviewInput {
     scope_id: String,
     older_than_days: i64,
@@ -176,6 +182,10 @@ pub fn router(paths: DataPaths) -> Router {
         .route(
             "/api/v1/skills/imports/{import_id}/review",
             axum::routing::post(review_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/manifest",
+            axum::routing::put(revise_skill_import),
         )
         .route(
             "/api/v1/skills/imports/{import_id}/activate",
@@ -603,6 +613,25 @@ async fn stage_skill_import(
     }
     match storage::stage_master_import_after_dashboard_auth(&s.paths, &input) {
         Ok(import) => Json(json!({"data":import})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn revise_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportRevisionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::revise_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+        &input.manifest,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
         Err(error) => store_error(error),
     }
 }
