@@ -5647,6 +5647,11 @@ pub fn rollback_master_import_after_dashboard_auth(
              JOIN master_imports i ON i.import_id=h.import_id
              JOIN master_packs p ON p.pack_id=i.pack_id AND p.version=i.version
              WHERE h.pack_id=?1 AND h.import_id<>?2 AND h.event_type='activated'
+               AND h.event_id=(
+                   SELECT max(latest.event_id)
+                   FROM master_pack_activation_history latest
+                   WHERE latest.import_id=h.import_id
+               )
                AND i.status='approved_pending_activation'
                AND p.origin='external' AND p.active=0
              ORDER BY h.event_id DESC LIMIT 1",
