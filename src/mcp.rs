@@ -204,6 +204,9 @@ impl LkeMcpServer {
 
     #[tool(description = "Search active memories within one authorized project scope.")]
     fn search_memory(&self, Parameters(input): Parameters<ProjectQueryInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }
@@ -235,6 +238,9 @@ impl LkeMcpServer {
         description = "Read the current revision of a node within one authorized project scope."
     )]
     fn get_node(&self, Parameters(input): Parameters<ProjectNodeInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }
@@ -252,6 +258,9 @@ impl LkeMcpServer {
         description = "Create a draft memory or update an existing revision with compare-and-swap."
     )]
     fn upsert_memory(&self, Parameters(input): Parameters<UpsertMemoryInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
         if let Err(error) = self.require_scope(&input.project_id, true) {
             return tool_error(&error);
         }
@@ -281,6 +290,9 @@ impl LkeMcpServer {
         description = "Create an evidence-backed typed relation between two nodes in one authorized project."
     )]
     fn add_relation(&self, Parameters(input): Parameters<RelationInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
         if let Err(error) = self.require_scope(&input.project_id, true) {
             return tool_error(&error);
         }
@@ -305,6 +317,9 @@ impl LkeMcpServer {
         description = "Search the offline Master Brain registry. Requires an explicit Master read grant."
     )]
     fn search_master(&self, Parameters(input): Parameters<MasterSearchInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
         if let Err(error) = self.require_scope("master", false) {
             return tool_error(&error);
         }
@@ -324,9 +339,6 @@ impl LkeMcpServer {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
-        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
-            return tool_error(&error);
-        }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }
@@ -340,7 +352,14 @@ impl LkeMcpServer {
         let items = match input.query.as_deref() {
             Some(query) => {
                 match storage::search(&self.paths, &input.project_id, query, false, max_items) {
-                    Ok(items) => items,
+                    Ok(items) => match items
+                        .into_iter()
+                        .map(|item| memory_view(&self.paths, item))
+                        .collect::<Result<Vec<_>, _>>()
+                    {
+                        Ok(items) => items,
+                        Err(error) => return tool_error(&error),
+                    },
                     Err(error) => return tool_error(&error),
                 }
             }
