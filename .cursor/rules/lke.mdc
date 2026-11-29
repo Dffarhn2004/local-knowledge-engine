@@ -1,0 +1,5 @@
+---
+description: Canonical Local Knowledge Engine development rules
+alwaysApply: true
+---
+Read AGENTS.md at repository root before changes. It is the canonical instruction file shared by Cursor, Codex and Claude Code. Read the specifications listed there, follow ROADMAP.md phase gates, and update docs/PROGRESS.md with actual test evidence. Do not duplicate rules, add cloud dependencies, or bypass security/retention constraints. If this rule format is unsupported by installed Cursor, use AGENTS.md directly.

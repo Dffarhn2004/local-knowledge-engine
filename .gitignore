@@ -1,0 +1,46 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+# Local runtime / model / database
+/data/
+/runtime/
+/backups/
+/models/
+/logs/
+/exports/
+/tmp/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.onnx
+# Credentials and user-specific configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.token
+/auth/
+/config/local.toml
+/.cursor/mcp.json
+/.mcp.json
+/.claude/settings.local.json
+# Build tooling / generated
+/node_modules/
+/dashboard/dist/
+/coverage/
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# Cargo.lock MUST be tracked for executable
