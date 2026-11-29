@@ -95,6 +95,19 @@ struct SkillActivationInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SkillImportQuery {
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillImportReviewInput {
+    expected_manifest_sha256: String,
+    decision: String,
+    license_reviewed: bool,
+    notes: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RetentionPreviewInput {
     scope_id: String,
     older_than_days: i64,
@@ -144,6 +157,18 @@ pub fn router(paths: DataPaths) -> Router {
             axum::routing::post(activate_skills),
         )
         .route(
+            "/api/v1/skills/imports",
+            get(skill_imports).post(stage_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}",
+            get(skill_import_detail),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/review",
+            axum::routing::post(review_skill_import),
+        )
+        .route(
             "/api/v1/conflicts/{conflict_id}/resolve",
             axum::routing::post(resolve_conflict),
         )
@@ -156,7 +181,7 @@ pub fn router(paths: DataPaths) -> Router {
             "/api/v1/nodes/{node_id}/review",
             axum::routing::post(review),
         )
-        .layer(DefaultBodyLimit::max(4096))
+        .layer(DefaultBodyLimit::max(262_144))
         .with_state(StateData {
             paths,
             sessions: Arc::new(Mutex::new(Sessions::default())),
@@ -495,6 +520,7 @@ async fn skills(State(s): State<StateData>, h: HeaderMap, Query(q): Query<SkillQ
         Err(error) => store_error(error),
     }
 }
+
 async fn activate_skills(
     State(s): State<StateData>,
     h: HeaderMap,
@@ -508,6 +534,66 @@ async fn activate_skills(
         &input.expected_manifest_sha256,
     ) {
         Ok(inventory) => Json(json!({"data":inventory})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn skill_imports(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<SkillImportQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::list_master_imports(&s.paths, q.limit.unwrap_or(20)) {
+        Ok(imports) => Json(json!({"data":imports})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn skill_import_detail(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::get_master_import_after_dashboard_auth(&s.paths, &import_id) {
+        Ok(import) => Json(json!({"data":import})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn stage_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<storage::MasterImportInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::stage_master_import_after_dashboard_auth(&s.paths, &input) {
+        Ok(import) => Json(json!({"data":import})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn review_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportReviewInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::review_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+        &input.decision,
+        input.license_reviewed,
+        input.notes.as_deref(),
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
         Err(error) => store_error(error),
     }
 }
