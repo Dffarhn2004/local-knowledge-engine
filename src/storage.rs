@@ -629,6 +629,45 @@ pub fn project(p: &DataPaths, path: &str, name: Option<&str>) -> Result<Project,
     })
 }
 
+pub fn project_resolve(p: &DataPaths, path: &str) -> Result<Project, LkeError> {
+    let root = canonical_root(path, "project root")?;
+    let c = open(&p.database())?;
+    c.query_row(
+        "SELECT p.project_uuid,p.scope_id,p.name,p.root_path FROM project_aliases a JOIN projects p ON p.scope_id=a.scope_id WHERE a.path=?1",
+        [&root],
+        |r| {
+            Ok(Project {
+                id: r.get(0)?,
+                scope: r.get(1)?,
+                name: r.get(2)?,
+                root: r.get(3)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| LkeError::NotFound("project not found".into()))
+}
+
+pub fn agent_scope_check(
+    p: &DataPaths,
+    agent_id: &str,
+    scope: &str,
+    write: bool,
+) -> Result<bool, LkeError> {
+    let c = open(&p.database())?;
+    let allowed: i64 = c.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM agents a
+            JOIN agent_grants g ON g.agent_id=a.agent_id
+            WHERE a.agent_id=?1 AND a.revoked_at IS NULL AND g.scope_id=?2
+              AND g.can_read=1 AND (?3=0 OR g.can_write=1)
+        )",
+        rusqlite::params![agent_id, scope, i64::from(write)],
+        |r| r.get(0),
+    )?;
+    Ok(allowed == 1)
+}
+
 pub fn project_list(p: &DataPaths) -> Result<Vec<Project>, LkeError> {
     let c = open(&p.database())?;
     let mut s=c.prepare("SELECT project_uuid,scope_id,name,root_path FROM projects ORDER BY name COLLATE NOCASE,project_uuid")?;

@@ -13,3 +13,9 @@ The generated file is checked with SQLite integrity and foreign-key checks and m
 `lke restore <backup-file> [scratch-destination]` validates the source database, copies it into the configured data directory's `scratch` folder, then validates the copy again. Relative destinations are resolved inside `scratch`. Absolute destinations are accepted only when they resolve inside `scratch`. Existing files and paths that escape scratch are rejected.
 
 Inspect the restored copy with `lke doctor` after selecting it through a separate test data directory. The command intentionally does not swap, rename, or overwrite the live database.
+
+## Start the authenticated MCP service
+
+Run `lke serve` after `lke init`. The server binds only to `127.0.0.1:7890/mcp`. It requires a bearer credential issued with `lke agent add <scope-uuid> <name>`; enter the credential through the MCP client's supported secure header mechanism. Do not place it in a project file, URL, shell argument or log. Use `lke agent verify <scope-uuid> [--write]` with the credential on stdin to check a grant, and `lke agent revoke <agent-uuid>` to revoke it.
+
+The MCP endpoint accepts only Host `127.0.0.1:7890`; an Origin, when present, must be `http://127.0.0.1:7890`. Requests are limited to 1 MiB and 120 requests per agent per minute. The server exposes scoped project memory tools; Master search requires a separate explicit read grant. Client version/config compatibility still needs a smoke test on the actual installed Cursor, Codex and Claude Code versions.

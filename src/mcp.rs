@@ -1,0 +1,476 @@
+use crate::{error::LkeError, paths::DataPaths, storage};
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    extract::State,
+    http::{Request, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::any,
+};
+use rmcp::{
+    handler::server::wrapper::Parameters,
+    model::{CallToolResult, ContentBlock},
+    schemars, tool, tool_router,
+    transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    },
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, VecDeque},
+    convert::Infallible,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tower::ServiceExt;
+
+const BIND: &str = "127.0.0.1:7890";
+const MCP_URL_ORIGIN: &str = "http://127.0.0.1:7890";
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+const MAX_RESPONSE_BYTES: usize = 32 * 1024;
+const RATE_WINDOW: Duration = Duration::from_secs(60);
+const RATE_LIMIT: usize = 120;
+
+#[derive(Clone)]
+struct McpState {
+    paths: DataPaths,
+    rates: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+}
+
+#[derive(Clone)]
+struct LkeMcpServer {
+    paths: DataPaths,
+    auth: storage::AgentAuth,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ResolveProjectInput {
+    repo_root: String,
+    branch: Option<String>,
+    commit_sha: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ProjectQueryInput {
+    project_id: String,
+    query: String,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ProjectNodeInput {
+    project_id: String,
+    node_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UpsertMemoryInput {
+    project_id: String,
+    key: String,
+    kind: String,
+    title: String,
+    content: String,
+    source_ref: String,
+    expected_revision: Option<i64>,
+    idempotency_key: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RelationInput {
+    project_id: String,
+    source_id: String,
+    target_id: String,
+    relation: String,
+    evidence_ref: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MasterSearchInput {
+    query: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ProjectContextInput {
+    project_id: String,
+    query: Option<String>,
+    branch: Option<String>,
+    commit_sha: Option<String>,
+    max_items: Option<usize>,
+    max_bytes: Option<usize>,
+    request_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ProjectContextOutput {
+    schema_version: u8,
+    project_id: String,
+    branch: Option<String>,
+    commit_sha: Option<String>,
+    items: Vec<storage::Memory>,
+    truncated: bool,
+    estimated_tokens: usize,
+    request_id: Option<String>,
+}
+
+impl LkeMcpServer {
+    fn require_scope(&self, scope: &str, write: bool) -> Result<(), LkeError> {
+        if storage::agent_scope_check(&self.paths, &self.auth.agent_id, scope, write)? {
+            Ok(())
+        } else {
+            Err(LkeError::Forbidden("agent scope grant is missing or revoked".into()))
+        }
+    }
+}
+
+#[tool_router(server_handler)]
+impl LkeMcpServer {
+    #[tool(description = "Resolve a canonical registered project root to its project UUID. Does not read arbitrary files.")]
+    fn resolve_project(
+        &self,
+        Parameters(input): Parameters<ResolveProjectInput>,
+    ) -> CallToolResult {
+        match storage::project_resolve(&self.paths, &input.repo_root) {
+            Ok(project) => match self.require_scope(&project.scope, false) {
+                Ok(()) => success(json!({
+                    "project_id": project.id,
+                    "root_label": project.name,
+                    "status": "registered",
+                    "branch": input.branch,
+                    "commit_sha": input.commit_sha
+                })),
+                Err(error) => tool_error(&error),
+            },
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Search active memories within one authorized project scope.")]
+    fn search_memory(
+        &self,
+        Parameters(input): Parameters<ProjectQueryInput>,
+    ) -> CallToolResult {
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        let limit = input.limit.unwrap_or(8);
+        if !(1..=50).contains(&limit) {
+            return tool_error(&LkeError::Input("limit must be between 1 and 50".into()));
+        }
+        match storage::search(
+            &self.paths,
+            &input.project_id,
+            &input.query,
+            false,
+            limit,
+        ) {
+            Ok(items) => success(json!({
+                "schema_version": 1,
+                "items": items,
+                "truncated": false
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Read the current revision of a node within one authorized project scope.")]
+    fn get_node(
+        &self,
+        Parameters(input): Parameters<ProjectNodeInput>,
+    ) -> CallToolResult {
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        match storage::get(&self.paths, &input.project_id, &input.node_id) {
+            Ok(item) => success(item),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Create a draft memory or update an existing revision with compare-and-swap.")]
+    fn upsert_memory(
+        &self,
+        Parameters(input): Parameters<UpsertMemoryInput>,
+    ) -> CallToolResult {
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        let write = storage::Write {
+            scope: input.project_id,
+            key: input.key,
+            kind: input.kind,
+            title: input.title,
+            content: input.content,
+            source_ref: input.source_ref,
+            expected_revision: input.expected_revision,
+            idempotency_key: input.idempotency_key,
+        };
+        match storage::write(&self.paths, write) {
+            Ok(item) => success(json!({
+                "status": if item.revision == 1 { "created" } else { "updated" },
+                "node_id": item.id,
+                "revision": item.revision,
+                "state": item.state
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Create an evidence-backed typed relation between two nodes in one authorized project.")]
+    fn add_relation(
+        &self,
+        Parameters(input): Parameters<RelationInput>,
+    ) -> CallToolResult {
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        match storage::relate(
+            &self.paths,
+            &input.project_id,
+            &input.source_id,
+            &input.target_id,
+            &input.relation,
+            &input.evidence_ref,
+        ) {
+            Ok(edge_id) => success(json!({"edge_id": edge_id, "status": "created_or_existing"})),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Search the offline Master Brain registry. Requires an explicit Master read grant.")]
+    fn search_master(
+        &self,
+        Parameters(input): Parameters<MasterSearchInput>,
+    ) -> CallToolResult {
+        if let Err(error) = self.require_scope("master", false) {
+            return tool_error(&error);
+        }
+        match storage::master_search(&self.paths, &input.query) {
+            Ok(items) => success(json!({"items": items})),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Build a bounded project context envelope from active memory search results.")]
+    fn get_project_context(
+        &self,
+        Parameters(input): Parameters<ProjectContextInput>,
+    ) -> CallToolResult {
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        let max_items = input.max_items.unwrap_or(8);
+        let max_bytes = input.max_bytes.unwrap_or(12 * 1024);
+        if !(1..=20).contains(&max_items) || !(1024..=MAX_RESPONSE_BYTES).contains(&max_bytes) {
+            return tool_error(&LkeError::Input(
+                "context limits must be max_items 1–20 and max_bytes 1024–32768".into(),
+            ));
+        }
+        let items = match input.query.as_deref() {
+            Some(query) => match storage::search(
+                &self.paths,
+                &input.project_id,
+                query,
+                false,
+                max_items,
+            ) {
+                Ok(items) => items,
+                Err(error) => return tool_error(&error),
+            },
+            None => Vec::new(),
+        };
+        let initial_count = items.len();
+        let mut output = ProjectContextOutput {
+            schema_version: 1,
+            project_id: input.project_id,
+            branch: input.branch,
+            commit_sha: input.commit_sha,
+            items,
+            truncated: false,
+            estimated_tokens: 0,
+            request_id: input.request_id,
+        };
+        loop {
+            let encoded = match serde_json::to_vec(&output) {
+                Ok(encoded) => encoded,
+                Err(_) => return tool_error(&LkeError::Integrity("context serialization failed".into())),
+            };
+            if encoded.len().saturating_add(256) <= max_bytes {
+                output.estimated_tokens = encoded.len().div_ceil(4);
+                return success(output);
+            }
+            if output.items.pop().is_none() {
+                return tool_error(&LkeError::Quota(
+                    "one context record exceeds the requested byte budget".into(),
+                ));
+            }
+            output.truncated = output.items.len() < initial_count;
+        }
+    }
+}
+
+fn success<T: Serialize>(value: T) -> CallToolResult {
+    match serde_json::to_string(&value) {
+        Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        Err(_) => tool_error(&LkeError::Integrity("response serialization failed".into())),
+    }
+}
+
+fn tool_error(error: &LkeError) -> CallToolResult {
+    let (code, message) = match error {
+        LkeError::Input(_) => ("INVALID_ARGUMENT", "The request is invalid."),
+        LkeError::Forbidden(_) => ("FORBIDDEN", "The agent is not authorized for this scope."),
+        LkeError::NotFound(_) => ("NOT_FOUND", "The resource was not found in the authorized scope."),
+        LkeError::Conflict(_) => ("VERSION_CONFLICT", "The stored revision changed; read current state and retry."),
+        LkeError::Quota(_) => ("QUOTA_EXCEEDED", "A local resource limit has been reached."),
+        _ => ("STORAGE_ERROR", "The local knowledge store could not complete the request."),
+    };
+    CallToolResult::error(vec![ContentBlock::text(
+        json!({"error":{"code":code,"message":message,"retryable":false}}).to_string(),
+    )])
+}
+
+fn allowed_host_origin(host: &str, origin: Option<&str>) -> bool {
+    host == "127.0.0.1:7890"
+        && origin.is_none_or(|value| value == MCP_URL_ORIGIN)
+}
+
+fn within_rate_limit(
+    rates: &Mutex<HashMap<String, VecDeque<Instant>>>,
+    agent_id: &str,
+) -> bool {
+    let Ok(mut rates) = rates.lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    rates.retain(|_, requests| {
+        while requests
+            .front()
+            .is_some_and(|request| now.duration_since(*request) >= RATE_WINDOW)
+        {
+            requests.pop_front();
+        }
+        !requests.is_empty()
+    });
+    if !rates.contains_key(agent_id) && rates.len() >= 1024 {
+        return false;
+    }
+    let requests = rates.entry(agent_id.to_string()).or_default();
+    if requests.len() >= RATE_LIMIT {
+        return false;
+    }
+    requests.push_back(now);
+    true
+}
+
+async fn mcp_endpoint(State(state): State<McpState>, request: Request<Body>) -> Response {
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok());
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok());
+    if !host.is_some_and(|host| allowed_host_origin(host, origin)) {
+        return (StatusCode::FORBIDDEN, "request host or origin is not allowed").into_response();
+    }
+    let Some(authorization) = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return (StatusCode::UNAUTHORIZED, "authentication required").into_response();
+    };
+    let mut authorization_parts = authorization.splitn(2, ' ');
+    let scheme = authorization_parts.next().unwrap_or_default();
+    let Some(token) = authorization_parts.next() else {
+        return (StatusCode::UNAUTHORIZED, "authentication required").into_response();
+    };
+    if !scheme.eq_ignore_ascii_case("Bearer") || token.is_empty() {
+        return (StatusCode::UNAUTHORIZED, "authentication required").into_response();
+    }
+    let auth = match storage::authorize_agent(&state.paths, token) {
+        Ok(auth) => auth,
+        Err(_) => return (StatusCode::UNAUTHORIZED, "invalid agent credential").into_response(),
+    };
+    if !within_rate_limit(&state.rates, &auth.agent_id) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [("retry-after", "1")],
+            "request rate limit reached",
+        )
+            .into_response();
+    }
+    let (parts, body) = request.into_parts();
+    let body = match to_bytes(body, MAX_REQUEST_BYTES).await {
+        Ok(body) => body,
+        Err(_) => return (StatusCode::PAYLOAD_TOO_LARGE, "request body too large").into_response(),
+    };
+    let request = Request::from_parts(parts, Body::from(body));
+    let paths = state.paths.clone();
+    let service = StreamableHttpService::new(
+        move || {
+            Ok::<_, Infallible>(LkeMcpServer {
+                paths: paths.clone(),
+                auth: auth.clone(),
+            })
+        },
+        LocalSessionManager::default().into(),
+        StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_json_response(true),
+    );
+    match service.oneshot(request).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    }
+}
+
+pub async fn serve(paths: DataPaths) -> Result<(), LkeError> {
+    let listener = tokio::net::TcpListener::bind(BIND).await?;
+    let state = McpState {
+        paths,
+        rates: Arc::new(Mutex::new(HashMap::new())),
+    };
+    let router = Router::new()
+        .route("/mcp", any(mcp_endpoint))
+        .with_state(state);
+    eprintln!("LKE MCP listening on {BIND}");
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_and_origin_policy_rejects_dns_rebinding_and_foreign_origins() {
+        assert!(allowed_host_origin("127.0.0.1:7890", None));
+        assert!(allowed_host_origin("127.0.0.1:7890", Some(MCP_URL_ORIGIN)));
+        assert!(!allowed_host_origin("localhost:7890", None));
+        assert!(!allowed_host_origin("127.0.0.1:7890", Some("http://evil.example")));
+    }
+
+    #[test]
+    fn request_rate_window_is_bounded_per_agent() {
+        let rates = Mutex::new(HashMap::new());
+        for _ in 0..RATE_LIMIT {
+            assert!(within_rate_limit(&rates, "agent-a"));
+        }
+        assert!(!within_rate_limit(&rates, "agent-a"));
+        assert!(within_rate_limit(&rates, "agent-b"));
+    }
+}

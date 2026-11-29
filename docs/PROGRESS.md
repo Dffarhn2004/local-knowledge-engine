@@ -7,7 +7,7 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 | Specification and seed review | Complete | v0.2 requirements, roadmap, security, lifecycle, MCP and Master Brain docs reviewed; offline manifests validated. |
 | 0 Bootstrap | Complete | CI run 46303855993 passed on Linux and Windows; later runs also passed formatter, clippy, tests, release build and embedded seed validation, including run 46309964679 for scratch restore. |
 | 1 Local storage and Master Brain | In progress | SQLite migration, WAL/foreign keys, owner token, scoped project/personal memory, evidence/revisions, CAS/idempotency, FTS, review, edges, backups and offline seed registry are implemented. Commit `623eadfd026800b6e051b426738b0504091067c0` adds the missing quota error variant and stronger bounded input checks; renewed CI is pending. |
-| 2 MCP and handover | Foundation in progress | Versioned agent credential/grant storage and session/checkpoint/handover schema are now in migration 2; CLI token issue/revoke is implemented. Official rmcp HTTP transport, scoped tools, rate limiting and client compatibility remain. |
+| 2 MCP and handover | In progress | Official rmcp Streamable HTTP endpoint, bearer authentication, Host/Origin validation, request/body/rate bounds, scoped memory tools, Master read grant, and agent credential CLI are implemented. Session tools and real client smoke tests remain. |
 | 3 Dashboard | Not started | Embedded local UI, owner session/CSRF and bounded graph views remain. |
 | 4 Lifecycle and governance | Partial foundation | Audit, budgets, backup verification, and non-destructive restore-to-scratch are implemented. Conflict workflow, compaction, retention, import quarantine, license review, and full activation/rollback remain. |
 | Optional and release hardening | Not started | Offline embedding, adapters, Windows packaging, resource/soak tests and release checklist remain. |
@@ -32,7 +32,7 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 
 1. Rerun Linux/Windows CI after connecting credential verification to the CLI.
 2. Run remote CI for migration upgrade, credential hash/scope/revoke, storage quota, CAS/idempotency, aliases, relations, backup and scratch restore.
-3. Implement the official rmcp Streamable HTTP endpoint with strict Host/Origin checks and scoped tools.
+3. Implement authenticated session/checkpoint/handover tools and exercise SDK protocol requests.
 4. Extend lifecycle governance with conflict handling, bounded compaction, retention, and import quarantine; then build the dashboard.
 5. Update this file with the actual commit and CI outcome after each slice.
 

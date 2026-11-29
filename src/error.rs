@@ -14,6 +14,7 @@ pub enum LkeError {
     Entropy(String),
     NotFound(String),
     Quota(String),
+    Forbidden(String),
 }
 impl Display for LkeError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
@@ -28,6 +29,7 @@ impl Display for LkeError {
             Self::Entropy(e) => write!(f, "entropy: {e}"),
             Self::NotFound(e) => write!(f, "not found: {e}"),
             Self::Quota(e) => write!(f, "quota exceeded: {e}"),
+            Self::Forbidden(e) => write!(f, "forbidden: {e}"),
         }
     }
 }

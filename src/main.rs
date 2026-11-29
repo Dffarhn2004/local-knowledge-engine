@@ -1,10 +1,12 @@
 mod error;
 mod paths;
+mod mcp;
 mod seed;
 mod storage;
 use std::{io::Read, process::ExitCode};
-fn main() -> ExitCode {
-    match run(std::env::args().skip(1)) {
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run(std::env::args().skip(1)).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("lke: {e}");
@@ -12,7 +14,7 @@ fn main() -> ExitCode {
         }
     }
 }
-fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
+async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
     match a.next().as_deref() {
         Some("validate-seeds") => {
             let r = seed::validate_embedded()?;
@@ -21,6 +23,9 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                 r.catalog_topics, r.starter_skills, r.sources
             );
             Ok(())
+        }
+        Some("serve") => {
+            mcp::serve(paths::DataPaths::resolve()?).await
         }
         Some("init") => {
             let r = storage::init(&paths::DataPaths::resolve()?)?;
@@ -252,7 +257,7 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
         }
         _ => {
             println!(
-                "lke init | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
