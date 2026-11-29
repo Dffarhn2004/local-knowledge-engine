@@ -22,16 +22,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy && rustup default stable
-      - name: Generate lockfile
-        run: cargo generate-lockfile
-      - name: Print generated lockfile for initial bootstrap review
-        run: cat Cargo.lock
       - name: Format
-        run: cargo fmt --all
-      - name: Verify formatting
         run: cargo fmt --all -- --check
-      - name: Show formatter changes for review
-        run: git diff -- src
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test

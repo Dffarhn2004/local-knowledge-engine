@@ -39,12 +39,12 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 - [x] Public repository cloned into a local working directory; work isolated on `codex/phase-0-bootstrap`.
 - [x] Canonical instructions and v0.2 specifications reviewed; no implementation files existed at the inspected branch head.
 - [x] Preliminary structural checks of the three JSON seed manifests: 305/305 catalog IDs unique; 15/15 starter IDs unique and present in catalog; source IDs unique; starter relation targets resolve; all starter entries are text-only; declared per-domain counts match observed entries.
-- [x] Committed the implementation plan and honest progress record locally as `2d62073` on `codex/phase-0-bootstrap`; remote `main` and remote branches are untouched.
+- [x] Isolated work on `codex/phase-0-bootstrap`; remote `main` remains untouched and the feature branch is available for CI/review.
 - [x] Implemented the first Rust Phase 0 slice locally: typed seed structures/errors, embedded offline manifests, bounded structural validation, canonical SHA-256 bundle fingerprint, CLI validation command, and positive/negative unit tests.
 - [x] Added a Linux/Windows CI workflow with a pinned checkout action; remote runner verification is pending.
-- [ ] Generate and commit a valid Cargo lockfile after remote dependency resolution and API/test review.
+- [x] Resolve a Cargo lockfile on Windows stable Rust 1.100.1 (21 packages, constrained by declared MSRV 1.85); lockfile is now included in the feature branch.
 - [ ] Run Phase 0 formatter, clippy, tests, and release build on remote CI; update progress with actual output.
 
 ## Current blocker
 
-The local environment has neither `rustc`, `cargo`, nor `rustup`, and direct access to `static.rust-lang.org` timed out. The code is being sent to the isolated GitHub branch for real Linux/Windows CI verification. Do not mark Phase 0 complete until CI, lockfile, and Windows checks have actual results. The preliminary one-off manifest check is not a substitute for the Rust tests.
+The local environment has neither `rustc`, `cargo`, nor `rustup`, and direct access to `static.rust-lang.org` timed out. CI is being used for actual Rust verification. The first CI pass confirmed both runners can install stable Rust and resolve the dependency set, but stopped at formatting; the second formatted successfully and exposed a missing `Serialize` derive, now fixed locally. Do not mark Phase 0 complete until the refreshed CI tests and Windows checks pass. The preliminary one-off manifest check is not a substitute for Rust tests.

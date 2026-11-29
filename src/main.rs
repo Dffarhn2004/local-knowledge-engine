@@ -30,7 +30,9 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<(), seed::SeedError> {
             Ok(())
         }
         Some("--help" | "-h") | None => {
-            println!("Local Knowledge Engine (development bootstrap)\n\nUsage:\n  lke validate-seeds\n  lke --help\n\nNo network access or skill activation is performed.");
+            println!(
+                "Local Knowledge Engine (development bootstrap)\n\nUsage:\n  lke validate-seeds\n  lke --help\n\nNo network access or skill activation is performed."
+            );
             Ok(())
         }
         Some(command) => Err(seed::SeedError::Invalid(format!(
