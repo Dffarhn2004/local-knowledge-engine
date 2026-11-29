@@ -205,15 +205,14 @@ async fn login(State(s): State<StateData>, h: HeaderMap, Json(input): Json<Login
         Err(_) => return err500(),
     };
     sessions.values.retain(|_, v| now < v.expires);
-    if sessions.values.len() >= 128 {
-        if let Some(old) = sessions
+    if sessions.values.len() >= 128
+        && let Some(old) = sessions
             .values
             .iter()
             .min_by_key(|(_, v)| v.expires)
             .map(|(k, _)| k.clone())
-        {
-            sessions.values.remove(&old);
-        }
+    {
+        sessions.values.remove(&old);
     }
     sessions.values.insert(
         key,
