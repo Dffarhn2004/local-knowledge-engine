@@ -6,7 +6,7 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 |---|---|---|
 | Specification and seed review | Complete | v0.2 requirements, roadmap, security, lifecycle, MCP and Master Brain docs reviewed; offline manifests validated. |
 | 0 Bootstrap | Complete | CI run 46303855993 passed on Linux and Windows; later runs also passed formatter, clippy, tests, release build and embedded seed validation. |
-| 1 Local storage and Master Brain | In progress | SQLite migration, WAL/foreign keys, owner token, scoped project/personal memory, evidence/revisions, CAS/idempotency, FTS, review, edges, backups and offline seed registry are implemented. Latest quota/worktree commit exposed a missing error enum variant; correction is in progress. |
+| 1 Local storage and Master Brain | In progress | SQLite migration, WAL/foreign keys, owner token, scoped project/personal memory, evidence/revisions, CAS/idempotency, FTS, review, edges, backups and offline seed registry are implemented. Commit `623eadfd026800b6e051b426738b0504091067c0` adds the missing quota error variant and stronger bounded input checks; renewed CI is pending. |
 | 2 MCP and handover | Not started | Protocol transport, per-agent authorization, session/checkpoint/handover and client compatibility remain. |
 | 3 Dashboard | Not started | Embedded local UI, owner session/CSRF and bounded graph views remain. |
 | 4 Lifecycle and governance | Partial foundation | Audit, budgets and backup verification exist. Restore, conflict workflow, compaction, retention, import quarantine, license review, and full activation/rollback remain. |
@@ -24,13 +24,13 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 - 2026-11-30: Reviewed repository instructions and the v0.2 implementation specifications on the isolated branch.
 - 2026-11-30: Added offline seed validation and verified 305 catalog entries, 15 starter skill candidates and 15 sources.
 - 2026-11-30: Implemented SQLite initialization, transactional seed insertion, scoped projects/memories, evidence and immutable revisions, optimistic concurrency, idempotent writes, bounded FTS search, owner review, same-scope graph edges, Master registry search, and verified backup creation.
-- 2026-11-30: Added project listing/worktree alias registration, storage/audit budgets, sensitive-value rejection, and stricter write validation. CI found the missing `Quota` error variant; fix and renewed CI are pending.
+- 2026-11-30: Added project listing/worktree alias registration, storage/audit/idempotency budgets, sensitive-value rejection, stricter write validation, quota error type, and regression tests for CAS, relations, aliases, backup, secret rejection, and node cap. New CI is pending.
 - 2026-11-30: No project/user memories were imported. Bundled skill candidates remain inactive and review-required; no external skill source was activated.
 
 ## Next actions
 
-1. Add the quota error variant and rerun Linux/Windows CI.
-2. Add tests for budgets, CAS/idempotency, project aliases, relations and backup behavior.
+1. Rerun Linux/Windows CI for commit `623eadfd026800b6e051b426738b0504091067c0`.
+2. Add/verify tests for budgets, CAS/idempotency, project aliases, relations and backup behavior.
 3. Implement validated restore-to-scratch and document the operator workflow.
 4. Continue with MCP authorization/session handover, then the dashboard and remaining lifecycle requirements.
 5. Update this file with the actual commit and CI outcome after each slice.
