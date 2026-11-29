@@ -1,6 +1,6 @@
 use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -110,7 +110,6 @@ pub struct SessionEnd {
     pub state: String,
     pub closed_at: i64,
 }
-
 
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -707,7 +706,6 @@ pub fn project_resolve(p: &DataPaths, path: &str) -> Result<Project, LkeError> {
     .ok_or_else(|| LkeError::NotFound("project not found".into()))
 }
 
-
 fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     Ok(SessionRecord {
         id: row.get(0)?,
@@ -753,13 +751,10 @@ fn validate_session_metadata(
 ) -> Result<(), LkeError> {
     if goal.is_some_and(|value| value.trim().is_empty() || value.len() > 2000 || sensitive(value))
         || branch.is_some_and(|value| {
-            value.trim().is_empty()
-                || value.len() > 255
-                || value.chars().any(char::is_control)
+            value.trim().is_empty() || value.len() > 255 || value.chars().any(char::is_control)
         })
         || commit_sha.is_some_and(|value| {
-            !(7..=64).contains(&value.len())
-                || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+            !(7..=64).contains(&value.len()) || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
         })
     {
         return Err(LkeError::Input("invalid session metadata".into()));
@@ -821,9 +816,7 @@ fn idempotency_replay<T: DeserializeOwned>(
         )
         .optional()?;
     match old {
-        Some((old_hash, result)) if old_hash == hash => {
-            Ok(Some(serde_json::from_str(&result)?))
-        }
+        Some((old_hash, result)) if old_hash == hash => Ok(Some(serde_json::from_str(&result)?)),
         Some(_) => Err(LkeError::Conflict("idempotency key reused".into())),
         None => Ok(None),
     }
@@ -986,7 +979,9 @@ pub fn session_checkpoint(
 ) -> Result<SessionCheckpoint, LkeError> {
     validate_session_actor_scope(agent_id, scope_id)?;
     if session_id.trim().is_empty() || session_id.len() > 64 || expected_sequence < 0 {
-        return Err(LkeError::Input("invalid checkpoint session or sequence".into()));
+        return Err(LkeError::Input(
+            "invalid checkpoint session or sequence".into(),
+        ));
     }
     let summary_json = validate_session_summary(summary)?;
     validate_idempotency_key(idempotency_key)?;
@@ -1009,7 +1004,9 @@ pub fn session_checkpoint(
     }
     let session = session_by_id(&transaction, scope_id, session_id)?;
     if session.agent_id != agent_id {
-        return Err(LkeError::Forbidden("session belongs to another agent".into()));
+        return Err(LkeError::Forbidden(
+            "session belongs to another agent".into(),
+        ));
     }
     if session.status != "active" || session.latest_sequence != expected_sequence {
         return Err(LkeError::Conflict(
@@ -1031,10 +1028,19 @@ pub fn session_checkpoint(
     let changed = transaction.execute(
         "UPDATE sessions SET latest_sequence=?1,updated_at=?2
          WHERE scope_id=?3 AND id=?4 AND agent_id=?5 AND status='active' AND latest_sequence=?6",
-        rusqlite::params![sequence, created_at, scope_id, session_id, agent_id, expected_sequence],
+        rusqlite::params![
+            sequence,
+            created_at,
+            scope_id,
+            session_id,
+            agent_id,
+            expected_sequence
+        ],
     )?;
     if changed != 1 {
-        return Err(LkeError::Conflict("session checkpoint compare-and-swap failed".into()));
+        return Err(LkeError::Conflict(
+            "session checkpoint compare-and-swap failed".into(),
+        ));
     }
     let checkpoint = SessionCheckpoint {
         id,
@@ -1091,18 +1097,16 @@ pub fn session_end(
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     ensure_agent_grant_tx(&transaction, agent_id, scope_id, true)?;
-    if let Some(existing) = idempotency_replay::<SessionEnd>(
-        &transaction,
-        scope_id,
-        agent_id,
-        idempotency_key,
-        &hash,
-    )? {
+    if let Some(existing) =
+        idempotency_replay::<SessionEnd>(&transaction, scope_id, agent_id, idempotency_key, &hash)?
+    {
         return Ok(existing);
     }
     let session = session_by_id(&transaction, scope_id, session_id)?;
     if session.agent_id != agent_id {
-        return Err(LkeError::Forbidden("session belongs to another agent".into()));
+        return Err(LkeError::Forbidden(
+            "session belongs to another agent".into(),
+        ));
     }
     if session.status != "active" || session.latest_sequence != expected_sequence {
         return Err(LkeError::Conflict(
@@ -1139,10 +1143,19 @@ pub fn session_end(
     let changed = transaction.execute(
         "UPDATE sessions SET status='closed',latest_sequence=?1,updated_at=?2
          WHERE scope_id=?3 AND id=?4 AND agent_id=?5 AND status='active' AND latest_sequence=?6",
-        rusqlite::params![sequence, closed_at, scope_id, session_id, agent_id, expected_sequence],
+        rusqlite::params![
+            sequence,
+            closed_at,
+            scope_id,
+            session_id,
+            agent_id,
+            expected_sequence
+        ],
     )?;
     if changed != 1 {
-        return Err(LkeError::Conflict("session end compare-and-swap failed".into()));
+        return Err(LkeError::Conflict(
+            "session end compare-and-swap failed".into(),
+        ));
     }
     let result = SessionEnd {
         session_id: session_id.into(),
@@ -1192,7 +1205,16 @@ pub fn get_handover(
              FROM handovers WHERE scope_id=?1 AND session_id=?2
              ORDER BY created_at DESC,id DESC LIMIT 1",
             rusqlite::params![scope_id, session_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
         )
         .optional()?;
     let (id, summary_json, branch, commit_sha, state, created_at) =
