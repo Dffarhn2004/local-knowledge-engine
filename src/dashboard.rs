@@ -486,11 +486,7 @@ async fn undo_compaction(
     }
 }
 
-async fn skills(
-    State(s): State<StateData>,
-    h: HeaderMap,
-    Query(q): Query<SkillQuery>,
-) -> Response {
+async fn skills(State(s): State<StateData>, h: HeaderMap, Query(q): Query<SkillQuery>) -> Response {
     if let Err(v) = auth(&s, &h, false) {
         return status_error(v);
     }

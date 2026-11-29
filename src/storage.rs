@@ -4602,12 +4602,9 @@ fn skill_fts_query(text: &str) -> Option<String> {
 
 fn active_skill_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ActiveSkill> {
     let content_json: String = row.get(7)?;
-    let content: serde_json::Value = serde_json::from_str(&content_json)
-        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(
-            7,
-            rusqlite::types::Type::Text,
-            Box::new(error),
-        ))?;
+    let content: serde_json::Value = serde_json::from_str(&content_json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(error))
+    })?;
     Ok(ActiveSkill {
         stable_key: row.get(0)?,
         revision: row.get(1)?,
@@ -4668,7 +4665,11 @@ fn active_skill_by_id(
 }
 
 fn skill_value(skill: &ActiveSkill, include_content: bool) -> serde_json::Value {
-    let source = skill.content.get("source").cloned().unwrap_or(serde_json::Value::Null);
+    let source = skill
+        .content
+        .get("source")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
     let mut content = skill.content.clone();
     content["trust"] = serde_json::json!(skill.trust_state.as_str());
     content["status"] = serde_json::json!(skill.status.as_str());
@@ -4693,10 +4694,7 @@ fn skill_value(skill: &ActiveSkill, include_content: bool) -> serde_json::Value 
     }
 }
 
-pub fn master_skill_inventory(
-    p: &DataPaths,
-    limit: usize,
-) -> Result<serde_json::Value, LkeError> {
+pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json::Value, LkeError> {
     if !(1..=50).contains(&limit) {
         return Err(LkeError::Input("skill inventory limit must be 1–50".into()));
     }
@@ -4736,32 +4734,37 @@ pub fn master_skill_inventory(
             "SELECT skill_id,version,title,description,trust_state,status,protected,active,content_json
              FROM master_skills WHERE pack_id=?1 AND version=?2 ORDER BY skill_id LIMIT ?3",
         )?;
-        let rows = statement.query_map(rusqlite::params![pack_id, version, limit as i64], |row| {
-            let content_json: String = row.get(8)?;
-            let mut content: serde_json::Value = serde_json::from_str(&content_json)
-                .map_err(|error|rusqlite::Error::FromSqlConversionFailure(
-                    8,rusqlite::types::Type::Text,Box::new(error)
-                ))?;
-            let trust_state:String=row.get(4)?;
-            let status:String=row.get(5)?;
-            let protected=row.get::<_,i64>(6)?==1;
-            content["trust"]=serde_json::json!(trust_state.as_str());
-            content["status"]=serde_json::json!(status.as_str());
-            content["protected"]=serde_json::json!(protected);
-            Ok(serde_json::json!({
-                "stable_key":row.get::<_,String>(0)?,
-                "revision":row.get::<_,String>(1)?,
-                "title":row.get::<_,String>(2)?,
-                "description":row.get::<_,String>(3)?,
-                "trust_state":trust_state,
-                "status":status,
-                "protected":protected,
-                "license_state":"repository_license_undecided",
-                "active":row.get::<_,i64>(7)?==1,
-                "skill":content
-            }))
-        })?;
-        (rows.collect::<Result<Vec<_>,_>>()?, total)
+        let rows =
+            statement.query_map(rusqlite::params![pack_id, version, limit as i64], |row| {
+                let content_json: String = row.get(8)?;
+                let mut content: serde_json::Value =
+                    serde_json::from_str(&content_json).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            8,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })?;
+                let trust_state: String = row.get(4)?;
+                let status: String = row.get(5)?;
+                let protected = row.get::<_, i64>(6)? == 1;
+                content["trust"] = serde_json::json!(trust_state.as_str());
+                content["status"] = serde_json::json!(status.as_str());
+                content["protected"] = serde_json::json!(protected);
+                Ok(serde_json::json!({
+                    "stable_key":row.get::<_,String>(0)?,
+                    "revision":row.get::<_,String>(1)?,
+                    "title":row.get::<_,String>(2)?,
+                    "description":row.get::<_,String>(3)?,
+                    "trust_state":trust_state,
+                    "status":status,
+                    "protected":protected,
+                    "license_state":"repository_license_undecided",
+                    "active":row.get::<_,i64>(7)?==1,
+                    "skill":content
+                }))
+            })?;
+        (rows.collect::<Result<Vec<_>, _>>()?, total)
     } else {
         (Vec::new(), 0)
     };
@@ -4798,8 +4801,7 @@ fn validate_skill_dependencies(skills: &[serde_json::Value]) -> Result<(), LkeEr
             .collect::<Result<Vec<_>, _>>()?;
         graph.insert(key, dependencies);
     }
-    let mut indegree: BTreeMap<String, usize> =
-        graph.keys().map(|key| (key.clone(), 0)).collect();
+    let mut indegree: BTreeMap<String, usize> = graph.keys().map(|key| (key.clone(), 0)).collect();
     let mut dependents = BTreeMap::<String, Vec<String>>::new();
     for (key, dependencies) in &graph {
         for dependency in dependencies {
@@ -4811,7 +4813,10 @@ fn validate_skill_dependencies(skills: &[serde_json::Value]) -> Result<(), LkeEr
             *indegree
                 .get_mut(key)
                 .ok_or_else(|| LkeError::Integrity("skill graph is incomplete".into()))? += 1;
-            dependents.entry(dependency.clone()).or_default().push(key.clone());
+            dependents
+                .entry(dependency.clone())
+                .or_default()
+                .push(key.clone());
         }
     }
     let mut ready: VecDeque<String> = indegree
@@ -4835,7 +4840,9 @@ fn validate_skill_dependencies(skills: &[serde_json::Value]) -> Result<(), LkeEr
         }
     }
     if visited != graph.len() {
-        return Err(LkeError::Integrity("skill requires graph contains a cycle".into()));
+        return Err(LkeError::Integrity(
+            "skill requires graph contains a cycle".into(),
+        ));
     }
     Ok(())
 }
@@ -4849,20 +4856,34 @@ pub fn approve_bundled_skills_after_dashboard_auth(
     }
     let embedded = crate::seed::validate_embedded()?.manifest_sha256;
     if embedded != expected_manifest_sha256 {
-        return Err(LkeError::Conflict("starter pack changed; refresh the review before activation".into()));
+        return Err(LkeError::Conflict(
+            "starter pack changed; refresh the review before activation".into(),
+        ));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let pack: Option<(String,String,String,String,i64)> = transaction
+    let pack: Option<(String, String, String, String, i64)> = transaction
         .query_row(
             "SELECT pack_id,version,origin,review_state,active FROM master_packs
              WHERE manifest_sha256=?1 ORDER BY version DESC LIMIT 1",
             [expected_manifest_sha256],
-            |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))
-        ).optional()?;
-    let (pack_id,version,origin,review_state,active)=pack.ok_or_else(||LkeError::NotFound("starter pack not found".into()))?;
-    if origin!="original" || review_state!="review_required" || active!=0 {
-        return Err(LkeError::Conflict("starter pack is not awaiting first owner review".into()));
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let (pack_id, version, origin, review_state, active) =
+        pack.ok_or_else(|| LkeError::NotFound("starter pack not found".into()))?;
+    if origin != "original" || review_state != "review_required" || active != 0 {
+        return Err(LkeError::Conflict(
+            "starter pack is not awaiting first owner review".into(),
+        ));
     }
     let (_, embedded_pack, _) = crate::seed::embedded_values()?;
     let embedded_skills = embedded_pack["skills"]
@@ -4893,52 +4914,68 @@ pub fn approve_bundled_skills_after_dashboard_auth(
     let stored_rows = rows.collect::<Result<Vec<_>, _>>()?;
     drop(statement);
     if stored_rows.is_empty() || stored_rows.len() > 1000 || stored_rows.len() != expected.len() {
-        return Err(LkeError::Integrity("starter skill pack count is outside bounds".into()));
+        return Err(LkeError::Integrity(
+            "starter skill pack count is outside bounds".into(),
+        ));
     }
     let mut skills = Vec::with_capacity(stored_rows.len());
     for (key, title, description, raw) in stored_rows {
         let content: serde_json::Value = serde_json::from_str(&raw)?;
-        let expected_content = expected
-            .get(&key)
-            .ok_or_else(|| LkeError::Integrity("stored starter skill is not in the manifest".into()))?;
+        let expected_content = expected.get(&key).ok_or_else(|| {
+            LkeError::Integrity("stored starter skill is not in the manifest".into())
+        })?;
         if &content != expected_content
             || content.get("id").and_then(|value| value.as_str()) != Some(key.as_str())
             || content.get("title").and_then(|value| value.as_str()) != Some(title.as_str())
-            || content.get("description").and_then(|value| value.as_str()) != Some(description.as_str())
+            || content.get("description").and_then(|value| value.as_str())
+                != Some(description.as_str())
         {
-            return Err(LkeError::Integrity("stored starter skill differs from its reviewed manifest".into()));
+            return Err(LkeError::Integrity(
+                "stored starter skill differs from its reviewed manifest".into(),
+            ));
         }
         skills.push(content);
     }
     for skill in &skills {
-        if skill.get("origin").and_then(|value|value.as_str())!=Some("original")
-            || skill.get("execution").and_then(|value|value.as_str())!=Some("text_only")
-            || skill.get("source").and_then(|value|value.get("kind")).and_then(|value|value.as_str())!=Some("local_authored")
+        if skill.get("origin").and_then(|value| value.as_str()) != Some("original")
+            || skill.get("execution").and_then(|value| value.as_str()) != Some("text_only")
+            || skill
+                .get("source")
+                .and_then(|value| value.get("kind"))
+                .and_then(|value| value.as_str())
+                != Some("local_authored")
         {
-            return Err(LkeError::Integrity("starter pack contains non-original or executable guidance".into()));
+            return Err(LkeError::Integrity(
+                "starter pack contains non-original or executable guidance".into(),
+            ));
         }
     }
     validate_skill_dependencies(&skills)?;
-    let other_active:i64=transaction.query_row(
+    let other_active: i64 = transaction.query_row(
         "SELECT count(*) FROM master_packs WHERE active=1 AND NOT(pack_id=?1 AND version=?2)",
-        rusqlite::params![pack_id,version],|row|row.get(0)
+        rusqlite::params![pack_id, version],
+        |row| row.get(0),
     )?;
-    if other_active!=0 {
-        return Err(LkeError::Conflict("disable the currently active pack before activating a new baseline".into()));
+    if other_active != 0 {
+        return Err(LkeError::Conflict(
+            "disable the currently active pack before activating a new baseline".into(),
+        ));
     }
-    let at=now()?;
-    let changed=transaction.execute(
+    let at = now()?;
+    let changed = transaction.execute(
         "UPDATE master_skills SET trust_state='owner_approved',status='active',active=1
          WHERE pack_id=?1 AND version=?2 AND active=0 AND trust_state='review_required'",
-        rusqlite::params![pack_id,version]
+        rusqlite::params![pack_id, version],
     )?;
-    if changed!=skills.len() {
-        return Err(LkeError::Conflict("starter skill set changed; reload the review".into()));
+    if changed != skills.len() {
+        return Err(LkeError::Conflict(
+            "starter skill set changed; reload the review".into(),
+        ));
     }
     transaction.execute(
         "UPDATE master_packs SET review_state='owner_approved',active=1
          WHERE pack_id=?1 AND version=?2 AND active=0",
-        rusqlite::params![pack_id,version]
+        rusqlite::params![pack_id, version],
     )?;
     audit(
         &transaction,
@@ -4949,7 +4986,7 @@ pub fn approve_bundled_skills_after_dashboard_auth(
         &serde_json::json!({"version":version,"manifest_sha256":expected_manifest_sha256,"skills":changed}).to_string()
     )?;
     transaction.commit()?;
-    master_skill_inventory(p,50)
+    master_skill_inventory(p, 50)
 }
 
 pub fn list_active_skills(
@@ -4959,51 +4996,58 @@ pub fn list_active_skills(
     offset: usize,
     limit: usize,
 ) -> Result<Vec<serde_json::Value>, LkeError> {
-    if !(1..=50).contains(&limit) || offset>10_000
-        || domain.is_some_and(|value|value.is_empty()||value.len()>64||!value.chars().all(|c|c.is_ascii_alphanumeric()||c=='-'))
-        || query.is_some_and(|value|value.trim().is_empty()||value.len()>512)
+    if !(1..=50).contains(&limit)
+        || offset > 10_000
+        || domain.is_some_and(|value| {
+            value.is_empty()
+                || value.len() > 64
+                || !value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+        || query.is_some_and(|value| value.trim().is_empty() || value.len() > 512)
     {
         return Err(LkeError::Input("invalid skill list/search bounds".into()));
     }
-    let fts=query.and_then(skill_fts_query);
+    let fts = query.and_then(skill_fts_query);
     if query.is_some() && fts.is_none() {
         return Ok(Vec::new());
     }
-    let connection=open(&p.database())?;
-    let skills=active_skills_query(&connection,domain,fts.as_deref(),limit,offset)?;
-    Ok(skills.iter().map(|skill|skill_value(skill,false)).collect())
+    let connection = open(&p.database())?;
+    let skills = active_skills_query(&connection, domain, fts.as_deref(), limit, offset)?;
+    Ok(skills
+        .iter()
+        .map(|skill| skill_value(skill, false))
+        .collect())
 }
 
-pub fn get_active_skill(
-    p:&DataPaths,
-    stable_key:&str
-)->Result<serde_json::Value,LkeError>{
-    if stable_key.trim().is_empty()||stable_key.len()>128 {
+pub fn get_active_skill(p: &DataPaths, stable_key: &str) -> Result<serde_json::Value, LkeError> {
+    if stable_key.trim().is_empty() || stable_key.len() > 128 {
         return Err(LkeError::Input("invalid skill key".into()));
     }
-    let connection=open(&p.database())?;
-    let skill=active_skill_by_id(&connection,stable_key)?
-        .ok_or_else(||LkeError::NotFound("active skill not found".into()))?;
-    Ok(skill_value(&skill,true))
+    let connection = open(&p.database())?;
+    let skill = active_skill_by_id(&connection, stable_key)?
+        .ok_or_else(|| LkeError::NotFound("active skill not found".into()))?;
+    Ok(skill_value(&skill, true))
 }
 
-fn skill_tokens(text:&str)->BTreeSet<String>{
-    text.split(|character:char|!character.is_ascii_alphanumeric())
-        .filter(|term|term.len()>=2)
+fn skill_tokens(text: &str) -> BTreeSet<String> {
+    text.split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|term| term.len() >= 2)
         .map(str::to_ascii_lowercase)
         .collect()
 }
 
 fn append_required_skill(
-    connection:&Connection,
-    skill:&ActiveSkill,
-    depth:usize,
-    visiting:&mut BTreeSet<String>,
-    visited:&mut BTreeSet<String>,
-    output:&mut Vec<(ActiveSkill,String)>
-)->Result<(),LkeError>{
-    if depth>3 {
-        return Err(LkeError::Integrity("skill dependency depth exceeds 3".into()));
+    connection: &Connection,
+    skill: &ActiveSkill,
+    depth: usize,
+    visiting: &mut BTreeSet<String>,
+    visited: &mut BTreeSet<String>,
+    output: &mut Vec<(ActiveSkill, String)>,
+) -> Result<(), LkeError> {
+    if depth > 3 {
+        return Err(LkeError::Integrity(
+            "skill dependency depth exceeds 3".into(),
+        ));
     }
     if visited.contains(&skill.stable_key) {
         return Ok(());
@@ -5011,95 +5055,165 @@ fn append_required_skill(
     if !visiting.insert(skill.stable_key.clone()) {
         return Err(LkeError::Integrity("active skill dependency cycle".into()));
     }
-    let requirements=skill.content.get("requires").and_then(|value|value.as_array())
-        .ok_or_else(||LkeError::Integrity("skill dependency list missing".into()))?;
+    let requirements = skill
+        .content
+        .get("requires")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| LkeError::Integrity("skill dependency list missing".into()))?;
     for item in requirements {
-        let dependency=item.as_str().ok_or_else(||LkeError::Integrity("skill dependency key invalid".into()))?;
-        let found=active_skill_by_id(connection,dependency)?
-            .ok_or_else(||LkeError::Integrity(format!("active skill dependency missing: {dependency}")))?;
-        append_required_skill(connection,&found,depth+1,visiting,visited,output)?;
+        let dependency = item
+            .as_str()
+            .ok_or_else(|| LkeError::Integrity("skill dependency key invalid".into()))?;
+        let found = active_skill_by_id(connection, dependency)?.ok_or_else(|| {
+            LkeError::Integrity(format!("active skill dependency missing: {dependency}"))
+        })?;
+        append_required_skill(connection, &found, depth + 1, visiting, visited, output)?;
     }
     visiting.remove(&skill.stable_key);
     visited.insert(skill.stable_key.clone());
-    if output.len()>=12 {
-        return Err(LkeError::Quota("skill dependency output exceeds 12 entries".into()));
+    if output.len() >= 12 {
+        return Err(LkeError::Quota(
+            "skill dependency output exceeds 12 entries".into(),
+        ));
     }
-    output.push((skill.clone(),if depth==0 {String::new()} else {"required dependency".into()}));
+    output.push((
+        skill.clone(),
+        if depth == 0 {
+            String::new()
+        } else {
+            "required dependency".into()
+        },
+    ));
     Ok(())
 }
 
 pub fn route_skills(
-    p:&DataPaths,
-    scope_id:&str,
-    task:&str,
-    stack:Option<&str>,
-    task_type:Option<&str>,
-    max_skills:usize,
-    max_bytes:usize,
-)->Result<serde_json::Value,LkeError>{
-    if scope_id.trim().is_empty()||scope_id.len()>128||task.trim().is_empty()||task.len()>4000
-        || stack.is_some_and(|value|value.len()>256)
-        || !(1..=8).contains(&max_skills)||!(1024..=8192).contains(&max_bytes)
-        || task_type.is_some_and(|value|!["implement","review","debug","design","test","plan"].contains(&value))
+    p: &DataPaths,
+    scope_id: &str,
+    task: &str,
+    stack: Option<&str>,
+    task_type: Option<&str>,
+    max_skills: usize,
+    max_bytes: usize,
+) -> Result<serde_json::Value, LkeError> {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || task.trim().is_empty()
+        || task.len() > 4000
+        || stack.is_some_and(|value| value.len() > 256)
+        || !(1..=8).contains(&max_skills)
+        || !(1024..=8192).contains(&max_bytes)
+        || task_type.is_some_and(|value| {
+            !["implement", "review", "debug", "design", "test", "plan"].contains(&value)
+        })
     {
         return Err(LkeError::Input("invalid skill routing request".into()));
     }
-    let task_text=task_type.map_or_else(||task.to_string(),|kind|format!("{kind} {task}"));
-    let stack_text=stack.unwrap_or("");
-    let query_text=format!("{task_text} {stack_text}");
-    let fts=skill_fts_query(&query_text);
-    let connection=open(&p.database())?;
-    let candidates=active_skills_query(&connection,None,fts.as_deref(),200,0)?;
-    let task_terms=skill_tokens(&task_text);
-    let stack_terms=skill_tokens(stack_text);
-    let mut ranked=Vec::<(f64,ActiveSkill,String)>::new();
+    let task_text = task_type.map_or_else(|| task.to_string(), |kind| format!("{kind} {task}"));
+    let stack_text = stack.unwrap_or("");
+    let query_text = format!("{task_text} {stack_text}");
+    let fts = skill_fts_query(&query_text);
+    let connection = open(&p.database())?;
+    let candidates = active_skills_query(&connection, None, fts.as_deref(), 200, 0)?;
+    let task_terms = skill_tokens(&task_text);
+    let stack_terms = skill_tokens(stack_text);
+    let mut ranked = Vec::<(f64, ActiveSkill, String)>::new();
     for skill in candidates {
-        let searchable=serde_json::to_string(&skill.content)?;
-        let skill_terms=skill_tokens(&format!("{} {} {} {}",skill.stable_key,skill.title,skill.description,searchable));
-        let matched=task_terms.intersection(&skill_terms).cloned().collect::<Vec<_>>();
-        let task_score=if task_terms.is_empty(){0.0}else{matched.len() as f64/task_terms.len() as f64};
-        let stack_matches=stack_terms.intersection(&skill_terms).count();
-        let stack_score=if stack_terms.is_empty(){0.5}else if skill.content.get("applicable_stacks").is_none(){0.5}else{stack_matches as f64/stack_terms.len() as f64};
-        if task_score==0.0 && (stack_terms.is_empty() || stack_matches==0) {continue;}
+        let searchable = serde_json::to_string(&skill.content)?;
+        let skill_terms = skill_tokens(&format!(
+            "{} {} {} {}",
+            skill.stable_key, skill.title, skill.description, searchable
+        ));
+        let matched = task_terms
+            .intersection(&skill_terms)
+            .cloned()
+            .collect::<Vec<_>>();
+        let task_score = if task_terms.is_empty() {
+            0.0
+        } else {
+            matched.len() as f64 / task_terms.len() as f64
+        };
+        let stack_matches = stack_terms.intersection(&skill_terms).count();
+        let stack_score = if stack_terms.is_empty() {
+            0.5
+        } else if skill.content.get("applicable_stacks").is_none() {
+            0.5
+        } else {
+            stack_matches as f64 / stack_terms.len() as f64
+        };
+        if task_score == 0.0 && (stack_terms.is_empty() || stack_matches == 0) {
+            continue;
+        }
         let useful:Option<f64>=connection.query_row(
             "SELECT avg(useful) FROM skill_feedback WHERE scope_id=?1 AND skill_id=?2 AND version=?3",
             rusqlite::params![scope_id,skill.stable_key,skill.revision],|row|row.get(0)
         )?;
-        let usefulness=useful.unwrap_or(0.5);
-        let trust=if skill.trust_state=="owner_approved"{1.0}else{0.0};
-        let graph_relevance=0.5;
-        let score=0.45*task_score+0.25*stack_score+0.15*trust+0.10*graph_relevance+0.05*usefulness;
-        let reason=format!(
+        let usefulness = useful.unwrap_or(0.5);
+        let trust = if skill.trust_state == "owner_approved" {
+            1.0
+        } else {
+            0.0
+        };
+        let graph_relevance = 0.5;
+        let score = 0.45 * task_score
+            + 0.25 * stack_score
+            + 0.15 * trust
+            + 0.10 * graph_relevance
+            + 0.05 * usefulness;
+        let reason = format!(
             "task terms {}/{}; stack {}",
             matched.len(),
             task_terms.len(),
-            if stack_terms.is_empty()||skill.content.get("applicable_stacks").is_none(){"neutral".to_string()}else{format!("{stack_matches}/{}",stack_terms.len())}
+            if stack_terms.is_empty() || skill.content.get("applicable_stacks").is_none() {
+                "neutral".to_string()
+            } else {
+                format!("{stack_matches}/{}", stack_terms.len())
+            }
         );
-        ranked.push((score,skill,reason));
+        ranked.push((score, skill, reason));
     }
-    ranked.sort_by(|left,right|right.0.total_cmp(&left.0).then_with(||left.1.stable_key.cmp(&right.1.stable_key)));
-    let mut selected=Vec::<serde_json::Value>::new();
-    let mut selected_ids=BTreeSet::new();
-    let mut deferred=Vec::<String>::new();
-    let mut conflicts=Vec::<String>::new();
-    let mut truncated=false;
-    for (score,skill,reason) in ranked.iter().take(max_skills.saturating_mul(4)){
-        if selected_ids.contains(&skill.stable_key){continue}
-        let mut group=Vec::new();
-        if let Err(error)=append_required_skill(
-            &connection,skill,0,&mut BTreeSet::new(),&mut BTreeSet::new(),&mut group
-        ){
-            conflicts.push(format!("{}: {}",skill.stable_key,error));
+    ranked.sort_by(|left, right| {
+        right
+            .0
+            .total_cmp(&left.0)
+            .then_with(|| left.1.stable_key.cmp(&right.1.stable_key))
+    });
+    let mut selected = Vec::<serde_json::Value>::new();
+    let mut selected_ids = BTreeSet::new();
+    let mut deferred = Vec::<String>::new();
+    let mut conflicts = Vec::<String>::new();
+    let mut truncated = false;
+    for (score, skill, reason) in ranked.iter().take(max_skills.saturating_mul(4)) {
+        if selected_ids.contains(&skill.stable_key) {
             continue;
         }
-        let group_ids=group.iter().map(|(item,_)|item.stable_key.clone()).collect::<Vec<_>>();
-        if selected.len()+group.len()>max_skills {
+        let mut group = Vec::new();
+        if let Err(error) = append_required_skill(
+            &connection,
+            skill,
+            0,
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+            &mut group,
+        ) {
+            conflicts.push(format!("{}: {}", skill.stable_key, error));
+            continue;
+        }
+        let group_ids = group
+            .iter()
+            .map(|(item, _)| item.stable_key.clone())
+            .collect::<Vec<_>>();
+        if selected.len() + group.len() > max_skills {
             deferred.push(skill.stable_key.clone());
             continue;
         }
-        let mut group_values=Vec::new();
-        for (item,dependency_reason) in &group {
-            let item_reason=if dependency_reason.is_empty(){format!("{reason}; score={score:.3}")}else{dependency_reason.clone()};
+        let mut group_values = Vec::new();
+        for (item, dependency_reason) in &group {
+            let item_reason = if dependency_reason.is_empty() {
+                format!("{reason}; score={score:.3}")
+            } else {
+                dependency_reason.clone()
+            };
             group_values.push(serde_json::json!({
                 "key":item.stable_key,
                 "revision":item.revision,
@@ -5113,30 +5227,34 @@ pub fn route_skills(
                 "execution":item.content.get("execution").and_then(|value|value.as_str()).unwrap_or("text_only")
             }));
         }
-        let next_count=selected.len()+group_values.len();
-        let mut probe=selected.clone();
+        let next_count = selected.len() + group_values.len();
+        let mut probe = selected.clone();
         probe.extend(group_values.clone());
-        let serialized=serde_json::to_vec(&serde_json::json!({
+        let serialized = serde_json::to_vec(&serde_json::json!({
             "schema_version":1,"project_id":scope_id,"master_plane":"master",
             "selected":probe,"deferred":deferred,"conflicts":conflicts,"truncated":false
         }))?;
-        if serialized.len()>max_bytes {
+        if serialized.len() > max_bytes {
             deferred.push(skill.stable_key.clone());
-            truncated=true;
+            truncated = true;
             continue;
         }
-        selected=probe;
-        for key in group_ids{selected_ids.insert(key);}
-        if next_count>=max_skills{break}
-    }
-    for (_,skill,_) in ranked.iter().skip(max_skills.saturating_mul(4)){
-        if !selected_ids.contains(&skill.stable_key) && deferred.len()<32 {
-            deferred.push(skill.stable_key.clone());
-        } else if !selected_ids.contains(&skill.stable_key) {
-            truncated=true;
+        selected = probe;
+        for key in group_ids {
+            selected_ids.insert(key);
+        }
+        if next_count >= max_skills {
+            break;
         }
     }
-    let mut response=serde_json::json!({
+    for (_, skill, _) in ranked.iter().skip(max_skills.saturating_mul(4)) {
+        if !selected_ids.contains(&skill.stable_key) && deferred.len() < 32 {
+            deferred.push(skill.stable_key.clone());
+        } else if !selected_ids.contains(&skill.stable_key) {
+            truncated = true;
+        }
+    }
+    let mut response = serde_json::json!({
         "schema_version":1,
         "project_id":scope_id,
         "master_plane":"master",
@@ -5154,69 +5272,140 @@ pub fn route_skills(
             break;
         }
         response["truncated"] = serde_json::json!(true);
-        if response["selected"].as_array().is_some_and(|items| !items.is_empty()) {
-            response["selected"].as_array_mut().expect("selected array").pop();
-        } else if response["deferred"].as_array().is_some_and(|items| !items.is_empty()) {
-            response["deferred"].as_array_mut().expect("deferred array").pop();
-        } else if response["conflicts"].as_array().is_some_and(|items| !items.is_empty()) {
-            response["conflicts"].as_array_mut().expect("conflicts array").pop();
+        if response["selected"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            response["selected"]
+                .as_array_mut()
+                .expect("selected array")
+                .pop();
+        } else if response["deferred"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            response["deferred"]
+                .as_array_mut()
+                .expect("deferred array")
+                .pop();
+        } else if response["conflicts"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            response["conflicts"]
+                .as_array_mut()
+                .expect("conflicts array")
+                .pop();
         } else {
-            return Err(LkeError::Quota("skill route envelope exceeds byte budget".into()));
+            return Err(LkeError::Quota(
+                "skill route envelope exceeds byte budget".into(),
+            ));
         }
     }
     Ok(response)
 }
 
 pub fn record_skill_feedback(
-    p:&DataPaths,
-    agent_id:&str,
-    input:SkillFeedbackWrite,
-)->Result<SkillFeedbackRecord,LkeError>{
-    let SkillFeedbackWrite{scope_id,skill_id,version,useful,evidence_ref,reason,idempotency_key}=input;
-    validate_session_actor_scope(agent_id,&scope_id)?;
+    p: &DataPaths,
+    agent_id: &str,
+    input: SkillFeedbackWrite,
+) -> Result<SkillFeedbackRecord, LkeError> {
+    let SkillFeedbackWrite {
+        scope_id,
+        skill_id,
+        version,
+        useful,
+        evidence_ref,
+        reason,
+        idempotency_key,
+    } = input;
+    validate_session_actor_scope(agent_id, &scope_id)?;
     validate_idempotency_key(&idempotency_key)?;
-    if scope_id=="master"||skill_id.trim().is_empty()||skill_id.len()>128
-        ||version.trim().is_empty()||version.len()>64
-        ||evidence_ref.as_deref().is_some_and(|value|value.len()>512||sensitive(value))
-        ||reason.as_deref().is_some_and(|value|value.len()>1000||sensitive(value))
+    if scope_id == "master"
+        || skill_id.trim().is_empty()
+        || skill_id.len() > 128
+        || version.trim().is_empty()
+        || version.len() > 64
+        || evidence_ref
+            .as_deref()
+            .is_some_and(|value| value.len() > 512 || sensitive(value))
+        || reason
+            .as_deref()
+            .is_some_and(|value| value.len() > 1000 || sensitive(value))
     {
         return Err(LkeError::Input("invalid skill feedback request".into()));
     }
-    let payload=serde_json::json!({
+    let payload = serde_json::json!({
         "operation":"record_skill_feedback","scope_id":scope_id,"skill_id":skill_id,
         "version":version,"useful":useful,"evidence_ref":evidence_ref,"reason":reason
     });
-    let payload_hash=sha(&serde_json::to_vec(&payload)?);
-    let mut connection=open(&p.database())?;
-    let transaction=connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    ensure_agent_grant_tx(&transaction,agent_id,&scope_id,true)?;
-    if let Some(existing)=idempotency_replay::<SkillFeedbackRecord>(
-        &transaction,&scope_id,agent_id,&idempotency_key,&payload_hash
-    )?{return Ok(existing)}
-    let active:i64=transaction.query_row(
+    let payload_hash = sha(&serde_json::to_vec(&payload)?);
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    ensure_agent_grant_tx(&transaction, agent_id, &scope_id, true)?;
+    if let Some(existing) = idempotency_replay::<SkillFeedbackRecord>(
+        &transaction,
+        &scope_id,
+        agent_id,
+        &idempotency_key,
+        &payload_hash,
+    )? {
+        return Ok(existing);
+    }
+    let active: i64 = transaction.query_row(
         "SELECT EXISTS(SELECT 1 FROM master_skills s JOIN master_packs p
           ON p.pack_id=s.pack_id AND p.version=s.version
          WHERE s.skill_id=?1 AND s.version=?2 AND s.active=1 AND p.active=1
            AND s.trust_state='owner_approved')",
-        rusqlite::params![skill_id,version],|row|row.get(0)
+        rusqlite::params![skill_id, version],
+        |row| row.get(0),
     )?;
-    if active!=1{return Err(LkeError::NotFound("active skill revision not found".into()))}
-    check_quota(&transaction,&scope_id,evidence_ref.as_deref().map_or(0,str::len)+reason.as_deref().map_or(0,str::len)+256,false)?;
-    check_idempotency_quota(&transaction,&scope_id)?;
-    let at=now()?;
-    let record=SkillFeedbackRecord{
-        id:Uuid::new_v4().to_string(),scope_id:scope_id.clone(),skill_id:skill_id.clone(),
-        version:version.clone(),useful,evidence_ref:evidence_ref.clone(),reason:reason.clone(),created_at:at
+    if active != 1 {
+        return Err(LkeError::NotFound("active skill revision not found".into()));
+    }
+    check_quota(
+        &transaction,
+        &scope_id,
+        evidence_ref.as_deref().map_or(0, str::len) + reason.as_deref().map_or(0, str::len) + 256,
+        false,
+    )?;
+    check_idempotency_quota(&transaction, &scope_id)?;
+    let at = now()?;
+    let record = SkillFeedbackRecord {
+        id: Uuid::new_v4().to_string(),
+        scope_id: scope_id.clone(),
+        skill_id: skill_id.clone(),
+        version: version.clone(),
+        useful,
+        evidence_ref: evidence_ref.clone(),
+        reason: reason.clone(),
+        created_at: at,
     };
     transaction.execute(
         "INSERT INTO skill_feedback(feedback_id,scope_id,skill_id,version,agent_id,useful,evidence_ref,reason,created_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         rusqlite::params![record.id,scope_id,skill_id,version,agent_id,useful,evidence_ref,reason,at]
     )?;
-    idempotency_store(&transaction,&scope_id,agent_id,&idempotency_key,&payload_hash,&record,at)?;
-    audit(&transaction,&scope_id,"skill.feedback",&skill_id,at,&serde_json::json!({
-        "version":version,"useful":useful
-    }).to_string())?;
+    idempotency_store(
+        &transaction,
+        &scope_id,
+        agent_id,
+        &idempotency_key,
+        &payload_hash,
+        &record,
+        at,
+    )?;
+    audit(
+        &transaction,
+        &scope_id,
+        "skill.feedback",
+        &skill_id,
+        at,
+        &serde_json::json!({
+            "version":version,"useful":useful
+        })
+        .to_string(),
+    )?;
     transaction.commit()?;
     Ok(record)
 }
@@ -5744,8 +5933,15 @@ mod tests {
         let inventory = master_skill_inventory(&paths, 50).expect("inventory");
         assert_eq!(inventory["skill_count"], 15);
         assert_eq!(inventory["pack"]["active"], false);
-        assert_eq!(list_active_skills(&paths, None, None, 0, 50).expect("inactive list").len(), 0);
-        let manifest = inventory["pack"]["manifest_sha256"].as_str().expect("manifest hash");
+        assert_eq!(
+            list_active_skills(&paths, None, None, 0, 50)
+                .expect("inactive list")
+                .len(),
+            0
+        );
+        let manifest = inventory["pack"]["manifest_sha256"]
+            .as_str()
+            .expect("manifest hash");
         assert!(matches!(
             approve_bundled_skills_after_dashboard_auth(&paths, &"0".repeat(64)),
             Err(LkeError::Conflict(_))
@@ -5754,11 +5950,18 @@ mod tests {
             .expect("owner accepts bundled starter");
         assert_eq!(activated["pack"]["active"], true);
         assert_eq!(activated["pack"]["active_skills"], 15);
-        assert_eq!(list_active_skills(&paths, None, None, 0, 50).expect("active list").len(), 15);
-        assert!(get_active_skill(&paths, "workflow.systematic-debugging")
-            .expect("read approved skill")["skill"]["steps"]
-            .as_array()
-            .is_some_and(|steps| !steps.is_empty()));
+        assert_eq!(
+            list_active_skills(&paths, None, None, 0, 50)
+                .expect("active list")
+                .len(),
+            15
+        );
+        assert!(
+            get_active_skill(&paths, "workflow.systematic-debugging").expect("read approved skill")
+                ["skill"]["steps"]
+                .as_array()
+                .is_some_and(|steps| !steps.is_empty())
+        );
         let route = route_skills(
             &paths,
             "personal",
@@ -5770,9 +5973,11 @@ mod tests {
         )
         .expect("route skills");
         let selected = route["selected"].as_array().expect("selected array");
-        assert!(selected.iter().any(|skill| {
-            skill["key"] == "workflow.systematic-debugging"
-        }));
+        assert!(
+            selected
+                .iter()
+                .any(|skill| { skill["key"] == "workflow.systematic-debugging" })
+        );
         assert!(serde_json::to_vec(&route).expect("serialize route").len() <= 8192);
         let issued = agent_issue(&paths, "personal", "skill feedback agent").expect("issue agent");
         let feedback = record_skill_feedback(

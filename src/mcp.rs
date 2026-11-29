@@ -541,13 +541,17 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "List approved active Master Brain skill metadata for a project. Requires a project read grant and explicit Master read grant.")]
+    #[tool(
+        description = "List approved active Master Brain skill metadata for a project. Requires a project read grant and explicit Master read grant."
+    )]
     fn list_skills(&self, Parameters(input): Parameters<SkillsListInput>) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
         if input.project_id == "master" {
-            return tool_error(&LkeError::Input("skills require a personal or project scope".into()));
+            return tool_error(&LkeError::Input(
+                "skills require a personal or project scope".into(),
+            ));
         }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
@@ -557,19 +561,26 @@ impl LkeMcpServer {
         }
         let limit = input.limit.unwrap_or(20);
         let offset = input.cursor.unwrap_or(0);
-        match storage::list_active_skills(&self.paths, input.domain.as_deref(), None, offset, limit) {
-            Ok(items) => success(json!({"items":items,"next_cursor":if items.len()==limit {Some(offset+items.len())} else {None},"request_id":input.request_id})),
+        match storage::list_active_skills(&self.paths, input.domain.as_deref(), None, offset, limit)
+        {
+            Ok(items) => success(
+                json!({"items":items,"next_cursor":if items.len()==limit {Some(offset+items.len())} else {None},"request_id":input.request_id}),
+            ),
             Err(error) => tool_error(&error),
         }
     }
 
-    #[tool(description = "Search approved active Master Brain skills using deterministic lexical retrieval. Requires project and Master read grants.")]
+    #[tool(
+        description = "Search approved active Master Brain skills using deterministic lexical retrieval. Requires project and Master read grants."
+    )]
     fn search_skills(&self, Parameters(input): Parameters<SkillsSearchInput>) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
         if input.project_id == "master" {
-            return tool_error(&LkeError::Input("skills require a personal or project scope".into()));
+            return tool_error(&LkeError::Input(
+                "skills require a personal or project scope".into(),
+            ));
         }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
@@ -581,18 +592,24 @@ impl LkeMcpServer {
         let offset = input.cursor.unwrap_or(0);
         let query = format!("{} {}", input.query, input.stack.as_deref().unwrap_or(""));
         match storage::list_active_skills(&self.paths, None, Some(&query), offset, limit) {
-            Ok(items) => success(json!({"items":items,"next_cursor":if items.len()==limit {Some(offset+items.len())} else {None},"request_id":input.request_id})),
+            Ok(items) => success(
+                json!({"items":items,"next_cursor":if items.len()==limit {Some(offset+items.len())} else {None},"request_id":input.request_id}),
+            ),
             Err(error) => tool_error(&error),
         }
     }
 
-    #[tool(description = "Read bounded reviewed sections from one active Master Brain skill. Inactive and revoked versions are never returned.")]
+    #[tool(
+        description = "Read bounded reviewed sections from one active Master Brain skill. Inactive and revoked versions are never returned."
+    )]
     fn get_skill(&self, Parameters(input): Parameters<SkillGetInput>) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
         if input.project_id == "master" {
-            return tool_error(&LkeError::Input("skills require a personal or project scope".into()));
+            return tool_error(&LkeError::Input(
+                "skills require a personal or project scope".into(),
+            ));
         }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
@@ -602,17 +619,32 @@ impl LkeMcpServer {
         }
         let max_bytes = input.max_bytes.unwrap_or(8192);
         if !(1024..=32 * 1024).contains(&max_bytes) {
-            return tool_error(&LkeError::Input("skill max_bytes must be 1024–32768".into()));
+            return tool_error(&LkeError::Input(
+                "skill max_bytes must be 1024–32768".into(),
+            ));
         }
         let mut value = match storage::get_active_skill(&self.paths, &input.stable_key) {
             Ok(value) => value,
             Err(error) => return tool_error(&error),
         };
-        if input.revision_id.as_deref().is_some_and(|revision| revision != value["metadata"]["revision"].as_str().unwrap_or("")) {
-            return tool_error(&LkeError::NotFound("active skill revision not found".into()));
+        if input.revision_id.as_deref().is_some_and(|revision| {
+            revision != value["metadata"]["revision"].as_str().unwrap_or("")
+        }) {
+            return tool_error(&LkeError::NotFound(
+                "active skill revision not found".into(),
+            ));
         }
         if let Some(sections) = input.sections {
-            let allowed = ["triggers","steps","anti_patterns","verification","related","requires","source","execution"];
+            let allowed = [
+                "triggers",
+                "steps",
+                "anti_patterns",
+                "verification",
+                "related",
+                "requires",
+                "source",
+                "execution",
+            ];
             let mut selected = serde_json::Map::new();
             for section in sections {
                 if !allowed.contains(&section.as_str()) {
@@ -627,18 +659,24 @@ impl LkeMcpServer {
         let response = json!({"skill":value,"request_id":input.request_id});
         match serde_json::to_vec(&response) {
             Ok(bytes) if bytes.len() <= max_bytes => success(response),
-            Ok(_) => tool_error(&LkeError::Quota("skill response exceeds max_bytes; request fewer sections".into())),
+            Ok(_) => tool_error(&LkeError::Quota(
+                "skill response exceeds max_bytes; request fewer sections".into(),
+            )),
             Err(error) => tool_error(&LkeError::Integrity(error.to_string())),
         }
     }
 
-    #[tool(description = "Route a task to a small, deterministic set of approved skills within a serialized byte budget.")]
+    #[tool(
+        description = "Route a task to a small, deterministic set of approved skills within a serialized byte budget."
+    )]
     fn route_skills(&self, Parameters(input): Parameters<SkillsRouteInput>) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
         if input.project_id == "master" {
-            return tool_error(&LkeError::Input("skills require a personal or project scope".into()));
+            return tool_error(&LkeError::Input(
+                "skills require a personal or project scope".into(),
+            ));
         }
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
@@ -660,7 +698,9 @@ impl LkeMcpServer {
                 let response = json!({"route":route,"request_id":input.request_id});
                 match serde_json::to_vec(&response) {
                     Ok(bytes) if bytes.len() <= max_bytes => success(response),
-                    Ok(_) => tool_error(&LkeError::Quota("routed skill response exceeds max_bytes".into())),
+                    Ok(_) => tool_error(&LkeError::Quota(
+                        "routed skill response exceeds max_bytes".into(),
+                    )),
                     Err(error) => tool_error(&LkeError::Integrity(error.to_string())),
                 }
             }
@@ -668,13 +708,20 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Record scoped usefulness feedback for an active approved skill. Feedback cannot change skill truth, trust, or activation state.")]
-    fn record_skill_feedback(&self, Parameters(input): Parameters<SkillFeedbackInput>) -> CallToolResult {
+    #[tool(
+        description = "Record scoped usefulness feedback for an active approved skill. Feedback cannot change skill truth, trust, or activation state."
+    )]
+    fn record_skill_feedback(
+        &self,
+        Parameters(input): Parameters<SkillFeedbackInput>,
+    ) -> CallToolResult {
         if let Err(error) = validate_request_id(input.request_id.as_deref()) {
             return tool_error(&error);
         }
         if input.project_id == "master" {
-            return tool_error(&LkeError::Input("skill feedback requires a personal or project scope".into()));
+            return tool_error(&LkeError::Input(
+                "skill feedback requires a personal or project scope".into(),
+            ));
         }
         if let Err(error) = self.require_scope(&input.project_id, true) {
             return tool_error(&error);
