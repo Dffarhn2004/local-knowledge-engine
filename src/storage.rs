@@ -455,23 +455,26 @@ pub fn doctor(p: &DataPaths) -> Result<String, LkeError> {
     Ok("ok".into())
 }
 
-pub fn agent_issue(
-    p: &DataPaths,
-    scope: &str,
-    name: &str,
-) -> Result<IssuedAgent, LkeError> {
+pub fn agent_issue(p: &DataPaths, scope: &str, name: &str) -> Result<IssuedAgent, LkeError> {
     if name.trim().is_empty() || name.len() > 100 || name.contains('\0') {
-        return Err(LkeError::Input("agent name must be 1–100 characters".into()));
+        return Err(LkeError::Input(
+            "agent name must be 1–100 characters".into(),
+        ));
     }
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let plane: Option<String> = t
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope], |r| r.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope], |r| {
+            r.get(0)
+        })
         .optional()?;
     let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
     let mut entropy = [0u8; 32];
     getrandom::getrandom(&mut entropy).map_err(|e| LkeError::Entropy(e.to_string()))?;
-    let token = entropy.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let token = entropy
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let token_hash = sha(token.as_bytes());
     let id = Uuid::new_v4().to_string();
     let created_at = now()?;
@@ -493,7 +496,10 @@ pub fn agent_issue(
         &serde_json::json!({"name":name.trim(),"can_write":can_write}).to_string(),
     )?;
     t.commit()?;
-    Ok(IssuedAgent { agent_id: id, token })
+    Ok(IssuedAgent {
+        agent_id: id,
+        token,
+    })
 }
 
 pub fn agent_revoke(p: &DataPaths, agent_id: &str) -> Result<(), LkeError> {
@@ -515,21 +521,16 @@ pub fn agent_revoke(p: &DataPaths, agent_id: &str) -> Result<(), LkeError> {
     if changed == 0 {
         return Err(LkeError::Conflict("agent is already revoked".into()));
     }
-    audit(
-        &t,
-        &scope,
-        "agent.revoke",
-        agent_id,
-        revoked_at,
-        "{}",
-    )?;
+    audit(&t, &scope, "agent.revoke", agent_id, revoked_at, "{}")?;
     t.commit()?;
     Ok(())
 }
 
 pub fn authorize_agent(p: &DataPaths, token: &str) -> Result<AgentAuth, LkeError> {
     if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(LkeError::Input("agent credential is invalid or revoked".into()));
+        return Err(LkeError::Input(
+            "agent credential is invalid or revoked".into(),
+        ));
     }
     let c = open(&p.database())?;
     let token_hash = sha(token.as_bytes());
@@ -540,8 +541,8 @@ pub fn authorize_agent(p: &DataPaths, token: &str) -> Result<AgentAuth, LkeError
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    let (agent_id, name) = identity
-        .ok_or_else(|| LkeError::Input("agent credential is invalid or revoked".into()))?;
+    let (agent_id, name) =
+        identity.ok_or_else(|| LkeError::Input("agent credential is invalid or revoked".into()))?;
     let mut statement = c.prepare(
         "SELECT scope_id,can_read,can_write FROM agent_grants WHERE agent_id=?1 ORDER BY scope_id",
     )?;
@@ -555,7 +556,9 @@ pub fn authorize_agent(p: &DataPaths, token: &str) -> Result<AgentAuth, LkeError
         })?
         .collect::<Result<Vec<_>, _>>()?;
     if grants.is_empty() {
-        return Err(LkeError::Input("agent credential is invalid or revoked".into()));
+        return Err(LkeError::Input(
+            "agent credential is invalid or revoked".into(),
+        ));
     }
     Ok(AgentAuth {
         agent_id,

@@ -86,7 +86,9 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                 println!("revoked agent {id}");
                 Ok(())
             }
-            _ => Err(error::LkeError::Input("usage: lke agent <add|revoke>".into())),
+            _ => Err(error::LkeError::Input(
+                "usage: lke agent <add|revoke>".into(),
+            )),
         },
         Some("master") => match a.next().as_deref() {
             Some("status") => {
