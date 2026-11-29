@@ -65,6 +65,12 @@ struct ConflictResolutionInput {
     expected_revision: i64,
     decision: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinInput {
+    scope_id: String,
+    reason: Option<String>,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
@@ -78,6 +84,10 @@ pub fn router(paths: DataPaths) -> Router {
         .route(
             "/api/v1/conflicts/{conflict_id}/resolve",
             axum::routing::post(resolve_conflict),
+        )
+        .route(
+            "/api/v1/nodes/{node_id}/pin",
+            axum::routing::post(pin).delete(unpin),
         )
         .route("/api/v1/nodes/{node_id}", get(node))
         .route(
@@ -330,13 +340,50 @@ async fn node(
         Err(e) => return store_error(e),
     };
     let history=match storage::node_revisions(&s.paths,&q.scope_id,&id,5){Ok(v)=>v.into_iter().map(|r|json!({"revision":r.revision,"title":r.title,"status":r.status,"verification":r.verification,"created_at":r.created_at,"sources":r.sources.into_iter().take(3).map(|s|s.chars().take(200).collect::<String>()).collect::<Vec<_>>()})).collect::<Vec<Value>>(),Err(e)=>return store_error(e)};
+    let pinned = match storage::is_pinned(&s.paths, &q.scope_id, &id) {
+        Ok(value) => value,
+        Err(error) => return store_error(error),
+    };
     let sources = d
         .sources
         .into_iter()
         .take(5)
         .map(|v| v.chars().take(200).collect::<String>())
         .collect::<Vec<_>>();
-    Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history}})).into_response()
+    Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history,"pinned":pinned}})).into_response()
+}
+async fn pin(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<PinInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::pin_node_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &id,
+        input.reason.as_deref().unwrap_or(""),
+    ) {
+        Ok(()) => Json(json!({"data":{"pinned":true,"node_id":id}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn unpin(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ScopeQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::unpin_node_after_dashboard_auth(&s.paths, &q.scope_id, &id) {
+        Ok(removed) => Json(json!({"data":{"pinned":false,"removed":removed,"node_id":id}})).into_response(),
+        Err(error) => store_error(error),
+    }
 }
 async fn conflicts(
     State(s): State<StateData>,

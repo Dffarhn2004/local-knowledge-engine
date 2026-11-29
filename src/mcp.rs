@@ -128,6 +128,25 @@ struct ConflictListInput {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct FeedbackInput {
+    project_id: String,
+    node_id: String,
+    revision: i64,
+    useful: bool,
+    reason: Option<String>,
+    idempotency_key: String,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MemoryStatsInput {
+    project_id: String,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct MasterSearchInput {
     query: String,
     request_id: Option<String>,
@@ -614,6 +633,51 @@ impl LkeMcpServer {
                 "items": items,
                 "request_id": input.request_id
             })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Record whether one scoped memory revision helped. Feedback never changes memory truth or verification.")]
+    fn record_feedback(
+        &self,
+        Parameters(input): Parameters<FeedbackInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        match storage::record_feedback(
+            &self.paths,
+            &self.auth.agent_id,
+            storage::FeedbackWrite {
+                scope_id: input.project_id,
+                node_id: input.node_id,
+                revision: input.revision,
+                useful: input.useful,
+                reason: input.reason,
+                idempotency_key: input.idempotency_key,
+            },
+        ) {
+            Ok(record) => success(json!({"schema_version":1,"feedback":record,"request_id":input.request_id})),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Return bounded memory, conflict, pin, feedback, session and quota statistics for one scope.")]
+    fn get_memory_stats(
+        &self,
+        Parameters(input): Parameters<MemoryStatsInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        match storage::memory_stats(&self.paths, &input.project_id) {
+            Ok(stats) => success(json!({"schema_version":1,"stats":stats,"request_id":input.request_id})),
             Err(error) => tool_error(&error),
         }
     }

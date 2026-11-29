@@ -8,7 +8,7 @@ Issue separate high-entropy scoped agent credential through owner CLI; store onl
 ## 2. Tool registry (v1, snake_case, strict JSON schemas)
 All tools accept request_id optional for trace, writes require idempotency_key (max 128 chars) and expected revision where changing existing state. Actor derived from auth, never caller-supplied. Default read scope required. Common limits in ARCHITECTURE.md. Unknown fields rejected for write requests; document version evolution.
 
-Implementation status on the current feature branch: implemented tools are `resolve_project`, `get_project_context`, `search_memory`, `get_node`, `get_neighbors`, `upsert_memory`, `add_relation`, `search_master`, `start_session`, `checkpoint_session`, `end_session`, and `get_handover`. The current schemas are narrower than several rows below: search cursor/type filters, historical get-node selection, relation qualifiers, compaction/feedback tools, memory stats, and context handover injection are not implemented yet. Conflict reporting/listing is implemented; owner decisions are available only through the authenticated dashboard. `get_handover` currently takes an explicit session ID. Treat the remaining rows as contract requirements, not available tools.
+Implementation status on the current feature branch: implemented tools are `resolve_project`, `get_project_context`, `search_memory`, `get_node`, `get_neighbors`, `upsert_memory`, `add_relation`, `search_master`, `start_session`, `checkpoint_session`, `end_session`, and `get_handover`. The current schemas are narrower than several rows below: search cursor/type filters, historical get-node selection, relation qualifiers, compaction tools, and context handover injection are not implemented yet. Conflict reporting/listing, feedback recording, and scoped memory statistics are implemented. Conflict reporting/listing is implemented; owner decisions are available only through the authenticated dashboard. `get_handover` currently takes an explicit session ID. Treat the remaining rows as contract requirements, not available tools.
 | Tool | Input (principal fields) | Output / behavior |
 |---|---|---|
 | resolve_project | repo_root, branch?, commit_sha? | project_id, canonical root label, status; ambiguity error |
@@ -27,7 +27,8 @@ Implementation status on the current feature branch: implemented tools are `reso
 | propose_compaction | project_id,input_revision_ids,proposal,idempotency_key | plan_id, validation issues, expiry |
 | get_pending_compactions | project_id,limit? | bounded candidate plans; no raw transcripts |
 | commit_compaction | project_id,plan_id,expected_hash,idempotency_key | operation_id, applied/approval_required/stale |
-| record_feedback | project_id,node_id,revision_id,useful,reason?,idempotency_key | feedback status; does not change truth |
+| record_feedback | project_id,node_id,revision,useful,reason?,idempotency_key | feedback status; does not change truth |
+| get_memory_stats | project_id | scoped counts, open queue, pins, feedback, sessions and quota |
 | get_memory_stats | project_id | counts, quota, queue, no secrets |
 
 Owner-only destructive operations (purge, restore, credential issuance, global promotion, conflict approval) are CLI/dashboard only for first release, not agent tools. An agent cannot approve its own disputed semantic proposal by default.
