@@ -1483,7 +1483,11 @@ mod tests {
             .expect("read version");
         assert_eq!(version, LATEST_SCHEMA_VERSION);
         let agents: i64 = c
-            .query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='agents'", [], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='agents'",
+                [],
+                |r| r.get(0),
+            )
             .expect("agent schema");
         assert_eq!(agents, 1);
     }
@@ -1494,8 +1498,12 @@ mod tests {
         init(&p).expect("init");
         let project_root = p.root.join("authorized-project");
         std::fs::create_dir_all(&project_root).expect("project directory");
-        let project = project(&p, project_root.to_str().expect("utf-8"), Some("authorized"))
-            .expect("register project");
+        let project = project(
+            &p,
+            project_root.to_str().expect("utf-8"),
+            Some("authorized"),
+        )
+        .expect("register project");
         let issued = agent_issue(&p, &project.scope, "cursor").expect("issue project credential");
         let auth = authorize_agent(&p, &issued.token).expect("authorize");
         assert!(agent_has_scope(&auth, &project.scope, false));
