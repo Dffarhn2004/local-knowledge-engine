@@ -8052,13 +8052,27 @@ mod tests {
         assert_eq!(master_counts(&paths).expect("active count").3, 16);
         let inventory = master_skill_inventory(&paths, 50).expect("complete skill inventory");
         assert_eq!(inventory["active_packs"], 2);
-        assert_eq!(inventory["skills"].as_array().expect("inventory skills").len(), 16);
-        assert!(inventory["packs"].as_array().expect("pack inventory").iter().any(
-            |pack| pack["pack_id"] == "external-pack" && pack["active"] == true
-        ));
-        assert!(inventory["skills"].as_array().expect("inventory skills").iter().any(
-            |skill| skill["stable_key"] == "external-pack::debugging.systematic"
-        ));
+        assert_eq!(
+            inventory["skills"]
+                .as_array()
+                .expect("inventory skills")
+                .len(),
+            16
+        );
+        assert!(
+            inventory["packs"]
+                .as_array()
+                .expect("pack inventory")
+                .iter()
+                .any(|pack| pack["pack_id"] == "external-pack" && pack["active"] == true)
+        );
+        assert!(
+            inventory["skills"]
+                .as_array()
+                .expect("inventory skills")
+                .iter()
+                .any(|skill| skill["stable_key"] == "external-pack::debugging.systematic")
+        );
 
         let routed_v1 = route_skills(
             &paths,
