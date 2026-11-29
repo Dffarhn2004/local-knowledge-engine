@@ -941,8 +941,9 @@ pub fn master_search(p: &DataPaths, query: &str) -> Result<Vec<MasterHit>, LkeEr
 
 fn remove_sqlite_files(path: &Path) {
     let _ = std::fs::remove_file(path);
-    let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
-    let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    let path = path.as_os_str().to_string_lossy();
+    let _ = std::fs::remove_file(PathBuf::from(format!("{path}-wal")));
+    let _ = std::fs::remove_file(PathBuf::from(format!("{path}-shm")));
 }
 
 pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
@@ -1224,7 +1225,8 @@ mod tests {
             Some("restore-preview.sqlite3"),
         )
         .expect("restore preview");
-        assert!(restored.starts_with(p.root.join("scratch")));
+        let scratch = std::fs::canonicalize(p.root.join("scratch")).expect("canonical scratch");
+        assert!(restored.starts_with(scratch));
         assert!(matches!(
             restore_to_scratch(
                 &p,
