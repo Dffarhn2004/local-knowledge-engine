@@ -939,6 +939,12 @@ pub fn master_search(p: &DataPaths, query: &str) -> Result<Vec<MasterHit>, LkeEr
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
+fn remove_sqlite_files(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+    let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+}
+
 pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
     if !p.database().is_file() {
         return Err(LkeError::Input("run lke init first".into()));
@@ -961,13 +967,17 @@ pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
         ));
     }
     let mut dst = Connection::open(&target)?;
-    {
-        let b = Backup::new(&src, &mut dst)?;
-        b.run_to_completion(64, Duration::from_millis(10), None)?;
-    }
+    let result = match Backup::new(&src, &mut dst) {
+        Ok(backup) => backup.run_to_completion(64, Duration::from_millis(10), None),
+        Err(error) => Err(error),
+    };
     drop(dst);
+    if let Err(error) = result {
+        remove_sqlite_files(&target);
+        return Err(error.into());
+    }
     if let Err(error) = validate_database(&target) {
-        let _ = std::fs::remove_file(&target);
+        remove_sqlite_files(&target);
         return Err(error);
     }
     Ok(target)
@@ -1035,19 +1045,17 @@ pub fn restore_to_scratch(
     let source_connection =
         Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut destination_connection = Connection::open(&target)?;
-    let copy_result = {
-        let backup = Backup::new(&source_connection, &mut destination_connection)?;
-        backup.run_to_completion(64, Duration::from_millis(10), None)
+    let copy_result = match Backup::new(&source_connection, &mut destination_connection) {
+        Ok(backup) => backup.run_to_completion(64, Duration::from_millis(10), None),
+        Err(error) => Err(error),
     };
     drop(destination_connection);
     if let Err(error) = copy_result {
-        let _ = std::fs::remove_file(&target);
+        remove_sqlite_files(&target);
         return Err(error.into());
     }
     if let Err(error) = validate_database(&target) {
-        let _ = std::fs::remove_file(&target);
-        let _ = std::fs::remove_file(target.with_extension("sqlite3-wal"));
-        let _ = std::fs::remove_file(target.with_extension("sqlite3-shm"));
+        remove_sqlite_files(&target);
         return Err(error);
     }
     Ok(target)
@@ -1210,7 +1218,30 @@ mod tests {
         let p = fixture("backup");
         init(&p).expect("init");
         let backup = backup(&p, None).expect("backup");
-        let c = Connection::open(&backup).expect("open backup");
+        let restored = restore_to_scratch(
+            &p,
+            backup.to_str().expect("backup path"),
+            Some("restore-preview.sqlite3"),
+        )
+        .expect("restore preview");
+        assert!(restored.starts_with(p.root.join("scratch")));
+        assert!(matches!(
+            restore_to_scratch(
+                &p,
+                backup.to_str().expect("backup path"),
+                Some("../outside.sqlite3"),
+            ),
+            Err(LkeError::Input(_))
+        ));
+        assert!(matches!(
+            restore_to_scratch(
+                &p,
+                backup.to_str().expect("backup path"),
+                Some("restore-preview.sqlite3"),
+            ),
+            Err(LkeError::Input(_))
+        ));
+        let c = Connection::open(&restored).expect("open restored preview");
         let integrity: String = c
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .expect("integrity");
@@ -1226,7 +1257,8 @@ mod tests {
         );
         drop(statement);
         drop(c);
-        let _ = std::fs::remove_file(backup);
+        remove_sqlite_files(&backup);
+        remove_sqlite_files(&restored);
         let _ = std::fs::remove_dir_all(p.root);
     }
 

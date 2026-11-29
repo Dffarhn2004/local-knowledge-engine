@@ -24,13 +24,13 @@ Status: Phase 0 is complete; Phase 1 is actively being implemented on `codex/pha
 - 2026-11-30: Reviewed repository instructions and the v0.2 implementation specifications on the isolated branch.
 - 2026-11-30: Added offline seed validation and verified 305 catalog entries, 15 starter skill candidates and 15 sources.
 - 2026-11-30: Implemented SQLite initialization, transactional seed insertion, scoped projects/memories, evidence and immutable revisions, optimistic concurrency, idempotent writes, bounded FTS search, owner review, same-scope graph edges, Master registry search, and verified backup creation.
-- 2026-11-30: Added project listing/worktree alias registration, storage/audit/idempotency budgets, sensitive-value rejection, stricter write validation, quota error type, and regression tests for CAS, relations, aliases, backup/restore, secret rejection, and node cap. New CI is pending; formatting CI caught invalid separator/NUL literals and they are corrected in the current changeset.
+- 2026-11-30: Added project listing/worktree alias registration, storage/audit/idempotency budgets, sensitive-value rejection, stricter write validation, quota error type, and regression tests for CAS, relations, aliases, backup/restore, secret rejection, and node cap. The first restore preview test is included in the current CI run. New CI is pending; formatting CI caught invalid separator/NUL literals and they are corrected in the current changeset.
 - 2026-11-30: No project/user memories were imported. Bundled skill candidates remain inactive and review-required; no external skill source was activated.
 
 ## Next actions
 
 1. Correct two invalid Rust character literals discovered by formatting CI, then rerun Linux/Windows CI.
-2. Verify tests for budgets, CAS/idempotency, project aliases, relations, backup and restore behavior.
+2. Run remote CI for storage quota, CAS/idempotency, aliases, relation, backup and scratch-restore regression tests.
 3. Extend lifecycle governance with conflict handling, bounded compaction, retention, and import quarantine.
 4. Continue with MCP authorization/session handover, then the dashboard and remaining lifecycle requirements.
 5. Update this file with the actual commit and CI outcome after each slice.
