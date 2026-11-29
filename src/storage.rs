@@ -7,7 +7,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
-const MIG: &str = include_str!("../migrations/0001_initial.sql");
+const MIGRATION_1: &str = include_str!("../migrations/0001_initial.sql");
+const MIGRATION_2: &str = include_str!("../migrations/0002_agents_sessions.sql");
+const MIGRATIONS: [(i64, &str); 2] = [(1, MIGRATION_1), (2, MIGRATION_2)];
+const LATEST_SCHEMA_VERSION: i64 = 2;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -42,6 +45,23 @@ pub struct Write {
     pub expected_revision: Option<i64>,
     pub idempotency_key: String,
 }
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct ScopeGrant {
+    pub scope_id: String,
+    pub can_read: bool,
+    pub can_write: bool,
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AgentAuth {
+    pub agent_id: String,
+    pub name: String,
+    pub grants: Vec<ScopeGrant>,
+}
+pub struct IssuedAgent {
+    pub agent_id: String,
+    pub token: String,
+}
+
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -60,35 +80,55 @@ fn open(p: &Path) -> Result<Connection, LkeError> {
     Ok(c)
 }
 fn migrate(c: &mut Connection) -> Result<(), LkeError> {
-    let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if v > 1 {
+    let mut version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version > LATEST_SCHEMA_VERSION {
         return Err(LkeError::Integrity(
             "database schema newer than binary".into(),
         ));
     }
     c.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);")?;
-    let h = sha(MIG.as_bytes());
-    let old: Option<String> = c
-        .query_row(
-            "SELECT checksum FROM schema_migrations WHERE version=1",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(old) = old {
-        if old != h {
-            return Err(LkeError::Integrity("migration checksum mismatch".into()));
+    for (migration_version, migration) in MIGRATIONS {
+        let expected = sha(migration.as_bytes());
+        let old: Option<String> = c
+            .query_row(
+                "SELECT checksum FROM schema_migrations WHERE version=?1",
+                [migration_version],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match old {
+            Some(old) if old != expected => {
+                return Err(LkeError::Integrity(format!(
+                    "migration {migration_version} checksum mismatch"
+                )));
+            }
+            Some(_) if version < migration_version => {
+                return Err(LkeError::Integrity(format!(
+                    "migration {migration_version} exists but user_version is stale"
+                )));
+            }
+            Some(_) => {}
+            None if version != migration_version - 1 => {
+                return Err(LkeError::Integrity(format!(
+                    "migration {migration_version} is missing from schema history"
+                )));
+            }
+            None => {
+                let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                t.execute_batch(migration)?;
+                t.execute(
+                    "INSERT INTO schema_migrations VALUES(?1,?2,?3)",
+                    rusqlite::params![migration_version, expected, now()?],
+                )?;
+                t.pragma_update(None, "user_version", migration_version)?;
+                t.commit()?;
+                version = migration_version;
+            }
         }
-        return Ok(());
     }
-    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    t.execute_batch(MIG)?;
-    t.execute(
-        "INSERT INTO schema_migrations VALUES(1,?1,?2)",
-        rusqlite::params![h, now()?],
-    )?;
-    t.pragma_update(None, "user_version", 1)?;
-    t.commit()?;
+    if version != LATEST_SCHEMA_VERSION {
+        return Err(LkeError::Integrity("database migration incomplete".into()));
+    }
     Ok(())
 }
 
@@ -388,28 +428,146 @@ fn validate_database(path: &Path) -> Result<(), LkeError> {
         return Err(LkeError::Integrity("foreign key violation".into()));
     }
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version != 1 {
+    if version != LATEST_SCHEMA_VERSION {
         return Err(LkeError::Integrity(format!(
             "unsupported database schema version {version}"
         )));
     }
-    let checksum: Option<String> = c
-        .query_row(
-            "SELECT checksum FROM schema_migrations WHERE version=1",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if checksum.as_deref() != Some(sha(MIG.as_bytes()).as_str()) {
-        return Err(LkeError::Integrity(
-            "schema migration checksum mismatch".into(),
-        ));
+    for (migration_version, migration) in MIGRATIONS {
+        let checksum: Option<String> = c
+            .query_row(
+                "SELECT checksum FROM schema_migrations WHERE version=?1",
+                [migration_version],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if checksum.as_deref() != Some(sha(migration.as_bytes()).as_str()) {
+            return Err(LkeError::Integrity(format!(
+                "schema migration {migration_version} checksum mismatch"
+            )));
+        }
     }
     Ok(())
 }
+
 pub fn doctor(p: &DataPaths) -> Result<String, LkeError> {
     validate_database(&p.database())?;
     Ok("ok".into())
+}
+
+pub fn agent_issue(
+    p: &DataPaths,
+    scope: &str,
+    name: &str,
+) -> Result<IssuedAgent, LkeError> {
+    if name.trim().is_empty() || name.len() > 100 || name.contains('\0') {
+        return Err(LkeError::Input("agent name must be 1–100 characters".into()));
+    }
+    let mut c = open(&p.database())?;
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let plane: Option<String> = t
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope], |r| r.get(0))
+        .optional()?;
+    let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
+    let mut entropy = [0u8; 32];
+    getrandom::getrandom(&mut entropy).map_err(|e| LkeError::Entropy(e.to_string()))?;
+    let token = entropy.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let token_hash = sha(token.as_bytes());
+    let id = Uuid::new_v4().to_string();
+    let created_at = now()?;
+    t.execute(
+        "INSERT INTO agents(agent_id,name,token_sha256,created_at,revoked_at) VALUES(?1,?2,?3,?4,NULL)",
+        rusqlite::params![id, name.trim(), token_hash, created_at],
+    )?;
+    let can_write = plane != "master";
+    t.execute(
+        "INSERT INTO agent_grants(agent_id,scope_id,can_read,can_write,created_at) VALUES(?1,?2,1,?3,?4)",
+        rusqlite::params![id, scope, i64::from(can_write), created_at],
+    )?;
+    audit(
+        &t,
+        scope,
+        "agent.issue",
+        &id,
+        created_at,
+        &serde_json::json!({"name":name.trim(),"can_write":can_write}).to_string(),
+    )?;
+    t.commit()?;
+    Ok(IssuedAgent { agent_id: id, token })
+}
+
+pub fn agent_revoke(p: &DataPaths, agent_id: &str) -> Result<(), LkeError> {
+    let mut c = open(&p.database())?;
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let scope: Option<String> = t
+        .query_row(
+            "SELECT scope_id FROM agent_grants WHERE agent_id=?1 ORDER BY scope_id LIMIT 1",
+            [agent_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let scope = scope.ok_or_else(|| LkeError::NotFound("agent not found".into()))?;
+    let revoked_at = now()?;
+    let changed = t.execute(
+        "UPDATE agents SET revoked_at=?1 WHERE agent_id=?2 AND revoked_at IS NULL",
+        rusqlite::params![revoked_at, agent_id],
+    )?;
+    if changed == 0 {
+        return Err(LkeError::Conflict("agent is already revoked".into()));
+    }
+    audit(
+        &t,
+        &scope,
+        "agent.revoke",
+        agent_id,
+        revoked_at,
+        "{}",
+    )?;
+    t.commit()?;
+    Ok(())
+}
+
+pub fn authorize_agent(p: &DataPaths, token: &str) -> Result<AgentAuth, LkeError> {
+    if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(LkeError::Input("agent credential is invalid or revoked".into()));
+    }
+    let c = open(&p.database())?;
+    let token_hash = sha(token.as_bytes());
+    let identity: Option<(String, String)> = c
+        .query_row(
+            "SELECT agent_id,name FROM agents WHERE token_sha256=?1 AND revoked_at IS NULL",
+            [token_hash],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let (agent_id, name) = identity
+        .ok_or_else(|| LkeError::Input("agent credential is invalid or revoked".into()))?;
+    let mut statement = c.prepare(
+        "SELECT scope_id,can_read,can_write FROM agent_grants WHERE agent_id=?1 ORDER BY scope_id",
+    )?;
+    let grants = statement
+        .query_map([&agent_id], |r| {
+            Ok(ScopeGrant {
+                scope_id: r.get(0)?,
+                can_read: r.get::<_, i64>(1)? == 1,
+                can_write: r.get::<_, i64>(2)? == 1,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if grants.is_empty() {
+        return Err(LkeError::Input("agent credential is invalid or revoked".into()));
+    }
+    Ok(AgentAuth {
+        agent_id,
+        name,
+        grants,
+    })
+}
+
+pub fn agent_has_scope(auth: &AgentAuth, scope: &str, write: bool) -> bool {
+    auth.grants
+        .iter()
+        .any(|grant| grant.scope_id == scope && grant.can_read && (!write || grant.can_write))
 }
 
 pub fn project(p: &DataPaths, path: &str, name: Option<&str>) -> Result<Project, LkeError> {

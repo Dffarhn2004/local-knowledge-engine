@@ -70,6 +70,24 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                 }
             }
         }
+        Some("agent") => match a.next().as_deref() {
+            Some("add") => {
+                let scope = arg(&mut a, "scope UUID")?;
+                let name = arg(&mut a, "agent name")?;
+                let issued = storage::agent_issue(&paths::DataPaths::resolve()?, &scope, &name)?;
+                println!("agent_id={}", issued.agent_id);
+                println!("scope={scope}");
+                println!("credential (shown once; store securely): {}", issued.token);
+                Ok(())
+            }
+            Some("revoke") => {
+                let id = arg(&mut a, "agent UUID")?;
+                storage::agent_revoke(&paths::DataPaths::resolve()?, &id)?;
+                println!("revoked agent {id}");
+                Ok(())
+            }
+            _ => Err(error::LkeError::Input("usage: lke agent <add|revoke>".into())),
+        },
         Some("master") => match a.next().as_deref() {
             Some("status") => {
                 let c = storage::master_counts(&paths::DataPaths::resolve()?)?;
@@ -200,7 +218,7 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
         }
         _ => {
             println!(
-                "lke init | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
