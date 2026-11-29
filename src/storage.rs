@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backu
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -2736,7 +2736,15 @@ mod tests {
                 &project.scope,
                 &session.id,
                 0,
-                &serde_json::json!({"done":["stale"]}),
+                &serde_json::json!({
+                    "goal":"Validate session lifecycle",
+                    "completed":[],
+                    "pending":["stale"],
+                    "blockers":[],
+                    "decisions":[],
+                    "affected_paths":[],
+                    "unresolved_conflicts":[]
+                }),
                 "checkpoint-stale"
             ),
             Err(LkeError::Conflict(_))
@@ -2845,7 +2853,15 @@ mod tests {
                 &project.scope,
                 &session.id,
                 0,
-                &serde_json::json!({"done":["anything"]}),
+                &serde_json::json!({
+                    "goal":"Validate access",
+                    "completed":[],
+                    "pending":["anything"],
+                    "blockers":[],
+                    "decisions":[],
+                    "affected_paths":[],
+                    "unresolved_conflicts":[]
+                }),
                 "revoked-checkpoint"
             ),
             Err(LkeError::Forbidden(_))
