@@ -784,10 +784,121 @@ fn validate_session_metadata(
 }
 
 fn validate_session_summary(value: &serde_json::Value) -> Result<String, LkeError> {
-    if !value.is_object() {
+    let object = value
+        .as_object()
+        .ok_or_else(|| LkeError::Input("session summary must be a JSON object".into()))?;
+    const ALLOWED: &[&str] = &[
+        "goal",
+        "completed",
+        "pending",
+        "blockers",
+        "decisions",
+        "affected_paths",
+        "validation",
+        "start_commit",
+        "end_commit",
+        "next_action",
+        "unresolved_conflicts",
+    ];
+    if object.keys().any(|key| !ALLOWED.contains(&key.as_str())) {
         return Err(LkeError::Input(
-            "session summary must be a JSON object".into(),
+            "session summary contains an unsupported field".into(),
         ));
+    }
+    const LIST_FIELDS: &[&str] = &[
+        "completed",
+        "pending",
+        "blockers",
+        "decisions",
+        "affected_paths",
+        "unresolved_conflicts",
+    ];
+    for field in LIST_FIELDS {
+        if let Some(value) = object.get(*field) {
+            let items = value.as_array().ok_or_else(|| {
+                LkeError::Input(format!("session summary {field} must be a string array"))
+            })?;
+            if items.len() > 20
+                || items.iter().any(|item| {
+                    item.as_str().is_none_or(|text| {
+                        text.len() > 512
+                            || text.chars().any(char::is_control)
+                            || sensitive(text)
+                    })
+                })
+            {
+                return Err(LkeError::Input(format!(
+                    "session summary {field} exceeds its item limit"
+                )));
+            }
+        }
+    }
+    for (field, max_len) in [("goal", 2000), ("next_action", 512)] {
+        if let Some(value) = object.get(field) {
+            let text = value.as_str().ok_or_else(|| {
+                LkeError::Input(format!("session summary {field} must be a string"))
+            })?;
+            if text.len() > max_len || text.chars().any(char::is_control) || sensitive(text) {
+                return Err(LkeError::Input(format!(
+                    "session summary {field} exceeds its text limit"
+                )));
+            }
+        }
+    }
+    for field in ["start_commit", "end_commit"] {
+        if let Some(value) = object.get(field) {
+            let text = value.as_str().ok_or_else(|| {
+                LkeError::Input(format!("session summary {field} must be a commit hash"))
+            })?;
+            if !(7..=64).contains(&text.len())
+                || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(LkeError::Input(format!(
+                    "session summary {field} is invalid"
+                )));
+            }
+        }
+    }
+    if let Some(value) = object.get("validation") {
+        let validation = value.as_object().ok_or_else(|| {
+            LkeError::Input("session summary validation must be an object".into())
+        })?;
+        const VALIDATION_FIELDS: &[&str] = &["command", "result", "commit"];
+        if validation
+            .keys()
+            .any(|key| !VALIDATION_FIELDS.contains(&key.as_str()))
+        {
+            return Err(LkeError::Input(
+                "session validation contains an unsupported field".into(),
+            ));
+        }
+        for (field, max_len) in [("command", 512), ("result", 256)] {
+            if let Some(value) = validation.get(field) {
+                let text = value.as_str().ok_or_else(|| {
+                    LkeError::Input(format!("session validation {field} must be a string"))
+                })?;
+                if text.len() > max_len
+                    || text.chars().any(char::is_control)
+                    || sensitive(text)
+                {
+                    return Err(LkeError::Input(
+                        "session validation text exceeds its limit".into(),
+                    ));
+                }
+            }
+        }
+        if let Some(value) = validation.get("commit") {
+            let text = value.as_str().ok_or_else(|| {
+                LkeError::Input("session validation commit must be a hash".into())
+            })?;
+            if !(7..=64).contains(&text.len())
+                || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(LkeError::Input(
+                    "session validation commit is invalid".into(),
+                ));
+            }
+        }
     }
     let encoded = serde_json::to_string(value)?;
     if encoded.len() > 4096 || sensitive(&encoded) {
@@ -2393,7 +2504,15 @@ mod tests {
                 &project.scope,
                 &session.id,
                 sequence,
-                &serde_json::json!({"done":[format!("step-{sequence}")]}),
+                &serde_json::json!({
+                    "goal":"Validate session lifecycle",
+                    "completed":[format!("step-{sequence}")],
+                    "pending":[],
+                    "blockers":[],
+                    "decisions":[],
+                    "affected_paths":[],
+                    "unresolved_conflicts":[]
+                }),
                 &format!("checkpoint-{sequence}"),
             )
             .expect("checkpoint");
@@ -2430,7 +2549,16 @@ mod tests {
                 scope_id: project.scope.clone(),
                 session_id: session.id.clone(),
                 expected_sequence: 5,
-                summary: serde_json::json!({"done":["all"],"next":["review"]}),
+                summary: serde_json::json!({
+                    "goal":"Validate session lifecycle",
+                    "completed":["all"],
+                    "pending":["review"],
+                    "blockers":[],
+                    "decisions":[],
+                    "affected_paths":[],
+                    "next_action":"review",
+                    "unresolved_conflicts":[]
+                }),
                 state: "partial".into(),
                 idempotency_key: "session-end-1".into(),
             },
@@ -2440,7 +2568,7 @@ mod tests {
         let handover = get_handover(&p, &second_agent.agent_id, &project.scope, &session.id)
             .expect("handover visible to another authorized agent");
         assert_eq!(handover.state, "partial");
-        assert_eq!(handover.summary["next"][0], "review");
+        assert_eq!(handover.summary["next_action"], "review");
         let replay_end = session_end(
             &p,
             &first_agent.agent_id,
@@ -2448,7 +2576,16 @@ mod tests {
                 scope_id: project.scope.clone(),
                 session_id: session.id.clone(),
                 expected_sequence: 5,
-                summary: serde_json::json!({"done":["all"],"next":["review"]}),
+                summary: serde_json::json!({
+                    "goal":"Validate session lifecycle",
+                    "completed":["all"],
+                    "pending":["review"],
+                    "blockers":[],
+                    "decisions":[],
+                    "affected_paths":[],
+                    "next_action":"review",
+                    "unresolved_conflicts":[]
+                }),
                 state: "partial".into(),
                 idempotency_key: "session-end-1".into(),
             },
