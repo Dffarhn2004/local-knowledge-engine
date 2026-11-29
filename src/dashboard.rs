@@ -79,7 +79,7 @@ fn browser_ok(h: &HeaderMap) -> bool {
             .and_then(|v| v.to_str().ok())
             .is_none_or(|v| v == ORIGIN)
 }
-fn index(h: HeaderMap) -> Response {
+async fn index(h: HeaderMap) -> Response {
     if !browser_ok(&h) {
         return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed");
     }
@@ -90,7 +90,7 @@ fn index(h: HeaderMap) -> Response {
         (header::CONTENT_SECURITY_POLICY,"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
     ], include_str!("../assets/dashboard.html")).into_response()
 }
-fn health(h: HeaderMap) -> Response {
+async fn health(h: HeaderMap) -> Response {
     if !browser_ok(&h) {
         return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed");
     }
