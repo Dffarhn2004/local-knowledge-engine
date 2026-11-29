@@ -119,10 +119,7 @@ pub fn router(paths: DataPaths) -> Router {
             "/api/v1/compactions/operations/{operation_id}/undo",
             axum::routing::post(undo_compaction),
         )
-        .route(
-            "/api/v1/maintenance/retention",
-            get(retention_plans),
-        )
+        .route("/api/v1/maintenance/retention", get(retention_plans))
         .route(
             "/api/v1/maintenance/retention/preview",
             axum::routing::post(retention_preview),

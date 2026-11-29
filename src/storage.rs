@@ -1685,7 +1685,12 @@ fn retention_candidates(
          LIMIT ?4",
     )?;
     let rows = statement.query_map(
-        rusqlite::params![scope_id, keep_revisions, cutoff_at, MAX_RETENTION_CANDIDATES + 1],
+        rusqlite::params![
+            scope_id,
+            keep_revisions,
+            cutoff_at,
+            MAX_RETENTION_CANDIDATES + 1
+        ],
         |row| {
             Ok(RetentionCandidate {
                 node_id: row.get(0)?,
@@ -1733,12 +1738,16 @@ pub fn propose_retention_plan_after_dashboard_auth(
         || !(30..=3650).contains(&older_than_days)
         || !(1..=50).contains(&keep_revisions)
     {
-        return Err(LkeError::Input("retention policy is outside its safe bounds".into()));
+        return Err(LkeError::Input(
+            "retention policy is outside its safe bounds".into(),
+        ));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let plane: Option<String> = transaction
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     if plane.as_deref() == Some("master") || plane.is_none() {
         return Err(LkeError::Forbidden(
@@ -1757,7 +1766,9 @@ pub fn propose_retention_plan_after_dashboard_auth(
         |row| row.get(0),
     )?;
     if pending >= 20 {
-        return Err(LkeError::Quota("scope retention preview limit reached".into()));
+        return Err(LkeError::Quota(
+            "scope retention preview limit reached".into(),
+        ));
     }
     let cutoff_at = at - older_than_days * 86_400;
     let (candidates, truncated) =
@@ -1780,12 +1791,7 @@ pub fn propose_retention_plan_after_dashboard_auth(
         .iter()
         .map(|candidate| candidate.revision_bytes)
         .sum();
-    check_quota(
-        &transaction,
-        scope_id,
-        candidates_json.len() + 512,
-        false,
-    )?;
+    check_quota(&transaction, scope_id, candidates_json.len() + 512, false)?;
     transaction.execute(
         "INSERT INTO retention_plans(
             plan_id,scope_id,older_than_days,keep_revisions,cutoff_at,
@@ -1855,24 +1861,21 @@ pub fn list_retention_plans(
          WHERE scope_id=?1 AND state='proposed' AND expires_at>unixepoch()
          ORDER BY created_at DESC,plan_id LIMIT ?2",
     )?;
-    let rows = statement.query_map(
-        rusqlite::params![scope_id, limit as i64],
-        |row| {
-            Ok(RetentionPlan {
-                id: row.get(0)?,
-                scope_id: row.get(1)?,
-                older_than_days: row.get(2)?,
-                keep_revisions: row.get(3)?,
-                candidate_count: row.get(4)?,
-                estimated_bytes: row.get(5)?,
-                truncated: row.get(6)?,
-                expected_hash: row.get(7)?,
-                state: row.get(8)?,
-                expires_at: row.get(9)?,
-                created_at: row.get(10)?,
-            })
-        },
-    )?;
+    let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
+        Ok(RetentionPlan {
+            id: row.get(0)?,
+            scope_id: row.get(1)?,
+            older_than_days: row.get(2)?,
+            keep_revisions: row.get(3)?,
+            candidate_count: row.get(4)?,
+            estimated_bytes: row.get(5)?,
+            truncated: row.get(6)?,
+            expected_hash: row.get(7)?,
+            state: row.get(8)?,
+            expires_at: row.get(9)?,
+            created_at: row.get(10)?,
+        })
+    })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(LkeError::from)
 }
 
@@ -1916,7 +1919,9 @@ pub fn apply_retention_plan_after_dashboard_auth(
         row.ok_or_else(|| LkeError::NotFound("retention plan not found".into()))?
     };
     if plan_row.state != "proposed" || plan_row.expected_hash != expected_hash {
-        return Err(LkeError::Conflict("retention plan is no longer pending or hash changed".into()));
+        return Err(LkeError::Conflict(
+            "retention plan is no longer pending or hash changed".into(),
+        ));
     }
     let candidates: Vec<RetentionCandidate> = serde_json::from_str(&plan_row.candidates_json)?;
     if retention_hash(
@@ -1953,7 +1958,9 @@ pub fn apply_retention_plan_after_dashboard_auth(
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let plane: Option<String> = transaction
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     if plane.as_deref() == Some("master") || plane.is_none() {
         return Err(LkeError::Forbidden(
@@ -1971,7 +1978,9 @@ pub fn apply_retention_plan_after_dashboard_auth(
     let (state, current_plan_hash, expires_at) =
         state_and_hash.ok_or_else(|| LkeError::NotFound("retention plan not found".into()))?;
     if state != "proposed" || current_plan_hash != expected_hash || expires_at <= now()? {
-        return Err(LkeError::Conflict("retention plan changed or expired".into()));
+        return Err(LkeError::Conflict(
+            "retention plan changed or expired".into(),
+        ));
     }
     let (current_candidates, truncated) = retention_candidates(
         &transaction,
@@ -2047,7 +2056,9 @@ pub fn apply_retention_plan_after_dashboard_auth(
         rusqlite::params![scope_id, plan_id, expected_hash],
     )?;
     if applied != 1 {
-        return Err(LkeError::Conflict("retention plan was already applied".into()));
+        return Err(LkeError::Conflict(
+            "retention plan was already applied".into(),
+        ));
     }
     let estimated_bytes = candidates
         .iter()
@@ -5003,7 +5014,13 @@ mod tests {
         init(&paths).expect("init");
         let first = write(
             &paths,
-            write_input("personal", "retention.fact", "Fact r1", "Old assertion", "retention-r1"),
+            write_input(
+                "personal",
+                "retention.fact",
+                "Fact r1",
+                "Old assertion",
+                "retention-r1",
+            ),
         )
         .expect("write first revision");
         let mut current =
@@ -5019,13 +5036,8 @@ mod tests {
             );
             input.expected_revision = Some(current.revision);
             let draft = write(&paths, input).expect("write next revision");
-            current = review_after_dashboard_auth(
-                &paths,
-                "personal",
-                &draft.id,
-                draft.revision,
-            )
-            .expect("confirm next revision");
+            current = review_after_dashboard_auth(&paths, "personal", &draft.id, draft.revision)
+                .expect("confirm next revision");
         }
         let old = now().expect("time") - 400 * 86_400;
         let connection = open(&paths.database()).expect("open");
@@ -5046,9 +5058,7 @@ mod tests {
         assert_eq!(plan.candidate_count, 1);
         assert!(plan.estimated_bytes > 0);
         assert_eq!(
-            list_retention_plans(&paths, "personal", 10)
-                .expect("list plans")[0]
-                .id,
+            list_retention_plans(&paths, "personal", 10).expect("list plans")[0].id,
             plan.id
         );
         let result = apply_retention_plan_after_dashboard_auth(
