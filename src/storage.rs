@@ -7786,7 +7786,8 @@ mod tests {
         let mut second = first.clone();
         second.version = "2.0.0".into();
         second.skills[0].content_markdown =
-            "# Systematic debugging v2\n\nCapture the failing test and isolate one regression.".into();
+            "# Systematic debugging v2\n\nCapture the failing test and isolate one regression."
+                .into();
         let staged_second =
             stage_master_import_after_dashboard_auth(&paths, &second).expect("stage v2");
         let second_id = staged_second["import_id"].as_str().expect("v2 import ID");
@@ -7843,5 +7844,4 @@ mod tests {
         assert_eq!(master_counts(&paths).expect("starter remains active").3, 15);
         let _ = std::fs::remove_dir_all(paths.root);
     }
-
 }
