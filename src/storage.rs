@@ -2806,7 +2806,15 @@ mod tests {
                 &project.scope,
                 &session.id,
                 6,
-                &serde_json::json!({"next":["should fail"]}),
+                &serde_json::json!({
+                    "goal":"Validate session lifecycle",
+                    "completed":[],
+                    "pending":["should fail"],
+                    "blockers":[],
+                    "decisions":[],
+                    "affected_paths":[],
+                    "unresolved_conflicts":[]
+                }),
                 "checkpoint-closed"
             ),
             Err(LkeError::Conflict(_))
