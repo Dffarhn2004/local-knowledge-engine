@@ -5735,83 +5735,97 @@ pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json:
         return Err(LkeError::Input("skill inventory limit must be 1–50".into()));
     }
     let connection = open(&p.database())?;
-    let pack: Option<serde_json::Value> = connection
-        .query_row(
-            "SELECT p.pack_id,p.version,p.origin,p.review_state,p.manifest_sha256,p.active,
-                    count(s.skill_id),sum(CASE WHEN s.active=1 THEN 1 ELSE 0 END)
-             FROM master_packs p LEFT JOIN master_skills s
-               ON s.pack_id=p.pack_id AND s.version=p.version
-             GROUP BY p.pack_id,p.version
-             ORDER BY p.active DESC,p.version DESC LIMIT 1",
-            [],
-            |row| {
-                Ok(serde_json::json!({
-                    "pack_id":row.get::<_,String>(0)?,
-                    "version":row.get::<_,String>(1)?,
-                    "origin":row.get::<_,String>(2)?,
-                    "review_state":row.get::<_,String>(3)?,
-                    "manifest_sha256":row.get::<_,String>(4)?,
-                    "active":row.get::<_,i64>(5)?==1,
-                    "skill_count":row.get::<_,i64>(6)?,
-                    "active_skills":row.get::<_,i64>(7)?,
-                }))
-            },
-        )
-        .optional()?;
-    let (skills, total): (Vec<serde_json::Value>, i64) = if let Some(pack) = &pack {
-        let pack_id = pack["pack_id"].as_str().unwrap_or("");
-        let version = pack["version"].as_str().unwrap_or("");
-        let total: i64 = connection.query_row(
-            "SELECT count(*) FROM master_skills WHERE pack_id=?1 AND version=?2",
-            rusqlite::params![pack_id, version],
-            |row| row.get(0),
-        )?;
-        let mut statement = connection.prepare(
-            "SELECT skill_id,version,title,description,trust_state,status,protected,active,content_json
-             FROM master_skills WHERE pack_id=?1 AND version=?2 ORDER BY skill_id LIMIT ?3",
-        )?;
-        let rows =
-            statement.query_map(rusqlite::params![pack_id, version, limit as i64], |row| {
-                let content_json: String = row.get(8)?;
-                let mut content: serde_json::Value =
-                    serde_json::from_str(&content_json).map_err(|error| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            8,
-                            rusqlite::types::Type::Text,
-                            Box::new(error),
-                        )
-                    })?;
-                let trust_state: String = row.get(4)?;
-                let status: String = row.get(5)?;
-                let protected = row.get::<_, i64>(6)? == 1;
-                content["trust"] = serde_json::json!(trust_state.as_str());
-                content["status"] = serde_json::json!(status.as_str());
-                content["protected"] = serde_json::json!(protected);
-                Ok(serde_json::json!({
-                    "stable_key":row.get::<_,String>(0)?,
-                    "revision":row.get::<_,String>(1)?,
-                    "title":row.get::<_,String>(2)?,
-                    "description":row.get::<_,String>(3)?,
-                    "trust_state":trust_state,
-                    "status":status,
-                    "protected":protected,
-                    "license_state":content.get("license_state").and_then(|value|value.as_str()).unwrap_or("repository_license_undecided"),
-                    "license_identifier":content.get("license_identifier").and_then(|value|value.as_str()),
-                    "active":row.get::<_,i64>(7)?==1,
-                    "skill":content
-                }))
-            })?;
-        (rows.collect::<Result<Vec<_>, _>>()?, total)
-    } else {
-        (Vec::new(), 0)
-    };
+    let pack_count: i64 =
+        connection.query_row("SELECT count(*) FROM master_packs", [], |row| row.get(0))?;
+    let active_pack_count: i64 = connection.query_row(
+        "SELECT count(*) FROM master_packs WHERE active=1",
+        [],
+        |row| row.get(0),
+    )?;
+    let mut pack_statement = connection.prepare(
+        "SELECT p.pack_id,p.version,p.origin,p.review_state,p.manifest_sha256,p.active,
+                count(s.skill_id),coalesce(sum(CASE WHEN s.active=1 THEN 1 ELSE 0 END),0)
+         FROM master_packs p LEFT JOIN master_skills s
+           ON s.pack_id=p.pack_id AND s.version=p.version
+         GROUP BY p.pack_id,p.version
+         ORDER BY p.active DESC,p.origin,p.pack_id,p.version DESC LIMIT ?1",
+    )?;
+    let packs = pack_statement
+        .query_map([limit as i64], |row| {
+            Ok(serde_json::json!({
+                "pack_id":row.get::<_,String>(0)?,
+                "version":row.get::<_,String>(1)?,
+                "origin":row.get::<_,String>(2)?,
+                "review_state":row.get::<_,String>(3)?,
+                "manifest_sha256":row.get::<_,String>(4)?,
+                "active":row.get::<_,i64>(5)?==1,
+                "skill_count":row.get::<_,i64>(6)?,
+                "active_skills":row.get::<_,i64>(7)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let pack = packs.first().cloned();
+
+    let skill_count: i64 = connection.query_row(
+        "SELECT count(*) FROM master_skills s JOIN master_packs p
+           ON p.pack_id=s.pack_id AND p.version=s.version
+         WHERE p.active=1 OR p.origin='original'",
+        [],
+        |row| row.get(0),
+    )?;
+    let mut skill_statement = connection.prepare(
+        "SELECT s.skill_id,s.version,s.title,s.description,s.trust_state,s.status,
+                s.protected,s.active,s.content_json,s.pack_id
+         FROM master_skills s JOIN master_packs p
+           ON p.pack_id=s.pack_id AND p.version=s.version
+         WHERE p.active=1 OR p.origin='original'
+         ORDER BY p.active DESC,p.origin,p.pack_id,s.version DESC,s.skill_id LIMIT ?1",
+    )?;
+    let skills = skill_statement
+        .query_map([limit as i64], |row| {
+            let content_json: String = row.get(8)?;
+            let mut content: serde_json::Value =
+                serde_json::from_str(&content_json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        8,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?;
+            let trust_state: String = row.get(4)?;
+            let status: String = row.get(5)?;
+            let protected = row.get::<_, i64>(6)? == 1;
+            content["trust"] = serde_json::json!(trust_state.as_str());
+            content["status"] = serde_json::json!(status.as_str());
+            content["protected"] = serde_json::json!(protected);
+            Ok(serde_json::json!({
+                "stable_key":row.get::<_,String>(0)?,
+                "revision":row.get::<_,String>(1)?,
+                "title":row.get::<_,String>(2)?,
+                "description":row.get::<_,String>(3)?,
+                "trust_state":trust_state,
+                "status":status,
+                "protected":protected,
+                "license_state":content.get("license_state").and_then(|value|value.as_str()).unwrap_or("repository_license_undecided"),
+                "license_identifier":content.get("license_identifier").and_then(|value|value.as_str()),
+                "active":row.get::<_,i64>(7)?==1,
+                "pack_id":row.get::<_,String>(9)?,
+                "pack_version":row.get::<_,String>(1)?,
+                "skill":content
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
     let planned_topics: i64 =
         connection.query_row("SELECT count(*) FROM master_catalog", [], |row| row.get(0))?;
     Ok(serde_json::json!({
         "pack":pack,
+        "packs":packs,
+        "packs_total":pack_count,
+        "active_packs":active_pack_count,
+        "packs_truncated":pack_count>limit as i64,
         "skills":skills,
-        "skill_count":total,
-        "truncated":total>limit as i64,
+        "skill_count":skill_count,
+        "truncated":skill_count>limit as i64,
         "planned_topics":planned_topics
     }))
 }
