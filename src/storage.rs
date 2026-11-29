@@ -315,7 +315,8 @@ pub fn search(p: &DataPaths, scope: &str, query: &str, include_drafts: bool, lim
     }))?;
     rows.collect::<Result<Vec<_>,_>>().map_err(Into::into)
 }
-\npub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
+
+pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
     let src = open(&p.database())?;
     let target = d.map(PathBuf::from).unwrap_or_else(|| {
         p.backups
