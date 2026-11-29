@@ -312,7 +312,9 @@ fn success<T: Serialize>(value: T) -> CallToolResult {
         Ok(text) if text.len().saturating_add(256) <= MAX_RESPONSE_BYTES => {
             CallToolResult::success(vec![ContentBlock::text(text)])
         }
-        Ok(_) => tool_error(&LkeError::Quota("tool response exceeds the 32 KiB budget".into())),
+        Ok(_) => tool_error(&LkeError::Quota(
+            "tool response exceeds the 32 KiB budget".into(),
+        )),
         Err(_) => tool_error(&LkeError::Integrity("response serialization failed".into())),
     }
 }
