@@ -4884,30 +4884,36 @@ pub fn preview_master_import(
     let duplicate: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM master_imports WHERE pack_id=?1 AND version=?2)
            OR EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND version=?2)",
-        rusqlite::params![input.pack_id,input.version],
-        |row|row.get(0),
+        rusqlite::params![input.pack_id, input.version],
+        |row| row.get(0),
     )?;
     if duplicate {
-        return Err(LkeError::Conflict("this pack version is already staged or installed".into()));
+        return Err(LkeError::Conflict(
+            "this pack version is already staged or installed".into(),
+        ));
     }
     let reserved_pack_id: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND origin<>'external')",
         [&input.pack_id],
-        |row|row.get(0),
+        |row| row.get(0),
     )?;
     if reserved_pack_id {
-        return Err(LkeError::Conflict("external imports cannot replace bundled or local Master packs".into()));
+        return Err(LkeError::Conflict(
+            "external imports cannot replace bundled or local Master packs".into(),
+        ));
     }
-    let (count,bytes):(i64,i64)=connection.query_row(
+    let (count, bytes): (i64, i64) = connection.query_row(
         "SELECT count(*),COALESCE(sum(length(CAST(manifest_json AS BLOB))),0)
          FROM master_imports",
         [],
-        |row|Ok((row.get(0)?,row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if count>=100 || bytes.saturating_add(manifest_json.len() as i64)>25*1024*1024 {
-        return Err(LkeError::Quota("Master import quarantine is at its bounded capacity".into()));
+    if count >= 100 || bytes.saturating_add(manifest_json.len() as i64) > 25 * 1024 * 1024 {
+        return Err(LkeError::Quota(
+            "Master import quarantine is at its bounded capacity".into(),
+        ));
     }
-    let license_eligible=valid_import_license(
+    let license_eligible = valid_import_license(
         &input.license_identifier,
         input.license_text_sha256.as_deref(),
     );
