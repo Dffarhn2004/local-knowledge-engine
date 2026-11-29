@@ -187,9 +187,20 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
             );
             Ok(())
         }
+        Some("restore") => {
+            let source = arg(&mut a, "backup database")?;
+            let destination = a.next();
+            let path = storage::restore_to_scratch(
+                &paths::DataPaths::resolve()?,
+                &source,
+                destination.as_deref(),
+            )?;
+            println!("validated restore copy {}", path.display());
+            Ok(())
+        }
         _ => {
             println!(
-                "lke init | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup | validate-seeds"
+                "lke init | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }

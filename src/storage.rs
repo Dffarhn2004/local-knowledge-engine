@@ -375,18 +375,39 @@ pub fn init(p: &DataPaths) -> Result<Init, LkeError> {
     t.commit()?;
     Ok(Init { db, token })
 }
-pub fn doctor(p: &DataPaths) -> Result<String, LkeError> {
-    let c = open(&p.database())?;
-    let v: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
-    if v != "ok" {
-        return Err(LkeError::Integrity(v));
+fn validate_database(path: &Path) -> Result<(), LkeError> {
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    c.busy_timeout(Duration::from_secs(5))?;
+    c.pragma_update(None, "foreign_keys", "ON")?;
+    let integrity: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if integrity != "ok" {
+        return Err(LkeError::Integrity(integrity));
     }
-    let mut s = c.prepare("PRAGMA foreign_key_check")?;
-    if s.query([])?.next()?.is_some() {
+    let mut foreign_keys = c.prepare("PRAGMA foreign_key_check")?;
+    if foreign_keys.query([])?.next()?.is_some() {
         return Err(LkeError::Integrity("foreign key violation".into()));
     }
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version != 1 {
+        return Err(LkeError::Integrity(format!("unsupported database schema version {version}")));
+    }
+    let checksum: Option<String> = c
+        .query_row(
+            "SELECT checksum FROM schema_migrations WHERE version=1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if checksum.as_deref() != Some(sha(MIG.as_bytes()).as_str()) {
+        return Err(LkeError::Integrity("schema migration checksum mismatch".into()));
+    }
+    Ok(())
+}
+pub fn doctor(p: &DataPaths) -> Result<String, LkeError> {
+    validate_database(&p.database())?;
     Ok("ok".into())
 }
+
 pub fn project(p: &DataPaths, path: &str, name: Option<&str>) -> Result<Project, LkeError> {
     let root = canonical_root(path, "project root")?;
     let name = name.unwrap_or_else(|| {
@@ -941,20 +962,82 @@ pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
         b.run_to_completion(64, Duration::from_millis(10), None)?;
     }
     drop(dst);
-    let check = Connection::open(&target)?;
-    let v: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-    let foreign_keys_clean = check
-        .prepare("PRAGMA foreign_key_check")?
-        .query([])?
-        .next()?
-        .is_none();
-    if v != "ok" || !foreign_keys_clean {
+    if let Err(error) = validate_database(&target) {
         let _ = std::fs::remove_file(&target);
-        return Err(LkeError::Integrity(if v != "ok" {
-            v
-        } else {
-            "foreign key violation".into()
-        }));
+        return Err(error);
+    }
+    Ok(target)
+}
+
+pub fn restore_to_scratch(
+    p: &DataPaths,
+    source: &str,
+    destination: Option<&str>,
+) -> Result<PathBuf, LkeError> {
+    let source = std::fs::canonicalize(source).map_err(|e| LkeError::Input(e.to_string()))?;
+    if !source.is_file() {
+        return Err(LkeError::Input("restore source must be a database file".into()));
+    }
+    validate_database(&source)?;
+    let scratch = p.root.join("scratch");
+    std::fs::create_dir_all(&scratch)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let root = std::fs::canonicalize(&p.root).map_err(|e| LkeError::Input(e.to_string()))?;
+    let scratch = std::fs::canonicalize(&scratch).map_err(|e| LkeError::Input(e.to_string()))?;
+    if !scratch.starts_with(&root) {
+        return Err(LkeError::Input("scratch directory resolves outside the data root".into()));
+    }
+    let requested = match destination {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            if path.is_absolute() {
+                path
+            } else {
+                scratch.join(path)
+            }
+        }
+        None => scratch.join(format!("restore-preview-{}.sqlite3", now()?)),
+    };
+    let parent = requested
+        .parent()
+        .filter(|v| !v.as_os_str().is_empty())
+        .ok_or_else(|| LkeError::Input("restore destination needs a parent directory".into()))?;
+    if !parent.is_dir() {
+        return Err(LkeError::Input(
+            "restore destination parent must already exist inside scratch".into(),
+        ));
+    }
+    let parent = std::fs::canonicalize(parent).map_err(|e| LkeError::Input(e.to_string()))?;
+    if !parent.starts_with(&scratch) {
+        return Err(LkeError::Input("restore destination must stay inside scratch".into()));
+    }
+    let filename = requested
+        .file_name()
+        .ok_or_else(|| LkeError::Input("restore destination needs a filename".into()))?;
+    let target = parent.join(filename);
+    if target.exists() {
+        return Err(LkeError::Input("restore destination already exists".into()));
+    }
+    let source_connection = Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut destination_connection = Connection::open(&target)?;
+    let copy_result = {
+        let backup = Backup::new(&source_connection, &mut destination_connection)?;
+        backup.run_to_completion(64, Duration::from_millis(10), None)
+    };
+    drop(destination_connection);
+    if let Err(error) = copy_result {
+        let _ = std::fs::remove_file(&target);
+        return Err(error.into());
+    }
+    if let Err(error) = validate_database(&target) {
+        let _ = std::fs::remove_file(&target);
+        let _ = std::fs::remove_file(target.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(target.with_extension("sqlite3-shm"));
+        return Err(error);
     }
     Ok(target)
 }
@@ -1066,10 +1149,7 @@ mod tests {
                 .expect("idempotent edge"),
             edge
         );
-        assert!(matches!(
-            relate(&p, "personal", &a.id, &b.id, "contains", "src/lib.rs:1"),
-            Ok(_)
-        ));
+        assert!(relate(&p, "personal", &a.id, &b.id, "contains", "src/lib.rs:1").is_ok());
         assert!(matches!(
             relate(&p, "personal", &a.id, &a.id, "depends_on", "src/lib.rs:1"),
             Err(LkeError::Input(_))
