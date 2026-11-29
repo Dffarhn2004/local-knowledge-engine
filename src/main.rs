@@ -74,9 +74,19 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                 let include_drafts = match a.next().as_deref() {
                     Some("--include-drafts") => true,
                     None => false,
-                    Some(value) => return Err(error::LkeError::Input(format!("unexpected argument {value}"))),
+                    Some(value) => {
+                        return Err(error::LkeError::Input(format!(
+                            "unexpected argument {value}"
+                        )));
+                    }
                 };
-                let results = storage::search(&paths::DataPaths::resolve()?, &scope, &query, include_drafts, 8)?;
+                let results = storage::search(
+                    &paths::DataPaths::resolve()?,
+                    &scope,
+                    &query,
+                    include_drafts,
+                    8,
+                )?;
                 println!("{}", serde_json::to_string(&results)?);
                 Ok(())
             }
