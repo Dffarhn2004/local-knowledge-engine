@@ -158,6 +158,15 @@ pub fn validate_embedded() -> Result<SeedReport, SeedError> {
     })
 }
 
+pub fn embedded_values() -> Result<(Value, Value, Value), SeedError> {
+    validate_embedded()?;
+    Ok((
+        serde_json::from_str(CATALOG_JSON)?,
+        serde_json::from_str(CORE_JSON)?,
+        serde_json::from_str(SOURCES_JSON)?,
+    ))
+}
+
 fn validate(
     catalog: &Catalog,
     core: &SkillPack,
