@@ -30,7 +30,7 @@ pub struct Memory {
     pub content: String,
     pub state: String,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Write {
     pub scope: String,
