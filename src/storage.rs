@@ -524,7 +524,11 @@ pub fn review(
             serde_json::json!({"revision":revision}).to_string()
         ],
     )?;
-    let result = get(p, scope, id)?;
+    let result=t.query_row(
+        "SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",
+        rusqlite::params![scope,id],
+        |r| Ok(Memory{id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,content:r.get(5)?,state:r.get(6)?})
+    )?;
     t.commit()?;
     Ok(result)
 }
@@ -575,11 +579,17 @@ pub fn relate(
         rusqlite::params![scope, source, target],
         |r| r.get(0),
     )?;
-    if endpoints != 2 {
+    let expected_endpoints = if source == target { 1 } else { 2 };
+    if endpoints != expected_endpoints {
         return Err(LkeError::NotFound(
             "edge endpoint missing from scope".into(),
         ));
     }
+    let existing: Option<String> = t.query_row(
+        "SELECT id FROM edges WHERE scope_id=?1 AND source_id=?2 AND target_id=?3 AND relation=?4",
+        rusqlite::params![scope,source,target,relation], |r| r.get(0)
+    ).optional()?;
+    if let Some(existing)=existing { t.commit()?; return Ok(existing); }
     let id = Uuid::new_v4().to_string();
     let eid = Uuid::new_v4().to_string();
     let n = now()?;
@@ -609,6 +619,23 @@ pub fn relate(
     Ok(id)
 }
 
+#[derive(Debug,Serialize,Deserialize)]
+pub struct MasterHit { pub kind:String,pub id:String,pub title:String,pub description:String,pub review_state:String,pub active:bool }
+pub fn master_counts(p:&DataPaths)->Result<(i64,i64,i64,i64),LkeError>{
+ let c=open(&p.database())?;
+ Ok((c.query_row("SELECT count(*) FROM master_catalog",[],|r|r.get(0))?,
+     c.query_row("SELECT count(*) FROM master_skills",[],|r|r.get(0))?,
+     c.query_row("SELECT count(*) FROM master_sources",[],|r|r.get(0))?,
+     c.query_row("SELECT count(*) FROM master_skills WHERE active=1",[],|r|r.get(0))?))
+}
+pub fn master_search(p:&DataPaths,query:&str)->Result<Vec<MasterHit>,LkeError>{
+ if query.trim().is_empty()||query.len()>512{return Err(LkeError::Input("Master search query must be 1–512 bytes".into()));}
+ let terms=query.split_whitespace().take(16).map(|t|format!("\"{}\"",t.replace('"',"\"\""))).collect::<Vec<_>>().join(" AND ");
+ let c=open(&p.database())?;let mut s=c.prepare("SELECT f.kind,f.item_id,f.title,f.description,COALESCE(sk.trust_state,ca.status,''),COALESCE(sk.active,0) FROM master_fts f LEFT JOIN master_skills sk ON f.kind='skill' AND sk.skill_id=f.item_id LEFT JOIN master_catalog ca ON f.kind='catalog' AND ca.id=f.item_id WHERE master_fts MATCH ?1 ORDER BY bm25(master_fts),f.item_id LIMIT 20")?;
+ let rows=s.query_map([terms],|r|Ok(MasterHit{kind:r.get(0)?,id:r.get(1)?,title:r.get(2)?,description:r.get(3)?,review_state:r.get(4)?,active:r.get::<_,i64>(5)?==1}))?;
+ rows.collect::<Result<Vec<_>,_>>().map_err(Into::into)
+}
+
 pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
     let src = open(&p.database())?;
     let target = d.map(PathBuf::from).unwrap_or_else(|| {
@@ -630,4 +657,31 @@ pub fn backup(p: &DataPaths, d: Option<&str>) -> Result<PathBuf, LkeError> {
         return Err(LkeError::Integrity(v));
     }
     Ok(target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture(label:&str)->DataPaths {
+        let root=std::env::temp_dir().join(format!("lke-{label}-{}-{}",std::process::id(),now().unwrap_or(0)));
+        DataPaths::from_root(root)
+    }
+    #[test]
+    fn init_seeds_master_once_and_owner_review_activates_scoped_memory() {
+        let p=fixture("seed");
+        let first=init(&p).expect("init");
+        let token=first.token.expect("one-time owner token");
+        let second=init(&p).expect("idempotent init");
+        assert!(second.token.is_none());
+        assert_eq!(master_counts(&p).expect("counts"),(305,15,15,0));
+        assert!(master_search(&p,"visual hierarchy").expect("search").iter().any(|hit|hit.kind=="skill"&&!hit.active&&hit.review_state=="review_required"));
+        let input=Write{scope:"personal".into(),key:"payment.gateway".into(),kind:"fact".into(),title:"Payment gateway".into(),content:"The project uses Midtrans for payments".into(),source_ref:"config/services.php".into(),expected_revision:None,idempotency_key:"write-001".into()};
+        let created=write(&p,input).expect("write");
+        assert_eq!(created.state,"draft");
+        let active=review(&p,&created.scope,&created.id,created.revision,&token).expect("review");
+        assert_eq!(active.state,"active");
+        assert_eq!(search(&p,"personal","Midtrans",false,8).expect("search").len(),1);
+        assert!(search(&p,"master","Midtrans",true,8).expect("scope isolation").is_empty());
+        let _=std::fs::remove_dir_all(p.root);
+    }
 }

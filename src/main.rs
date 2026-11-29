@@ -44,6 +44,20 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
             println!("project={} scope={}", p.id, p.scope);
             Ok(())
         }
+        Some("master") => match a.next().as_deref() {
+            Some("status") => {
+                let c=storage::master_counts(&paths::DataPaths::resolve()?)?;
+                println!("catalog={} starter={} sources={} active={}",c.0,c.1,c.2,c.3);
+                Ok(())
+            }
+            Some("search") => {
+                let query=arg(&mut a,"query")?;
+                let results=storage::master_search(&paths::DataPaths::resolve()?,&query)?;
+                println!("{}",serde_json::to_string(&results)?);
+                Ok(())
+            }
+            _=>Err(error::LkeError::Input("usage: lke master <status|search>".into()))
+        },
         Some("memory") => match a.next().as_deref() {
             Some("write") => {
                 let mut b = Vec::new();
@@ -144,7 +158,7 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
         }
         _ => {
             println!(
-                "lke init | doctor | project <directory> [name] | memory write < request.json | memory get <scope> <id> | backup | validate-seeds"
+                "lke init | doctor | project <directory> [name] | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup | validate-seeds"
             );
             Ok(())
         }
