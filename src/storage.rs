@@ -78,6 +78,58 @@ pub struct GraphNeighbor {
     pub node: Memory,
     pub evidence_refs: Vec<String>,
 }
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct DashboardNode {
+    pub id: String,
+    pub key: String,
+    pub revision: i64,
+    pub title: String,
+    pub status: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct DashboardEdge {
+    pub id: String,
+    pub source_id: String,
+    pub target_id: String,
+    pub relation: String,
+    pub evidence_count: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct DashboardGraphPage {
+    pub scope_id: String,
+    pub nodes: Vec<DashboardNode>,
+    pub edges: Vec<DashboardEdge>,
+    pub total_nodes: i64,
+    pub offset: usize,
+    pub next_offset: Option<usize>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct RevisionEntry {
+    pub revision: i64,
+    pub title: String,
+    pub content: String,
+    pub status: String,
+    pub verification: String,
+    pub created_at: i64,
+    pub sources: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct DashboardStats {
+    pub projects: i64,
+    pub active_nodes: i64,
+    pub draft_nodes: i64,
+    pub disputed_nodes: i64,
+    pub archived_nodes: i64,
+    pub edges: i64,
+    pub active_agents: i64,
+    pub database_bytes: u64,
+}
+
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct SessionRecord {
@@ -1378,6 +1430,234 @@ pub fn get_handover(
     })
 }
 
+pub fn owner_token_matches(p: &DataPaths, token: &str) -> Result<bool, LkeError> {
+    if token.is_empty() || token.len() > 1024 {
+        return Ok(false);
+    }
+    let connection = open(&p.database())?;
+    let stored: Option<String> = connection
+        .query_row(
+            "SELECT value FROM metadata WHERE key='owner_token_sha256'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let supplied = sha(token.as_bytes());
+    Ok(stored
+        .as_deref()
+        .is_some_and(|value| constant_time_equal(value.as_bytes(), supplied.as_bytes())))
+}
+
+pub fn dashboard_stats(p: &DataPaths) -> Result<DashboardStats, LkeError> {
+    let connection = open(&p.database())?;
+    let (projects, active_nodes, draft_nodes, disputed_nodes, archived_nodes, edges, active_agents): (
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+    ) = connection.query_row(
+        "SELECT
+            (SELECT count(*) FROM projects),
+            (SELECT count(*) FROM node_revisions WHERE is_current=1 AND state='active'),
+            (SELECT count(*) FROM node_revisions WHERE is_current=1 AND state='draft'),
+            (SELECT count(*) FROM node_revisions WHERE is_current=1 AND state='disputed'),
+            (SELECT count(*) FROM node_revisions WHERE is_current=1 AND state='archived'),
+            (SELECT count(*) FROM edges),
+            (SELECT count(*) FROM agents WHERE revoked_at IS NULL)",
+        [],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+            ))
+        },
+    )?;
+    let database = p.database();
+    let mut database_bytes = std::fs::metadata(&database)
+        .map(|metadata| metadata.len())
+        .unwrap_or_default();
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = PathBuf::from(format!("{}{}", database.to_string_lossy(), suffix));
+        database_bytes = database_bytes.saturating_add(
+            std::fs::metadata(sidecar)
+                .map(|metadata| metadata.len())
+                .unwrap_or_default(),
+        );
+    }
+    Ok(DashboardStats {
+        projects,
+        active_nodes,
+        draft_nodes,
+        disputed_nodes,
+        archived_nodes,
+        edges,
+        active_agents,
+        database_bytes,
+    })
+}
+
+pub fn dashboard_graph_page(
+    p: &DataPaths,
+    scope_id: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<DashboardGraphPage, LkeError> {
+    if scope_id.trim().is_empty() || offset > 1_000_000 || !(1..=200).contains(&limit) {
+        return Err(LkeError::Input(
+            "graph offset must be at most 1,000,000 and limit 1–200".into(),
+        ));
+    }
+    let connection = open(&p.database())?;
+    let total_nodes: i64 = connection.query_row(
+        "SELECT count(*) FROM nodes n
+         JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+         WHERE n.scope_id=?1 AND r.state IN('active','draft','disputed','archived')",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    let mut nodes = {
+        let mut statement = connection.prepare(
+            "SELECT n.id,n.canonical_key,r.revision,r.title,r.state
+             FROM nodes n
+             JOIN node_revisions r
+               ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+             WHERE n.scope_id=?1 AND r.state IN('active','draft','disputed','archived')
+             ORDER BY n.canonical_key COLLATE NOCASE,n.id
+             LIMIT ?2 OFFSET ?3",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![scope_id, limit as i64 + 1, offset as i64],
+            |row| {
+                Ok(DashboardNode {
+                    id: row.get(0)?,
+                    key: row.get(1)?,
+                    revision: row.get(2)?,
+                    title: row.get(3)?,
+                    status: row.get(4)?,
+                })
+            },
+        )?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let node_overflow = nodes.len() > limit;
+    if node_overflow {
+        nodes.truncate(limit);
+    }
+    let edge_limit = limit.saturating_mul(2).min(400);
+    let mut edges = {
+        let mut statement = connection.prepare(
+            "WITH page_ids AS (
+                SELECT n.id
+                FROM nodes n
+                JOIN node_revisions r
+                  ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+                WHERE n.scope_id=?1 AND r.state IN('active','draft','disputed','archived')
+                ORDER BY n.canonical_key COLLATE NOCASE,n.id
+                LIMIT ?2 OFFSET ?3
+             )
+             SELECT e.id,e.source_id,e.target_id,e.relation,
+                    (SELECT count(*) FROM edge_evidence ee
+                     WHERE ee.scope_id=e.scope_id AND ee.edge_id=e.id)
+             FROM edges e
+             WHERE e.scope_id=?1
+               AND e.source_id IN(SELECT id FROM page_ids)
+               AND e.target_id IN(SELECT id FROM page_ids)
+             ORDER BY e.created_at DESC,e.id
+             LIMIT ?4",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![scope_id, limit as i64, offset as i64, edge_limit as i64 + 1],
+            |row| {
+                Ok(DashboardEdge {
+                    id: row.get(0)?,
+                    source_id: row.get(1)?,
+                    target_id: row.get(2)?,
+                    relation: row.get(3)?,
+                    evidence_count: row.get(4)?,
+                })
+            },
+        )?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let edge_overflow = edges.len() > edge_limit;
+    if edge_overflow {
+        edges.truncate(edge_limit);
+    }
+    let next_offset = if (offset as i64).saturating_add(nodes.len() as i64) < total_nodes {
+        Some(offset.saturating_add(nodes.len()))
+    } else {
+        None
+    };
+    Ok(DashboardGraphPage {
+        scope_id: scope_id.into(),
+        nodes,
+        edges,
+        total_nodes,
+        offset,
+        next_offset,
+        truncated: node_overflow || edge_overflow,
+    })
+}
+
+pub fn node_revisions(
+    p: &DataPaths,
+    scope_id: &str,
+    node_id: &str,
+    limit: usize,
+) -> Result<Vec<RevisionEntry>, LkeError> {
+    if scope_id.trim().is_empty()
+        || node_id.trim().is_empty()
+        || !(1..=20).contains(&limit)
+    {
+        return Err(LkeError::Input("revision limit must be 1–20".into()));
+    }
+    let connection = open(&p.database())?;
+    let rows = {
+        let mut statement = connection.prepare(
+            "SELECT revision,title,content,state,verification,created_at
+             FROM node_revisions
+             WHERE scope_id=?1 AND node_id=?2
+             ORDER BY revision DESC LIMIT ?3",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![scope_id, node_id, limit as i64],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, i64>(5)?,
+                ))
+            },
+        )?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let mut revisions = Vec::with_capacity(rows.len());
+    for (revision, title, content, status, verification, created_at) in rows {
+        let sources = memory_details(p, scope_id, node_id, revision)?.sources;
+        revisions.push(RevisionEntry {
+            revision,
+            title,
+            content,
+            status,
+            verification,
+            created_at,
+            sources,
+        });
+    }
+    Ok(revisions)
+}
+
 pub fn agent_scope_check(
     p: &DataPaths,
     agent_id: &str,
@@ -1862,21 +2142,42 @@ pub fn review(
     revision: i64,
     owner_token: &str,
 ) -> Result<Memory, LkeError> {
+    review_inner(p, scope, id, revision, Some(owner_token))
+}
+
+pub fn review_after_dashboard_auth(
+    p: &DataPaths,
+    scope: &str,
+    id: &str,
+    revision: i64,
+) -> Result<Memory, LkeError> {
+    review_inner(p, scope, id, revision, None)
+}
+
+fn review_inner(
+    p: &DataPaths,
+    scope: &str,
+    id: &str,
+    revision: i64,
+    owner_token: Option<&str>,
+) -> Result<Memory, LkeError> {
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let stored: Option<String> = t
-        .query_row(
-            "SELECT value FROM metadata WHERE key='owner_token_sha256'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let supplied = sha(owner_token.as_bytes());
-    if !stored
-        .as_deref()
-        .is_some_and(|v| constant_time_equal(v.as_bytes(), supplied.as_bytes()))
-    {
-        return Err(LkeError::Input("owner token is invalid".into()));
+    if let Some(owner_token) = owner_token {
+        let stored: Option<String> = t
+            .query_row(
+                "SELECT value FROM metadata WHERE key='owner_token_sha256'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let supplied = sha(owner_token.as_bytes());
+        if !stored
+            .as_deref()
+            .is_some_and(|value| constant_time_equal(value.as_bytes(), supplied.as_bytes()))
+        {
+            return Err(LkeError::Input("owner token is invalid".into()));
+        }
     }
     let current: Option<i64> = t
         .query_row(
