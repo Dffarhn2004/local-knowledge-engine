@@ -108,6 +108,11 @@ struct SkillImportReviewInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SkillImportLifecycleInput {
+    expected_manifest_sha256: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RetentionPreviewInput {
     scope_id: String,
     older_than_days: i64,
@@ -167,6 +172,14 @@ pub fn router(paths: DataPaths) -> Router {
         .route(
             "/api/v1/skills/imports/{import_id}/review",
             axum::routing::post(review_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/activate",
+            axum::routing::post(activate_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/rollback",
+            axum::routing::post(rollback_skill_import),
         )
         .route(
             "/api/v1/conflicts/{conflict_id}/resolve",
@@ -592,6 +605,42 @@ async fn review_skill_import(
         &input.decision,
         input.license_reviewed,
         input.notes.as_deref(),
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn activate_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportLifecycleInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::activate_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn rollback_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportLifecycleInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::rollback_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
     ) {
         Ok(result) => Json(json!({"data":result})).into_response(),
         Err(error) => store_error(error),
