@@ -166,6 +166,10 @@ pub fn router(paths: DataPaths) -> Router {
             get(skill_imports).post(stage_skill_import),
         )
         .route(
+            "/api/v1/skills/imports/preview",
+            axum::routing::post(preview_skill_import),
+        )
+        .route(
             "/api/v1/skills/imports/{import_id}",
             get(skill_import_detail),
         )
@@ -573,6 +577,19 @@ async fn skill_import_detail(
     }
     match storage::get_master_import_after_dashboard_auth(&s.paths, &import_id) {
         Ok(import) => Json(json!({"data":import})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn preview_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<storage::MasterImportInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::preview_master_import(&s.paths, &input) {
+        Ok(preview) => Json(json!({"data":preview})).into_response(),
         Err(error) => store_error(error),
     }
 }
