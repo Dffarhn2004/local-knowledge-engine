@@ -16,7 +16,7 @@ use rmcp::{
     },
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     collections::{HashMap, VecDeque},
     convert::Infallible,
@@ -309,7 +309,10 @@ impl LkeMcpServer {
 
 fn success<T: Serialize>(value: T) -> CallToolResult {
     match serde_json::to_string(&value) {
-        Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        Ok(text) if text.len().saturating_add(256) <= MAX_RESPONSE_BYTES => {
+            CallToolResult::success(vec![ContentBlock::text(text)])
+        }
+        Ok(_) => tool_error(&LkeError::Quota("tool response exceeds the 32 KiB budget".into())),
         Err(_) => tool_error(&LkeError::Integrity("response serialization failed".into())),
     }
 }
@@ -418,7 +421,7 @@ async fn mcp_endpoint(State(state): State<McpState>, request: Request<Body>) -> 
     let paths = state.paths.clone();
     let service = StreamableHttpService::new(
         move || {
-            Ok::<_, Infallible>(LkeMcpServer {
+            Ok::<_, std::io::Error>(LkeMcpServer {
                 paths: paths.clone(),
                 auth: auth.clone(),
             })
@@ -429,12 +432,16 @@ async fn mcp_endpoint(State(state): State<McpState>, request: Request<Body>) -> 
             .with_json_response(true),
     );
     match service.oneshot(request).await {
-        Ok(response) => response,
+        Ok(response) => response.map(Body::new),
         Err(never) => match never {},
     }
 }
 
 pub async fn serve(paths: DataPaths) -> Result<(), LkeError> {
+    if !paths.database().is_file() {
+        return Err(LkeError::Input("run lke init before starting MCP".into()));
+    }
+    storage::doctor(&paths)?;
     let listener = tokio::net::TcpListener::bind(BIND).await?;
     let state = McpState {
         paths,
