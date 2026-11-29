@@ -63,6 +63,16 @@ struct ProjectQueryInput {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct NeighborsInput {
+    project_id: String,
+    node_id: String,
+    depth: Option<usize>,
+    limit: Option<usize>,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ProjectNodeInput {
     project_id: String,
     node_id: String,
@@ -291,6 +301,51 @@ impl LkeMcpServer {
         {
             Ok(item) => {
                 success(json!({"schema_version":1,"item":item,"request_id":input.request_id}))
+            }
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Read a bounded, same-scope graph neighborhood around a memory node.")]
+    fn get_neighbors(&self, Parameters(input): Parameters<NeighborsInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        match storage::neighbors(
+            &self.paths,
+            &input.project_id,
+            &input.node_id,
+            input.depth.unwrap_or(1),
+            input.limit.unwrap_or(20),
+        ) {
+            Ok(neighbors) => {
+                let items = neighbors
+                    .into_iter()
+                    .map(|neighbor| {
+                        memory_view(&self.paths, neighbor.node).map(|node| {
+                            json!({
+                                "edge_id": neighbor.edge_id,
+                                "relation": neighbor.relation,
+                                "direction": neighbor.direction,
+                                "depth": neighbor.depth,
+                                "node": node,
+                                "evidence_refs": neighbor.evidence_refs
+                            })
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>();
+                match items {
+                    Ok(items) => success(json!({
+                        "schema_version": 1,
+                        "items": items,
+                        "truncated": items.len() >= input.limit.unwrap_or(20),
+                        "request_id": input.request_id
+                    })),
+                    Err(error) => tool_error(&error),
+                }
             }
             Err(error) => tool_error(&error),
         }

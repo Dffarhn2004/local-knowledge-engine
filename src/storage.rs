@@ -3,6 +3,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backu
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -68,6 +69,16 @@ pub struct MemoryDetails {
     pub verification: String,
     pub sources: Vec<String>,
 }
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct GraphNeighbor {
+    pub edge_id: String,
+    pub relation: String,
+    pub direction: String,
+    pub depth: usize,
+    pub node: Memory,
+    pub evidence_refs: Vec<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct SessionRecord {
     pub id: String,
@@ -1664,6 +1675,131 @@ pub fn memory_details(
     })
 }
 
+pub fn neighbors(
+    p: &DataPaths,
+    scope_id: &str,
+    root_id: &str,
+    max_depth: usize,
+    limit: usize,
+) -> Result<Vec<GraphNeighbor>, LkeError> {
+    if scope_id.trim().is_empty()
+        || root_id.trim().is_empty()
+        || !(1..=3).contains(&max_depth)
+        || !(1..=50).contains(&limit)
+    {
+        return Err(LkeError::Input(
+            "graph depth must be 1–3 and limit must be 1–50".into(),
+        ));
+    }
+    let connection = open(&p.database())?;
+    let root_exists: i64 = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM nodes WHERE scope_id=?1 AND id=?2)",
+        rusqlite::params![scope_id, root_id],
+        |row| row.get(0),
+    )?;
+    if root_exists != 1 {
+        return Err(LkeError::NotFound("graph root not found".into()));
+    }
+    let mut queue = VecDeque::from([(root_id.to_string(), 0_usize)]);
+    let mut seen_nodes = HashSet::from([root_id.to_string()]);
+    let mut seen_edges = HashSet::new();
+    let mut output = Vec::new();
+    while let Some((current_id, current_depth)) = queue.pop_front() {
+        if current_depth >= max_depth || output.len() >= limit {
+            continue;
+        }
+        let edges = {
+            let mut statement = connection.prepare(
+                "SELECT id,source_id,target_id,relation
+                 FROM edges
+                 WHERE scope_id=?1 AND (source_id=?2 OR target_id=?2)
+                 ORDER BY created_at DESC,id
+                 LIMIT ?3",
+            )?;
+            let rows = statement.query_map(
+                rusqlite::params![scope_id, current_id, limit as i64],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        for (edge_id, source_id, target_id, relation) in edges {
+            if output.len() >= limit || !seen_edges.insert(edge_id.clone()) {
+                continue;
+            }
+            let (neighbor_id, direction) = if source_id == current_id {
+                (target_id, "outgoing")
+            } else {
+                (source_id, "incoming")
+            };
+            if neighbor_id == current_id {
+                continue;
+            }
+            let node = connection
+                .query_row(
+                    "SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state
+                     FROM nodes n
+                     JOIN node_revisions r
+                       ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+                     WHERE n.scope_id=?1 AND n.id=?2 AND r.state IN('active','disputed')",
+                    rusqlite::params![scope_id, neighbor_id],
+                    |row| {
+                        Ok(Memory {
+                            id: row.get(0)?,
+                            scope: row.get(1)?,
+                            key: row.get(2)?,
+                            revision: row.get(3)?,
+                            title: row.get(4)?,
+                            content: row.get(5)?,
+                            state: row.get(6)?,
+                        })
+                    },
+                )
+                .optional()?;
+            let Some(node) = node else {
+                continue;
+            };
+            let evidence_rows = {
+                let mut statement = connection.prepare(
+                    "SELECT evidence.source_ref
+                     FROM edge_evidence
+                     JOIN evidence
+                       ON evidence.scope_id=edge_evidence.scope_id
+                      AND evidence.id=edge_evidence.evidence_id
+                     WHERE edge_evidence.scope_id=?1 AND edge_evidence.edge_id=?2
+                     ORDER BY evidence.created_at,evidence.id LIMIT 20",
+                )?;
+                let rows = statement.query_map(rusqlite::params![scope_id, edge_id], |row| {
+                    row.get::<_, String>(0)
+                })?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            };
+            let evidence_refs = evidence_rows
+                .into_iter()
+                .filter(|reference| safe_evidence_ref(reference))
+                .collect();
+            output.push(GraphNeighbor {
+                edge_id,
+                relation,
+                direction: direction.into(),
+                depth: current_depth + 1,
+                node: node.clone(),
+                evidence_refs,
+            });
+            if current_depth + 1 < max_depth && seen_nodes.insert(neighbor_id.clone()) {
+                queue.push_back((neighbor_id, current_depth + 1));
+            }
+        }
+    }
+    Ok(output)
+}
+
 pub fn search(
     p: &DataPaths,
     scope: &str,
@@ -2454,6 +2590,67 @@ mod tests {
             authorize_agent(&p, &issued.token),
             Err(LkeError::Input(_))
         ));
+        let _ = std::fs::remove_dir_all(p.root);
+    }
+
+    #[test]
+    fn graph_neighbors_are_scoped_depth_bounded_and_hide_drafts() {
+        let p = fixture("graph-neighbors");
+        let initialized = init(&p).expect("init");
+        let owner = initialized.token.expect("owner token");
+        let project_root = p.root.join("graph-project");
+        std::fs::create_dir_all(&project_root).expect("project directory");
+        let project = project(&p, project_root.to_str().expect("utf-8"), Some("graph"))
+            .expect("register project");
+        let create = |key: &str, idem: &str| {
+            write(
+                &p,
+                write_input(&project.scope, key, key, &format!("The {key} fixture"), idem),
+            )
+            .expect("write graph node")
+        };
+        let alpha = create("graph.alpha", "graph-alpha");
+        let beta = create("graph.beta", "graph-beta");
+        let gamma = create("graph.gamma", "graph-gamma");
+        for node in [&alpha, &beta, &gamma] {
+            review(
+                &p,
+                &project.scope,
+                &node.id,
+                node.revision,
+                &owner,
+            )
+            .expect("activate graph fixture");
+        }
+        relate(
+            &p,
+            &project.scope,
+            &alpha.id,
+            &beta.id,
+            "depends_on",
+            "src/alpha.rs:1",
+        )
+        .expect("alpha-beta edge");
+        relate(
+            &p,
+            &project.scope,
+            &beta.id,
+            &gamma.id,
+            "uses",
+            "src/beta.rs:2",
+        )
+        .expect("beta-gamma edge");
+        let one_hop = neighbors(&p, &project.scope, &alpha.id, 1, 10).expect("one-hop graph");
+        assert_eq!(one_hop.len(), 1);
+        assert_eq!(one_hop[0].node.id, beta.id);
+        assert_eq!(one_hop[0].depth, 1);
+        assert_eq!(one_hop[0].direction, "outgoing");
+        assert_eq!(one_hop[0].evidence_refs, vec!["src/alpha.rs:1"]);
+        let two_hop = neighbors(&p, &project.scope, &alpha.id, 3, 10).expect("bounded graph");
+        assert_eq!(two_hop.len(), 2);
+        assert!(two_hop.iter().any(|edge| edge.node.id == gamma.id && edge.depth == 2));
+        assert_eq!(neighbors(&p, &project.scope, &alpha.id, 3, 1).expect("limited graph").len(), 1);
+        assert!(neighbors(&p, "personal", &alpha.id, 1, 10).is_err());
         let _ = std::fs::remove_dir_all(p.root);
     }
 
