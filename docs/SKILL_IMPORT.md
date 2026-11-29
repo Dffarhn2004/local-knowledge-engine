@@ -1,0 +1,47 @@
+# External skill import and review
+
+External skill packs are imported through the authenticated local owner dashboard. The import path accepts one JSON manifest containing bounded Markdown text. It does not download the listed URL, unpack archives, read arbitrary filesystem paths, or execute scripts.
+
+## Owner workflow
+
+1. Paste the complete manifest into **External skill quarantine**.
+2. Choose **Validate without storing**. This endpoint validates format, lengths, path, hash, quota, source URL syntax, license candidate, and duplicate pack version. It does not write a database row.
+3. Compare the preview with the source you reviewed. Choose **Stage in quarantine** only for the exact text that was validated.
+4. Inspect the stored manifest in the quarantine list. Confirm the upstream revision and the license terms for the exact contents.
+5. Record the license review. Approval changes the status only to `approved_pending_activation`; it does not make the content available to agents.
+6. Activate the exact manifest hash as a separate action. Activation creates an immutable external pack version with namespaced skill IDs and `text_only` execution. The owner can later activate a reviewed version or roll back the active version.
+7. Rollback restores the latest earlier installed version of that pack when one exists. If no earlier installed version exists, the imported version is disabled. Content and audit history remain stored.
+
+Every mutating dashboard request requires the owner session and CSRF token. Review and activation are bound to the canonical manifest SHA-256. A changed manifest must be validated and reviewed again.
+
+## Manifest v1
+
+The exact schema is visible in the synthetic [external-skill-pack-v1.json](examples/external-skill-pack-v1.json).
+
+- `schema_version` is `1`.
+- `pack_id` and `version` use bounded ASCII identifiers.
+- `source_url` must be an HTTPS URL. LKE records it but makes no network request.
+- `upstream_revision` pins the reviewed source revision.
+- `source_path` is a normalized relative Markdown path; absolute paths, drive prefixes, backslashes, empty components, `.`, and `..` are rejected.
+- `license_identifier` and optional `license_text_sha256` record the license basis. A syntactically unknown license, `NOASSERTION`, or `LicenseRef` without a text hash cannot be approved.
+- Each skill has a unique ID, title, description, and `content_markdown`.
+
+Limits: 20 skills per pack, 32 KiB Markdown per skill, 220 KiB combined skill text, 256 KiB serialized manifest/request, 100 staged imports, and 25 MiB aggregate quarantine content. One normalized Markdown source path is accepted; archives, binary resources, executable files, resource references, and upstream fetches are not supported.
+
+License syntax validation is not a legal determination. The owner must check the source, exact revision, per-file license, attribution obligations, and content before marking the license reviewed. Content remains untrusted advisory text after activation; owner approval never makes it executable or higher-authority policy.
+
+## API
+
+All routes are local owner-dashboard routes under `/api/v1/skills/imports`:
+
+| Method | Path | Effect |
+|---|---|---|
+| POST | `/preview` | Read-only validation and manifest hash |
+| POST | `/` | Create a quarantined record |
+| GET | `/?limit=20` | Bounded metadata list |
+| GET | `/{import_id}` | Owner-only full manifest detail |
+| POST | `/{import_id}/review` | Approve license review or reject, with expected hash |
+| POST | `/{import_id}/activate` | Activate an approved exact version |
+| POST | `/{import_id}/rollback` | Restore an earlier installed version or disable it |
+
+The database keeps quarantined/rejected manifest text bounded and the audit log stores hashes and decisions, not the full imported content. Imported text is not exposed through MCP until activation.
