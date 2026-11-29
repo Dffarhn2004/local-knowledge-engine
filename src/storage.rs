@@ -130,7 +130,6 @@ pub struct DashboardStats {
     pub database_bytes: u64,
 }
 
-
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct SessionRecord {
     pub id: String,
@@ -1613,10 +1612,7 @@ pub fn node_revisions(
     node_id: &str,
     limit: usize,
 ) -> Result<Vec<RevisionEntry>, LkeError> {
-    if scope_id.trim().is_empty()
-        || node_id.trim().is_empty()
-        || !(1..=20).contains(&limit)
-    {
+    if scope_id.trim().is_empty() || node_id.trim().is_empty() || !(1..=20).contains(&limit) {
         return Err(LkeError::Input("revision limit must be 1–20".into()));
     }
     let connection = open(&p.database())?;
@@ -1627,9 +1623,8 @@ pub fn node_revisions(
              WHERE scope_id=?1 AND node_id=?2
              ORDER BY revision DESC LIMIT ?3",
         )?;
-        let rows = statement.query_map(
-            rusqlite::params![scope_id, node_id, limit as i64],
-            |row| {
+        let rows =
+            statement.query_map(rusqlite::params![scope_id, node_id, limit as i64], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
@@ -1638,8 +1633,7 @@ pub fn node_revisions(
                     row.get::<_, String>(4)?,
                     row.get::<_, i64>(5)?,
                 ))
-            },
-        )?;
+            })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
     let mut revisions = Vec::with_capacity(rows.len());
