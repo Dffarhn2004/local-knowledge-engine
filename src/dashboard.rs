@@ -83,6 +83,19 @@ struct CompactionDecisionInput {
     scope_id: String,
     expected_hash: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetentionPreviewInput {
+    scope_id: String,
+    older_than_days: i64,
+    keep_revisions: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetentionApplyInput {
+    scope_id: String,
+    expected_hash: String,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
@@ -105,6 +118,18 @@ pub fn router(paths: DataPaths) -> Router {
         .route(
             "/api/v1/compactions/operations/{operation_id}/undo",
             axum::routing::post(undo_compaction),
+        )
+        .route(
+            "/api/v1/maintenance/retention",
+            get(retention_plans),
+        )
+        .route(
+            "/api/v1/maintenance/retention/preview",
+            axum::routing::post(retention_preview),
+        )
+        .route(
+            "/api/v1/maintenance/retention/{plan_id}/apply",
+            axum::routing::post(apply_retention),
         )
         .route(
             "/api/v1/conflicts/{conflict_id}/resolve",
@@ -445,6 +470,58 @@ async fn undo_compaction(
     }
     match storage::undo_compaction_after_dashboard_auth(&s.paths, &q.scope_id, &id) {
         Ok(node) => Json(json!({"data":{"node":node,"undone":true}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn retention_plans(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    let limit = q.limit.unwrap_or(10);
+    match storage::list_retention_plans(&s.paths, &q.scope_id, limit) {
+        Ok(plans) => Json(json!({"data":{"plans":plans}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn retention_preview(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<RetentionPreviewInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::propose_retention_plan_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        input.older_than_days,
+        input.keep_revisions,
+    ) {
+        Ok(plan) => Json(json!({"data":{"plan":plan}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn apply_retention(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<RetentionApplyInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::apply_retention_plan_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &id,
+        &input.expected_hash,
+    ) {
+        Ok(result) => Json(json!({"data":{"result":result}})).into_response(),
         Err(error) => store_error(error),
     }
 }

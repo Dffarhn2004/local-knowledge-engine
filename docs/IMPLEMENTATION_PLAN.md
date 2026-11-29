@@ -48,6 +48,13 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 - [ ] Complete Phase 1 test coverage and lifecycle gates; quota hardening currently has a compiler fix in progress after run 46308626254 identified a missing `LkeError::Quota` variant.
 - [ ] Implement MCP/handover, dashboard, restore, governance lifecycle, Windows packaging, and release acceptance evidence.
 
-## Current blocker
+## Current execution status
 
-The local worktree runner is unavailable and does not provide a Rust toolchain. Use the remote GitHub Actions workflow for actual compilation and tests; never infer success from formatter commits. Latest completed CI run 46308626254 failed on both platforms because the quota error variant was missing. The feature branch is being corrected, with renewed CI required before marking that slice verified.
+Development continues on `codex/phase-0-bootstrap`; `main` remains unchanged and no release has been created. The local execution environment has no Rust toolchain, so compilation and tests are verified by the repository's Linux/Windows GitHub Actions workflow.
+
+- The v1–v5 storage, MCP, session, dashboard, conflict, pin/feedback, and same-node compaction slices passed Linux and Windows CI in run 46319425199.
+- Schema v6 owner-triggered retention preview/apply is now implemented in the working branch. Its CI is pending; do not treat this slice as verified until the workflow completes.
+- The implementation uses only synthetic fixtures. No external skill packs, real project data, client configuration edits, or startup hooks have been applied.
+- Actual browser and Cursor/Codex/Claude Code compatibility, import/license governance, skill activation/routing, Windows installer packaging, and benchmark/release gates remain open.
+
+Continue with the next unfinished P0 requirement after CI feedback. Keep feature work isolated; do not merge to `main`, publish a release, install startup behavior, activate skills, or ingest real user data.

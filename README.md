@@ -26,16 +26,16 @@ A local-first, self-evolving knowledge graph and shared memory engine for hetero
 5. LKE consolidates duplicates, tracks conflicting or superseded facts and maintains storage budgets.
 6. Another agent retrieves the latest valid knowledge and continues.
 
-## Planned quickstart (not implemented yet)
+## Quickstart
 
 ```powershell
 cargo build --release --locked
 .\target\release\lke.exe init
-.\target\release\lke.exe serve
 .\target\release\lke.exe doctor
+.\target\release\lke.exe serve
 ```
 
-Planned dashboard: http://127.0.0.1:7890/ . Planned MCP endpoint: http://127.0.0.1:7890/mcp (authenticated). The database belongs in the user's local application data directory, never in Git. The dashboard is served by the Rust binary with embedded assets.
+The local dashboard is served at http://127.0.0.1:7890/ and the MCP endpoint is http://127.0.0.1:7890/mcp (authenticated). The dashboard, storage and MCP server compile and pass automated Linux/Windows CI; actual Cursor, Codex, Claude Code, and browser compatibility still need smoke testing. The database belongs in the user's local application data directory, never in Git. The dashboard is served by the Rust binary with embedded assets.
 
 The engine is local, but cloud-based coding agents may send retrieved context to their respective providers. No claim of offline inference, automatic capture of all chat histories, or identical reasoning across models is made.
 
@@ -43,7 +43,7 @@ The engine is local, but cloud-based coding agents may send retrieved context to
 
 Follow the phase gates in ROADMAP.md. Do not implement later phases until prerequisites pass. Use fixtures, not real client data. The first deliverable is a working, bounded, secure graph store and MCP integration, not a demo dashboard with fake data.
 
-License: undecided; repository is private. Do not add a license or publish artifacts without owner approval.
+The repository is public and its license remains undecided. Public availability does not grant reuse permission. Do not publish release artifacts or claim third-party pack compatibility before the license, security, and release gates are complete.
 
 ## Master Brain extension (v0.2)
 - [Master Brain](MASTER_BRAIN.md): protected initial skills and four knowledge planes.
@@ -53,4 +53,4 @@ License: undecided; repository is private. Do not add a license or publish artif
 - [Seed manifests](seeds/README.md): 15 original text-only starter skills and machine-readable catalog.
 - [Implementation handoff](docs/IMPLEMENTATION_HANDOFF.md): next-agent entry point.
 
-Specs only; no external pack downloaded or approved, no active engine. See v0.2 roadmap extension.
+The offline seed catalog and local memory engine are present. The 15 starter skills remain inactive until owner review, no external pack has been downloaded or approved, and client compatibility is unverified. See the v0.2 roadmap extension.

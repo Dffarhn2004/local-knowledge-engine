@@ -13,14 +13,16 @@ const MIGRATION_2: &str = include_str!("../migrations/0002_agents_sessions.sql")
 const MIGRATION_3: &str = include_str!("../migrations/0003_conflicts.sql");
 const MIGRATION_4: &str = include_str!("../migrations/0004_feedback_pins.sql");
 const MIGRATION_5: &str = include_str!("../migrations/0005_compaction.sql");
-const MIGRATIONS: [(i64, &str); 5] = [
+const MIGRATION_6: &str = include_str!("../migrations/0006_retention.sql");
+const MIGRATIONS: [(i64, &str); 6] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
     (4, MIGRATION_4),
     (5, MIGRATION_5),
+    (6, MIGRATION_6),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 5;
+const LATEST_SCHEMA_VERSION: i64 = 6;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -222,6 +224,52 @@ struct CompactionPlanRow {
     created_by: String,
     created_at: i64,
     plan_id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct RetentionCandidate {
+    pub node_id: String,
+    pub revision: i64,
+    pub content_sha256: String,
+    pub revision_bytes: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct RetentionPlan {
+    pub id: String,
+    pub scope_id: String,
+    pub older_than_days: i64,
+    pub keep_revisions: i64,
+    pub candidate_count: i64,
+    pub estimated_bytes: i64,
+    pub truncated: bool,
+    pub expected_hash: String,
+    pub state: String,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct RetentionApplyResult {
+    pub plan_id: String,
+    pub deleted_revisions: i64,
+    pub deleted_evidence: i64,
+    pub estimated_bytes: i64,
+    pub backup_file: Option<String>,
+}
+
+#[derive(Debug)]
+struct RetentionPlanRow {
+    scope_id: String,
+    older_than_days: i64,
+    keep_revisions: i64,
+    cutoff_at: i64,
+    candidates_json: String,
+    truncated: bool,
+    expected_hash: String,
+    state: String,
+    expires_at: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -471,7 +519,9 @@ fn check_quota(
             (SELECT COALESCE(sum(length(CAST(candidate_title AS BLOB))+length(CAST(candidate_content AS BLOB))),0) FROM conflicts)
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_feedback)
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
-           +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)",
+           +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
+           +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
+           +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)",
         [],
         |r| r.get(0),
     )?;
@@ -1589,6 +1639,444 @@ pub fn owner_token_matches(p: &DataPaths, token: &str) -> Result<bool, LkeError>
         .is_some_and(|value| constant_time_equal(value.as_bytes(), supplied.as_bytes())))
 }
 
+const MAX_RETENTION_CANDIDATES: i64 = 200;
+
+fn retention_candidates(
+    connection: &Connection,
+    scope_id: &str,
+    cutoff_at: i64,
+    keep_revisions: i64,
+) -> Result<(Vec<RetentionCandidate>, bool), LkeError> {
+    let mut statement = connection.prepare(
+        "WITH ranked AS (
+            SELECT r.scope_id,r.node_id,r.revision,r.content_sha256,r.created_at,
+                   length(CAST(r.title AS BLOB))+length(CAST(r.content AS BLOB)) AS revision_bytes,
+                   row_number() OVER(PARTITION BY r.node_id ORDER BY r.revision DESC) AS recency
+            FROM node_revisions r
+            WHERE r.scope_id=?1 AND r.is_current=0 AND r.state='superseded'
+         )
+         SELECT r.node_id,r.revision,r.content_sha256,r.revision_bytes,r.created_at
+         FROM ranked r
+         WHERE r.recency>?2 AND r.created_at<=?3
+           AND NOT EXISTS(
+               SELECT 1 FROM memory_pins p
+               WHERE p.scope_id=r.scope_id AND p.node_id=r.node_id
+           )
+           AND NOT EXISTS(
+               SELECT 1 FROM conflicts c
+               WHERE c.scope_id=r.scope_id AND c.node_id=r.node_id
+                 AND (c.state='open' OR c.base_revision=r.revision)
+           )
+           AND NOT EXISTS(
+               SELECT 1 FROM memory_feedback f
+               WHERE f.scope_id=r.scope_id AND f.node_id=r.node_id AND f.revision=r.revision
+           )
+           AND NOT EXISTS(
+               SELECT 1 FROM compaction_plans p
+               WHERE p.scope_id=r.scope_id AND p.node_id=r.node_id
+                 AND p.expected_revision=r.revision
+           )
+           AND NOT EXISTS(
+               SELECT 1 FROM compaction_operations o
+               WHERE o.scope_id=r.scope_id AND o.node_id=r.node_id
+                 AND (o.previous_revision=r.revision OR o.new_revision=r.revision)
+           )
+         ORDER BY r.created_at,r.node_id,r.revision
+         LIMIT ?4",
+    )?;
+    let rows = statement.query_map(
+        rusqlite::params![scope_id, keep_revisions, cutoff_at, MAX_RETENTION_CANDIDATES + 1],
+        |row| {
+            Ok(RetentionCandidate {
+                node_id: row.get(0)?,
+                revision: row.get(1)?,
+                content_sha256: row.get(2)?,
+                revision_bytes: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        },
+    )?;
+    let mut candidates = rows.collect::<Result<Vec<_>, _>>()?;
+    let truncated = candidates.len() as i64 > MAX_RETENTION_CANDIDATES;
+    if truncated {
+        candidates.truncate(MAX_RETENTION_CANDIDATES as usize);
+    }
+    Ok((candidates, truncated))
+}
+
+fn retention_hash(
+    scope_id: &str,
+    older_than_days: i64,
+    keep_revisions: i64,
+    cutoff_at: i64,
+    candidates: &[RetentionCandidate],
+    truncated: bool,
+) -> Result<String, LkeError> {
+    Ok(sha(&serde_json::to_vec(&(
+        scope_id,
+        older_than_days,
+        keep_revisions,
+        cutoff_at,
+        candidates,
+        truncated,
+    ))?))
+}
+
+pub fn propose_retention_plan_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    older_than_days: i64,
+    keep_revisions: i64,
+) -> Result<RetentionPlan, LkeError> {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || !(30..=3650).contains(&older_than_days)
+        || !(1..=50).contains(&keep_revisions)
+    {
+        return Err(LkeError::Input("retention policy is outside its safe bounds".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let plane: Option<String> = transaction
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    if plane.as_deref() == Some("master") || plane.is_none() {
+        return Err(LkeError::Forbidden(
+            "retention cleanup is limited to personal or project scopes".into(),
+        ));
+    }
+    let at = now()?;
+    transaction.execute(
+        "UPDATE retention_plans SET state='expired'
+         WHERE scope_id=?1 AND state='proposed' AND expires_at<=?2",
+        rusqlite::params![scope_id, at],
+    )?;
+    let pending: i64 = transaction.query_row(
+        "SELECT count(*) FROM retention_plans WHERE scope_id=?1 AND state='proposed'",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    if pending >= 20 {
+        return Err(LkeError::Quota("scope retention preview limit reached".into()));
+    }
+    let cutoff_at = at - older_than_days * 86_400;
+    let (candidates, truncated) =
+        retention_candidates(&transaction, scope_id, cutoff_at, keep_revisions)?;
+    let candidates_json = serde_json::to_string(&candidates)?;
+    if candidates_json.len() > 128_000 {
+        return Err(LkeError::Quota("retention preview is too large".into()));
+    }
+    let expected_hash = retention_hash(
+        scope_id,
+        older_than_days,
+        keep_revisions,
+        cutoff_at,
+        &candidates,
+        truncated,
+    )?;
+    let id = Uuid::new_v4().to_string();
+    let expires_at = at + 3_600;
+    let estimated_bytes = candidates
+        .iter()
+        .map(|candidate| candidate.revision_bytes)
+        .sum();
+    check_quota(
+        &transaction,
+        scope_id,
+        candidates_json.len() + 512,
+        false,
+    )?;
+    transaction.execute(
+        "INSERT INTO retention_plans(
+            plan_id,scope_id,older_than_days,keep_revisions,cutoff_at,
+            candidates_json,candidate_count,estimated_bytes,truncated,
+            expected_hash,state,created_at,expires_at
+         ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'proposed',?11,?12)",
+        rusqlite::params![
+            id,
+            scope_id,
+            older_than_days,
+            keep_revisions,
+            cutoff_at,
+            candidates_json,
+            candidates.len() as i64,
+            estimated_bytes,
+            truncated,
+            expected_hash,
+            at,
+            expires_at
+        ],
+    )?;
+    audit(
+        &transaction,
+        scope_id,
+        "retention.preview",
+        &id,
+        at,
+        &serde_json::json!({
+            "candidate_count": candidates.len(),
+            "estimated_bytes": estimated_bytes,
+            "truncated": truncated,
+            "older_than_days": older_than_days,
+            "keep_revisions": keep_revisions
+        })
+        .to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(RetentionPlan {
+        id,
+        scope_id: scope_id.into(),
+        older_than_days,
+        keep_revisions,
+        candidate_count: candidates.len() as i64,
+        estimated_bytes,
+        truncated,
+        expected_hash,
+        state: "proposed".into(),
+        expires_at,
+        created_at: at,
+    })
+}
+
+pub fn list_retention_plans(
+    p: &DataPaths,
+    scope_id: &str,
+    limit: usize,
+) -> Result<Vec<RetentionPlan>, LkeError> {
+    if scope_id.trim().is_empty() || scope_id.len() > 128 || !(1..=20).contains(&limit) {
+        return Err(LkeError::Input("retention plan limit must be 1–20".into()));
+    }
+    let connection = open(&p.database())?;
+    let mut statement = connection.prepare(
+        "SELECT plan_id,scope_id,older_than_days,keep_revisions,
+                candidate_count,estimated_bytes,truncated,
+                expected_hash,state,expires_at,created_at
+         FROM retention_plans
+         WHERE scope_id=?1 AND state='proposed' AND expires_at>unixepoch()
+         ORDER BY created_at DESC,plan_id LIMIT ?2",
+    )?;
+    let rows = statement.query_map(
+        rusqlite::params![scope_id, limit as i64],
+        |row| {
+            Ok(RetentionPlan {
+                id: row.get(0)?,
+                scope_id: row.get(1)?,
+                older_than_days: row.get(2)?,
+                keep_revisions: row.get(3)?,
+                candidate_count: row.get(4)?,
+                estimated_bytes: row.get(5)?,
+                truncated: row.get(6)?,
+                expected_hash: row.get(7)?,
+                state: row.get(8)?,
+                expires_at: row.get(9)?,
+                created_at: row.get(10)?,
+            })
+        },
+    )?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(LkeError::from)
+}
+
+pub fn apply_retention_plan_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    plan_id: &str,
+    expected_hash: &str,
+) -> Result<RetentionApplyResult, LkeError> {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || plan_id.trim().is_empty()
+        || plan_id.len() > 128
+        || expected_hash.len() != 64
+    {
+        return Err(LkeError::Input("invalid retention approval".into()));
+    }
+    let plan_row = {
+        let connection = open(&p.database())?;
+        let row: Option<RetentionPlanRow> = connection
+            .query_row(
+                "SELECT scope_id,older_than_days,keep_revisions,cutoff_at,
+                        candidates_json,truncated,expected_hash,state,expires_at
+                 FROM retention_plans WHERE scope_id=?1 AND plan_id=?2",
+                rusqlite::params![scope_id, plan_id],
+                |row| {
+                    Ok(RetentionPlanRow {
+                        scope_id: row.get(0)?,
+                        older_than_days: row.get(1)?,
+                        keep_revisions: row.get(2)?,
+                        cutoff_at: row.get(3)?,
+                        candidates_json: row.get(4)?,
+                        truncated: row.get(5)?,
+                        expected_hash: row.get(6)?,
+                        state: row.get(7)?,
+                        expires_at: row.get(8)?,
+                    })
+                },
+            )
+            .optional()?;
+        row.ok_or_else(|| LkeError::NotFound("retention plan not found".into()))?
+    };
+    if plan_row.state != "proposed" || plan_row.expected_hash != expected_hash {
+        return Err(LkeError::Conflict("retention plan is no longer pending or hash changed".into()));
+    }
+    let candidates: Vec<RetentionCandidate> = serde_json::from_str(&plan_row.candidates_json)?;
+    if retention_hash(
+        &plan_row.scope_id,
+        plan_row.older_than_days,
+        plan_row.keep_revisions,
+        plan_row.cutoff_at,
+        &candidates,
+        plan_row.truncated,
+    )? != plan_row.expected_hash
+    {
+        return Err(LkeError::Integrity("retention plan hash mismatch".into()));
+    }
+    if plan_row.expires_at <= now()? {
+        let connection = open(&p.database())?;
+        connection.execute(
+            "UPDATE retention_plans SET state='expired'
+             WHERE scope_id=?1 AND plan_id=?2 AND state='proposed'",
+            rusqlite::params![scope_id, plan_id],
+        )?;
+        return Err(LkeError::Conflict("retention plan expired".into()));
+    }
+    let backup_file = if candidates.is_empty() {
+        None
+    } else {
+        let path = backup(p, None)?;
+        Some(
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        )
+    };
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let plane: Option<String> = transaction
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    if plane.as_deref() == Some("master") || plane.is_none() {
+        return Err(LkeError::Forbidden(
+            "retention cleanup is limited to personal or project scopes".into(),
+        ));
+    }
+    let state_and_hash: Option<(String, String, i64)> = transaction
+        .query_row(
+            "SELECT state,expected_hash,expires_at FROM retention_plans
+             WHERE scope_id=?1 AND plan_id=?2",
+            rusqlite::params![scope_id, plan_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (state, current_plan_hash, expires_at) =
+        state_and_hash.ok_or_else(|| LkeError::NotFound("retention plan not found".into()))?;
+    if state != "proposed" || current_plan_hash != expected_hash || expires_at <= now()? {
+        return Err(LkeError::Conflict("retention plan changed or expired".into()));
+    }
+    let (current_candidates, truncated) = retention_candidates(
+        &transaction,
+        scope_id,
+        plan_row.cutoff_at,
+        plan_row.keep_revisions,
+    )?;
+    let current_hash = retention_hash(
+        scope_id,
+        plan_row.older_than_days,
+        plan_row.keep_revisions,
+        plan_row.cutoff_at,
+        &current_candidates,
+        truncated,
+    )?;
+    if current_hash != plan_row.expected_hash || current_candidates != candidates {
+        return Err(LkeError::Conflict(
+            "retention candidates changed; create a fresh preview".into(),
+        ));
+    }
+    let at = now()?;
+    let mut deleted_revisions = 0_i64;
+    let mut deleted_evidence = 0_i64;
+    for candidate in &candidates {
+        let evidence_ids = {
+            let mut statement = transaction.prepare(
+                "SELECT evidence_id FROM revision_evidence
+                 WHERE scope_id=?1 AND node_id=?2 AND revision=?3",
+            )?;
+            let rows = statement.query_map(
+                rusqlite::params![scope_id, candidate.node_id, candidate.revision],
+                |row| row.get::<_, String>(0),
+            )?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        transaction.execute(
+            "DELETE FROM revision_evidence
+             WHERE scope_id=?1 AND node_id=?2 AND revision=?3",
+            rusqlite::params![scope_id, candidate.node_id, candidate.revision],
+        )?;
+        let changed = transaction.execute(
+            "DELETE FROM node_revisions
+             WHERE scope_id=?1 AND node_id=?2 AND revision=?3
+               AND is_current=0 AND state='superseded'
+               AND content_sha256=?4",
+            rusqlite::params![
+                scope_id,
+                candidate.node_id,
+                candidate.revision,
+                candidate.content_sha256
+            ],
+        )?;
+        if changed != 1 {
+            return Err(LkeError::Conflict(
+                "a retention candidate changed during cleanup".into(),
+            ));
+        }
+        deleted_revisions += 1;
+        for evidence_id in evidence_ids {
+            deleted_evidence += transaction.execute(
+                "DELETE FROM evidence
+                 WHERE scope_id=?1 AND id=?2
+                   AND NOT EXISTS(SELECT 1 FROM revision_evidence WHERE scope_id=?1 AND evidence_id=?2)
+                   AND NOT EXISTS(SELECT 1 FROM edge_evidence WHERE scope_id=?1 AND evidence_id=?2)
+                   AND NOT EXISTS(SELECT 1 FROM conflicts WHERE scope_id=?1 AND evidence_id=?2)",
+                rusqlite::params![scope_id, evidence_id],
+            )? as i64;
+        }
+    }
+    let applied = transaction.execute(
+        "UPDATE retention_plans SET state='applied'
+         WHERE scope_id=?1 AND plan_id=?2 AND state='proposed' AND expected_hash=?3",
+        rusqlite::params![scope_id, plan_id, expected_hash],
+    )?;
+    if applied != 1 {
+        return Err(LkeError::Conflict("retention plan was already applied".into()));
+    }
+    let estimated_bytes = candidates
+        .iter()
+        .map(|candidate| candidate.revision_bytes)
+        .sum();
+    audit(
+        &transaction,
+        scope_id,
+        "retention.apply",
+        plan_id,
+        at,
+        &serde_json::json!({
+            "deleted_revisions": deleted_revisions,
+            "deleted_evidence": deleted_evidence,
+            "estimated_bytes": estimated_bytes,
+            "backup_file": backup_file.as_deref()
+        })
+        .to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(RetentionApplyResult {
+        plan_id: plan_id.into(),
+        deleted_revisions,
+        deleted_evidence,
+        estimated_bytes,
+        backup_file,
+    })
+}
+
 fn compaction_hash(
     scope_id: &str,
     node_id: &str,
@@ -2553,7 +3041,8 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
                   +(SELECT COALESCE(sum(length(CAST(c.candidate_title AS BLOB))+length(CAST(c.candidate_content AS BLOB))),0) FROM conflicts c WHERE c.scope_id=?1)
                   +(SELECT COALESCE(sum(length(CAST(f.reason AS BLOB))),0) FROM memory_feedback f WHERE f.scope_id=?1)
                   +(SELECT COALESCE(sum(length(CAST(p.reason AS BLOB))),0) FROM memory_pins p WHERE p.scope_id=?1)
-                  +(SELECT COALESCE(sum(length(CAST(cp.proposed_title AS BLOB))+length(CAST(cp.proposed_content AS BLOB))),0) FROM compaction_plans cp WHERE cp.scope_id=?1)",
+                  +(SELECT COALESCE(sum(length(CAST(cp.proposed_title AS BLOB))+length(CAST(cp.proposed_content AS BLOB))),0) FROM compaction_plans cp WHERE cp.scope_id=?1)
+                  +(SELECT COALESCE(sum(length(CAST(rp.candidates_json AS BLOB))),0) FROM retention_plans rp WHERE rp.scope_id=?1)",
             [scope_id],
             |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?,row.get(8)?,row.get(9)?,row.get(10)?,row.get(11)?))
         )?;
@@ -2564,7 +3053,8 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
            +(SELECT COALESCE(sum(length(CAST(candidate_title AS BLOB))+length(CAST(candidate_content AS BLOB))),0) FROM conflicts)
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_feedback)
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
-           +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)",
+           +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
+           +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)",
         [],
         |row|row.get(0)
     )?;
@@ -4434,7 +4924,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v1_upgrades_to_v5_without_rewriting_migration_one() {
+    fn schema_v1_upgrades_to_v6_without_rewriting_migration_one() {
         let mut c = Connection::open_in_memory().expect("in-memory database");
         c.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);")
             .expect("migration table");
@@ -4498,6 +4988,113 @@ mod tests {
             )
             .expect("compaction operation schema");
         assert_eq!(operations, 1);
+        let retention: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='retention_plans'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("retention plan schema");
+        assert_eq!(retention, 1);
+    }
+
+    fn retention_fixture(label: &str) -> (DataPaths, Memory) {
+        let paths = fixture(label);
+        init(&paths).expect("init");
+        let first = write(
+            &paths,
+            write_input("personal", "retention.fact", "Fact r1", "Old assertion", "retention-r1"),
+        )
+        .expect("write first revision");
+        let mut current =
+            review_after_dashboard_auth(&paths, "personal", &first.id, first.revision)
+                .expect("confirm first revision");
+        for revision in 2..=3 {
+            let mut input = write_input(
+                "personal",
+                "retention.fact",
+                &format!("Fact r{revision}"),
+                &format!("Current assertion revision {revision}"),
+                &format!("retention-r{revision}"),
+            );
+            input.expected_revision = Some(current.revision);
+            let draft = write(&paths, input).expect("write next revision");
+            current = review_after_dashboard_auth(
+                &paths,
+                "personal",
+                &draft.id,
+                draft.revision,
+            )
+            .expect("confirm next revision");
+        }
+        let old = now().expect("time") - 400 * 86_400;
+        let connection = open(&paths.database()).expect("open");
+        connection
+            .execute(
+                "UPDATE node_revisions SET created_at=?1 WHERE scope_id='personal' AND node_id=?2 AND revision=1",
+                rusqlite::params![old, current.id],
+            )
+            .expect("age old revision");
+        (paths, current)
+    }
+
+    #[test]
+    fn retention_preview_is_bounded_owner_triggered_and_backup_precedes_pruning() {
+        let (paths, current) = retention_fixture("retention-apply");
+        let plan = propose_retention_plan_after_dashboard_auth(&paths, "personal", 365, 1)
+            .expect("preview");
+        assert_eq!(plan.candidate_count, 1);
+        assert!(plan.estimated_bytes > 0);
+        assert_eq!(
+            list_retention_plans(&paths, "personal", 10)
+                .expect("list plans")[0]
+                .id,
+            plan.id
+        );
+        let result = apply_retention_plan_after_dashboard_auth(
+            &paths,
+            "personal",
+            &plan.id,
+            &plan.expected_hash,
+        )
+        .expect("apply retention");
+        assert_eq!(result.deleted_revisions, 1);
+        assert!(result.backup_file.is_some());
+        assert!(paths.backups.join(result.backup_file.unwrap()).is_file());
+        let connection = open(&paths.database()).expect("open");
+        let revisions: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM node_revisions WHERE scope_id='personal' AND node_id=?1",
+                [&current.id],
+                |row| row.get(0),
+            )
+            .expect("count revisions");
+        assert_eq!(revisions, 2);
+        let _ = std::fs::remove_dir_all(paths.root);
+    }
+
+    #[test]
+    fn retention_never_prunes_pins_or_master_and_revalidates_the_preview() {
+        let (paths, current) = retention_fixture("retention-protected");
+        let plan = propose_retention_plan_after_dashboard_auth(&paths, "personal", 365, 1)
+            .expect("preview");
+        assert_eq!(plan.candidate_count, 1);
+        pin_node_after_dashboard_auth(&paths, "personal", &current.id, "retain history")
+            .expect("pin");
+        assert!(matches!(
+            apply_retention_plan_after_dashboard_auth(
+                &paths,
+                "personal",
+                &plan.id,
+                &plan.expected_hash
+            ),
+            Err(LkeError::Conflict(_))
+        ));
+        assert!(matches!(
+            propose_retention_plan_after_dashboard_auth(&paths, "master", 365, 1),
+            Err(LkeError::Forbidden(_))
+        ));
+        let _ = std::fs::remove_dir_all(paths.root);
     }
 
     #[test]

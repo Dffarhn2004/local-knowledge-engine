@@ -29,7 +29,7 @@ Implementation status on the current feature branch: implemented tools are `reso
 | record_feedback | project_id,node_id,revision,useful,reason?,idempotency_key | feedback status; does not change truth |
 | get_memory_stats | project_id | scoped counts, open conflicts and compactions, pins, feedback, sessions, and quota |
 
-Owner-only destructive operations (purge, restore, credential issuance, global promotion, conflict approval) are CLI/dashboard only for first release, not agent tools. An agent cannot approve its own disputed semantic proposal by default.
+Owner-only maintenance and destructive operations (retention preview/apply, purge, restore, credential issuance, global promotion, conflict approval) are CLI/dashboard only for first release, not agent tools. Retention apply requires an owner-authenticated preview hash, revalidates the exact candidate set, skips pinned or referenced revisions, excludes Master, and creates a verified backup before deletion. An agent cannot approve its own disputed semantic proposal by default.
 
 ## 3. Example request and result
 ```json
