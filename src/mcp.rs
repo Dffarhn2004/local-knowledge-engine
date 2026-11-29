@@ -1151,6 +1151,34 @@ impl LkeMcpServer {
                 output.truncated = true;
                 continue;
             }
+            let removed_deferred = output
+                .skill_route
+                .as_mut()
+                .and_then(|route| route.get_mut("deferred"))
+                .and_then(serde_json::Value::as_array_mut)
+                .and_then(Vec::pop)
+                .is_some();
+            if removed_deferred {
+                if let Some(route) = output.skill_route.as_mut() {
+                    route["truncated"] = json!(true);
+                }
+                output.truncated = true;
+                continue;
+            }
+            let removed_conflict = output
+                .skill_route
+                .as_mut()
+                .and_then(|route| route.get_mut("conflicts"))
+                .and_then(serde_json::Value::as_array_mut)
+                .and_then(Vec::pop)
+                .is_some();
+            if removed_conflict {
+                if let Some(route) = output.skill_route.as_mut() {
+                    route["truncated"] = json!(true);
+                }
+                output.truncated = true;
+                continue;
+            }
             if output.items.pop().is_none() {
                 return tool_error(&LkeError::Quota(
                     "one context record exceeds the requested byte budget".into(),
