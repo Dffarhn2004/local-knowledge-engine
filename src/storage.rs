@@ -5549,7 +5549,7 @@ fn activate_master_import_in_transaction(
         "INSERT INTO master_pack_activation_history(
             import_id,pack_id,version,manifest_sha256,event_type,created_at
          ) VALUES(?1,?2,?3,?4,'activated',?5)",
-        rusqlite::params![import_id,pack_id,version,manifest_sha256,at],
+        rusqlite::params![import_id, pack_id, version, manifest_sha256, at],
     )?;
     audit(
         transaction,
@@ -5663,7 +5663,7 @@ pub fn rollback_master_import_after_dashboard_auth(
             "INSERT INTO master_pack_activation_history(
                 import_id,pack_id,version,manifest_sha256,event_type,created_at
              ) VALUES(?1,?2,?3,?4,'rolled_back',?5)",
-            rusqlite::params![import_id,pack_id,version,expected_manifest_sha256,at],
+            rusqlite::params![import_id, pack_id, version, expected_manifest_sha256, at],
         )?;
         audit(
             &transaction,
@@ -5705,7 +5705,7 @@ pub fn rollback_master_import_after_dashboard_auth(
             "INSERT INTO master_pack_activation_history(
                 import_id,pack_id,version,manifest_sha256,event_type,created_at
              ) VALUES(?1,?2,?3,?4,'disabled',?5)",
-            rusqlite::params![import_id,pack_id,version,expected_manifest_sha256,at],
+            rusqlite::params![import_id, pack_id, version, expected_manifest_sha256, at],
         )?;
         audit(
             &transaction,
