@@ -7732,4 +7732,116 @@ mod tests {
         assert!(matches!(duplicate, Err(LkeError::Conflict(_))));
         let _ = std::fs::remove_dir_all(paths.root);
     }
+
+    #[test]
+    fn external_skill_activation_keeps_baseline_and_rolls_back_to_prior_version() {
+        let paths = fixture("import-lifecycle");
+        init(&paths).expect("initialize");
+        let seed_hash = crate::seed::validate_embedded()
+            .expect("embedded seed")
+            .manifest_sha256;
+        approve_bundled_skills_after_dashboard_auth(&paths, &seed_hash)
+            .expect("activate reviewed original starter");
+
+        let first = sample_master_import();
+        let staged_first =
+            stage_master_import_after_dashboard_auth(&paths, &first).expect("stage v1");
+        let first_id = staged_first["import_id"].as_str().expect("v1 import ID");
+        let first_hash = staged_first["manifest_sha256"].as_str().expect("v1 hash");
+        review_master_import_after_dashboard_auth(
+            &paths,
+            first_id,
+            first_hash,
+            "approve",
+            true,
+            Some("Verified upstream source and MIT license"),
+        )
+        .expect("review v1 license");
+        assert!(matches!(
+            activate_master_import_after_dashboard_auth(&paths, first_id, &"0".repeat(64)),
+            Err(LkeError::Conflict(_))
+        ));
+        activate_master_import_after_dashboard_auth(&paths, first_id, first_hash)
+            .expect("activate v1");
+        assert_eq!(master_counts(&paths).expect("active count").3, 16);
+
+        let routed_v1 = route_skills(
+            &paths,
+            "personal",
+            "Debugging a failing MCP test",
+            Some("Rust"),
+            Some("debug"),
+            3,
+            8192,
+        )
+        .expect("route v1");
+        let selected_v1 = routed_v1["selected"].as_array().expect("selected skills");
+        let imported_v1 = selected_v1
+            .iter()
+            .find(|skill| skill["key"] == "external-pack::debugging.systematic")
+            .expect("external v1 selected");
+        assert_eq!(imported_v1["license_state"], "owner_reviewed");
+        assert_eq!(imported_v1["license_identifier"], "MIT");
+
+        let mut second = first.clone();
+        second.version = "2.0.0".into();
+        second.skills[0].content_markdown =
+            "# Systematic debugging v2\n\nCapture the failing test and isolate one regression.".into();
+        let staged_second =
+            stage_master_import_after_dashboard_auth(&paths, &second).expect("stage v2");
+        let second_id = staged_second["import_id"].as_str().expect("v2 import ID");
+        let second_hash = staged_second["manifest_sha256"].as_str().expect("v2 hash");
+        review_master_import_after_dashboard_auth(
+            &paths,
+            second_id,
+            second_hash,
+            "approve",
+            true,
+            Some("Verified new immutable version and license"),
+        )
+        .expect("review v2 license");
+        activate_master_import_after_dashboard_auth(&paths, second_id, second_hash)
+            .expect("activate v2");
+        assert_eq!(master_counts(&paths).expect("v2 active count").3, 16);
+        assert_eq!(
+            get_master_import_after_dashboard_auth(&paths, first_id).expect("v1 state")["status"],
+            "approved_pending_activation"
+        );
+
+        let rollback = rollback_master_import_after_dashboard_auth(&paths, second_id, second_hash)
+            .expect("rollback to v1");
+        assert_eq!(rollback["active_version"], "1.0.0");
+        assert_eq!(
+            get_master_import_after_dashboard_auth(&paths, first_id).expect("restored v1")["status"],
+            "activated"
+        );
+        assert_eq!(
+            get_master_import_after_dashboard_auth(&paths, second_id).expect("rolled v2")["status"],
+            "approved_pending_activation"
+        );
+        let routed_after_rollback = route_skills(
+            &paths,
+            "personal",
+            "Debugging a failing MCP test",
+            Some("Rust"),
+            Some("debug"),
+            3,
+            8192,
+        )
+        .expect("route after rollback");
+        assert!(
+            routed_after_rollback["selected"]
+                .as_array()
+                .expect("selected after rollback")
+                .iter()
+                .any(|skill| skill["revision"] == "1.0.0")
+        );
+
+        let no_prior = rollback_master_import_after_dashboard_auth(&paths, first_id, first_hash)
+            .expect("disable first imported version");
+        assert_eq!(no_prior["active"], false);
+        assert_eq!(master_counts(&paths).expect("starter remains active").3, 15);
+        let _ = std::fs::remove_dir_all(paths.root);
+    }
+
 }
