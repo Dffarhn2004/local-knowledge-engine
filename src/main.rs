@@ -92,7 +92,9 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                     Some("--write") => true,
                     None => false,
                     Some(value) => {
-                        return Err(error::LkeError::Input(format!("unexpected argument {value}")));
+                        return Err(error::LkeError::Input(format!(
+                            "unexpected argument {value}"
+                        )));
                     }
                 };
                 let mut token = Vec::new();
@@ -104,7 +106,9 @@ fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError> {
                     .map_err(|_| error::LkeError::Input("agent credential must be UTF-8".into()))?;
                 let auth = storage::authorize_agent(&paths::DataPaths::resolve()?, token.trim())?;
                 if !storage::agent_has_scope(&auth, &scope, write) {
-                    return Err(error::LkeError::Input("agent is not authorized for requested scope".into()));
+                    return Err(error::LkeError::Input(
+                        "agent is not authorized for requested scope".into(),
+                    ));
                 }
                 println!(
                     "authorized agent={} scope={} access={}",
