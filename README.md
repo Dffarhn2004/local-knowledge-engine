@@ -1,56 +1,59 @@
 # Local Knowledge Engine (LKE)
 
-A local-first, self-evolving knowledge graph and shared memory engine for heterogeneous AI coding agents, written in Rust. One native process, one embedded database, one canonical knowledge store for Cursor, Codex and Claude Code. No required cloud service, separate database, paid API, Node.js runtime or Docker.
+LKE is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback.
 
-**Status:** specification only; implementation and benchmark results do not yet exist. Windows 11 x64 is the first supported platform.
+## Status
 
-## Read before implementing
+This is an active development branch, not a production release. Work is isolated on `codex/phase-0-bootstrap`; `main` is unchanged. CI verifies Linux and Windows builds, but actual Cursor, Codex, Claude Code, and browser smoke tests have not yet been recorded. Do not use it with important project data until the backup, security, and client-compatibility gates are complete.
 
-- [AGENTS.md](AGENTS.md): canonical agent instructions and quality gates.
-- [PRD](PRD.md): requirements, scope and acceptance criteria.
-- [Architecture](ARCHITECTURE.md): process, modules, storage and deployment.
-- [Knowledge graph](KNOWLEDGE_GRAPH.md): graph model, schema and retrieval.
-- [Memory lifecycle](MEMORY_LIFECYCLE.md): ingestion, compaction, versioning, retention.
-- [MCP specification](MCP_SPEC.md): tools, sessions, client integration and error contracts.
-- [Security](SECURITY.md): threat model and privacy controls.
-- [Benchmarks](BENCHMARKS.md): reproducible measurement targets.
-- [Roadmap](ROADMAP.md): phased implementation, verification and release.
-- [Decision log](docs/ADR.md): initial architectural decisions.
+## Implemented
 
-## Intended workflow
+- Offline initialization, seed validation, doctor checks, and versioned SQLite migrations.
+- Personal and project scopes, registered worktrees, agent credentials and per-scope grants.
+- Evidence-backed memory revisions, search, bounded graph traversal, sessions, checkpoints, and handovers.
+- Authenticated loopback MCP and an embedded owner dashboard.
+- Conflict review, owner pins, scoped feedback, bounded compaction with CAS undo, and owner-triggered retention with verified backups.
+- An original 15-skill starter pack that remains inactive until the owner explicitly reviews and activates its exact manifest.
+- Deterministic, byte-bounded skill routing. Optional `get_project_context.include_skills` requires a separate Master read grant.
+- Owner-only external skill import preview and quarantine. Imported Markdown is size/path checked, never fetched or executed, and requires separate license review, activation, and version rollback.
 
-1. Agent opens a repository and resolves its project scope.
-2. Agent retrieves relevant, bounded context (not a full memory dump).
-3. Agent performs the requested task and validates the result.
-4. Agent records durable facts, evidence, decisions and a compact handover.
-5. LKE consolidates duplicates, tracks conflicting or superseded facts and maintains storage budgets.
-6. Another agent retrieves the latest valid knowledge and continues.
+## Build and start
 
-## Quickstart
+Use the locked Rust toolchain listed in `rust-toolchain.toml`.
 
 ```powershell
-cargo build --release --locked
-.\target\release\lke.exe init
-.\target\release\lke.exe doctor
-.\target\release\lke.exe serve
+cargo run --locked -- validate-seeds
+cargo run --locked -- init
+cargo run --locked -- doctor
+cargo run --locked -- serve
 ```
 
-The local dashboard is served at http://127.0.0.1:7890/ and the MCP endpoint is http://127.0.0.1:7890/mcp (authenticated). The dashboard, storage and MCP server compile and pass automated Linux/Windows CI; actual Cursor, Codex, Claude Code, and browser compatibility still need smoke testing. The database belongs in the user's local application data directory, never in Git. The dashboard is served by the Rust binary with embedded assets.
+The first `init` prints the owner token once. Keep it private. The local dashboard and MCP endpoint bind to loopback; the dashboard is at [http://127.0.0.1:7890/](http://127.0.0.1:7890/).
 
-The engine is local, but cloud-based coding agents may send retrieved context to their respective providers. No claim of offline inference, automatic capture of all chat histories, or identical reasoning across models is made.
+Register a project before granting an agent access:
 
-## Development
+```powershell
+cargo run --locked -- project register "C:\path\to\project" "My Project"
+cargo run --locked -- project list
+cargo run --locked -- agent add <project-scope-uuid> "codex"
+```
 
-Follow the phase gates in ROADMAP.md. Do not implement later phases until prerequisites pass. Use fixtures, not real client data. The first deliverable is a working, bounded, secure graph store and MCP integration, not a demo dashboard with fake data.
+The agent credential is shown once. Store it in the client’s secret mechanism; LKE does not edit Cursor, Codex, or Claude Code configuration automatically. See [MCP_SPEC.md](MCP_SPEC.md) for the current transport contract and [docs/OPERATIONS.md](docs/OPERATIONS.md) for local operation.
 
-The repository is public and its license remains undecided. Public availability does not grant reuse permission. Do not publish release artifacts or claim third-party pack compatibility before the license, security, and release gates are complete.
+## External skill import
 
-## Master Brain extension (v0.2)
-- [Master Brain](MASTER_BRAIN.md): protected initial skills and four knowledge planes.
-- [Skill Engine](SKILL_ENGINE.md): import, versioning, routing, quotas, data model.
-- [Skill MCP](SKILL_MCP.md): skill tool and owner API contracts.
-- [Skill catalog A-J](SKILL_CATALOG.md): 305 planned topics and upstream candidates.
-- [Seed manifests](seeds/README.md): 15 original text-only starter skills and machine-readable catalog.
-- [Implementation handoff](docs/IMPLEMENTATION_HANDOFF.md): next-agent entry point.
+Use the owner dashboard’s **External skill quarantine** panel. The manifest format and exact checks are documented in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md), with a synthetic example in [docs/examples/external-skill-pack-v1.json](docs/examples/external-skill-pack-v1.json). Validation is read-only. Staging only creates a bounded quarantine record; review and activation are separate owner actions.
 
-The offline seed catalog and local memory engine are present. The dashboard can review and explicitly activate the 15 original starter skills; fresh init leaves them inactive. No external pack has been downloaded or approved, and client compatibility is unverified. See the v0.2 roadmap extension.
+The repository’s 305 catalog entries are planned topics, not installed or endorsed skills. The example pack is not seeded by `lke init`.
+
+## Project documents
+
+- [AGENTS.md](AGENTS.md): repository instructions and engineering gates.
+- [PRD.md](PRD.md): functional requirements and acceptance criteria.
+- [ARCHITECTURE.md](ARCHITECTURE.md): runtime, storage, security boundaries, and limits.
+- [MASTER_BRAIN.md](MASTER_BRAIN.md): knowledge planes and Master Brain requirements.
+- [SKILL_ENGINE.md](SKILL_ENGINE.md): skill registry, routing, lifecycle, and import contract.
+- [MCP_SPEC.md](MCP_SPEC.md): MCP tools and client setup.
+- [SECURITY.md](SECURITY.md): threat model and defensive controls.
+- [ROADMAP.md](ROADMAP.md): implementation phases and release gates.
+- [docs/PROGRESS.md](docs/PROGRESS.md): implemented slices, CI evidence, and remaining work.
