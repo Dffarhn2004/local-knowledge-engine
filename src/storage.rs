@@ -208,6 +208,22 @@ pub struct CompactionPlan {
     pub created_by: String,
 }
 
+#[derive(Debug)]
+struct CompactionPlanRow {
+    scope_id: String,
+    node_id: String,
+    expected_revision: i64,
+    input_revisions_json: String,
+    proposed_title: String,
+    proposed_content: String,
+    expected_hash: String,
+    state: String,
+    expires_at: i64,
+    created_by: String,
+    created_at: i64,
+    plan_id: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct CompactionOperation {
     pub id: String,
@@ -1980,20 +1996,7 @@ pub fn apply_compaction_after_dashboard_auth(
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let plan_data: Option<(
-        String,
-        String,
-        i64,
-        String,
-        String,
-        String,
-        String,
-        String,
-        i64,
-        String,
-        i64,
-        String,
-    )> = transaction
+    let plan_data: Option<CompactionPlanRow> = transaction
         .query_row(
             "SELECT scope_id,node_id,expected_revision,input_revisions_json,
                 proposed_title,proposed_content,expected_hash,state,expires_at,
@@ -2001,37 +2004,37 @@ pub fn apply_compaction_after_dashboard_auth(
          FROM compaction_plans WHERE scope_id=?1 AND plan_id=?2",
             rusqlite::params![scope_id, plan_id],
             |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                    row.get(7)?,
-                    row.get(8)?,
-                    row.get(9)?,
-                    row.get(10)?,
-                    row.get(11)?,
-                ))
+                Ok(CompactionPlanRow {
+                    scope_id: row.get(0)?,
+                    node_id: row.get(1)?,
+                    expected_revision: row.get(2)?,
+                    input_revisions_json: row.get(3)?,
+                    proposed_title: row.get(4)?,
+                    proposed_content: row.get(5)?,
+                    expected_hash: row.get(6)?,
+                    state: row.get(7)?,
+                    expires_at: row.get(8)?,
+                    created_by: row.get(9)?,
+                    created_at: row.get(10)?,
+                    plan_id: row.get(11)?,
+                })
             },
         )
         .optional()?;
-    let (
-        plan_scope,
+    let CompactionPlanRow {
+        scope_id: plan_scope,
         node_id,
         expected_revision,
-        input_json,
+        input_revisions_json: input_json,
         proposed_title,
         proposed_content,
-        stored_hash,
+        expected_hash: stored_hash,
         state,
         expires_at,
-        _created_by,
-        _created_at,
-        _plan_id,
-    ) = plan_data.ok_or_else(|| LkeError::NotFound("compaction plan not found".into()))?;
+        created_by: _created_by,
+        created_at: _created_at,
+        plan_id: _plan_id,
+    } = plan_data.ok_or_else(|| LkeError::NotFound("compaction plan not found".into()))?;
     if state != "proposed" {
         return Err(LkeError::Conflict(
             "compaction plan is no longer pending".into(),
@@ -2090,7 +2093,7 @@ pub fn apply_compaction_after_dashboard_auth(
             },
         )
         .optional()?;
-    let (key, _kind, current_revision, current_title, current_content, current_state) =
+    let (_key, _kind, current_revision, current_title, current_content, current_state) =
         current.ok_or_else(|| LkeError::NotFound("compaction node not found".into()))?;
     if current_revision != expected_revision || current_state != "active" {
         return Err(LkeError::Conflict(
