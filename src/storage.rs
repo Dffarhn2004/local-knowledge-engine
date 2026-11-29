@@ -110,6 +110,28 @@ pub struct SessionEnd {
     pub state: String,
     pub closed_at: i64,
 }
+#[derive(Debug, Clone)]
+pub struct RelationWrite {
+    pub scope: String,
+    pub source: String,
+    pub target: String,
+    pub relation: String,
+    pub source_ref: String,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionEndRequest {
+    pub scope_id: String,
+    pub session_id: String,
+    pub expected_sequence: i64,
+    pub summary: serde_json::Value,
+    pub state: String,
+    pub idempotency_key: String,
+}
+
+type HandoverRow = (String, String, Option<String>, Option<String>, String, i64);
+
 
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -1072,13 +1094,22 @@ pub fn session_checkpoint(
 pub fn session_end(
     p: &DataPaths,
     agent_id: &str,
-    scope_id: &str,
-    session_id: &str,
-    expected_sequence: i64,
-    summary: &serde_json::Value,
-    state: &str,
-    idempotency_key: &str,
+    request: SessionEndRequest,
 ) -> Result<SessionEnd, LkeError> {
+    let SessionEndRequest {
+        scope_id,
+        session_id,
+        expected_sequence,
+        summary,
+        state,
+        idempotency_key,
+    } = request;
+    let (scope_id, session_id, state, idempotency_key) = (
+        scope_id.as_str(),
+        session_id.as_str(),
+        state.as_str(),
+        idempotency_key.as_str(),
+    );
     validate_session_actor_scope(agent_id, scope_id)?;
     if session_id.trim().is_empty()
         || session_id.len() > 64
@@ -1087,7 +1118,7 @@ pub fn session_end(
     {
         return Err(LkeError::Input("invalid session end metadata".into()));
     }
-    let summary_json = validate_session_summary(summary)?;
+    let summary_json = validate_session_summary(&summary)?;
     validate_idempotency_key(idempotency_key)?;
     let payload = serde_json::json!({
         "operation":"session_end","scope_id":scope_id,"session_id":session_id,
@@ -1104,9 +1135,7 @@ pub fn session_end(
     }
     let session = session_by_id(&transaction, scope_id, session_id)?;
     if session.agent_id != agent_id {
-        return Err(LkeError::Forbidden(
-            "session belongs to another agent".into(),
-        ));
+        return Err(LkeError::Forbidden("session belongs to another agent".into()));
     }
     if session.status != "active" || session.latest_sequence != expected_sequence {
         return Err(LkeError::Conflict(
@@ -1153,9 +1182,7 @@ pub fn session_end(
         ],
     )?;
     if changed != 1 {
-        return Err(LkeError::Conflict(
-            "session end compare-and-swap failed".into(),
-        ));
+        return Err(LkeError::Conflict("session end compare-and-swap failed".into()));
     }
     let result = SessionEnd {
         session_id: session_id.into(),
@@ -1199,7 +1226,7 @@ pub fn get_handover(
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
     ensure_agent_grant_tx(&transaction, agent_id, scope_id, false)?;
-    let row: Option<(String, String, Option<String>, Option<String>, String, i64)> = transaction
+    let row: Option<HandoverRow> = transaction
         .query_row(
             "SELECT id,summary_json,branch,commit_sha,state,created_at
              FROM handovers WHERE scope_id=?1 AND session_id=?2
@@ -1514,10 +1541,12 @@ pub fn memory_details(
         let (kind, verified, source) = row?;
         node_type.get_or_insert(kind);
         verification.get_or_insert(verified);
-        if let Some(source) = source {
-            if safe_evidence_ref(&source) && !sources.contains(&source) && sources.len() < 20 {
-                sources.push(source);
-            }
+        if let Some(source) = source
+            && safe_evidence_ref(&source)
+            && !sources.contains(&source)
+            && sources.len() < 20
+        {
+            sources.push(source);
         }
     }
     Ok(MemoryDetails {
@@ -1658,25 +1687,27 @@ pub fn relate(
     relate_as(
         p,
         "owner-cli",
-        scope,
-        source,
-        target,
-        relation,
-        source_ref,
-        &key,
+        RelationWrite {
+            scope: scope.into(),
+            source: source.into(),
+            target: target.into(),
+            relation: relation.into(),
+            source_ref: source_ref.into(),
+            idempotency_key: key,
+        },
     )
 }
 
-pub fn relate_as(
-    p: &DataPaths,
-    actor: &str,
-    scope: &str,
-    source: &str,
-    target: &str,
-    relation: &str,
-    source_ref: &str,
-    idempotency_key: &str,
-) -> Result<String, LkeError> {
+pub fn relate_as(p: &DataPaths, actor: &str, input: RelationWrite) -> Result<String, LkeError> {
+    let RelationWrite { scope, source, target, relation, source_ref, idempotency_key } = input;
+    let (scope, source, target, relation, source_ref, idempotency_key) = (
+        scope.as_str(),
+        source.as_str(),
+        target.as_str(),
+        relation.as_str(),
+        source_ref.as_str(),
+        idempotency_key.as_str(),
+    );
     const RELATIONS: &[&str] = &[
         "contains",
         "uses",
@@ -2385,12 +2416,14 @@ mod tests {
         let end = session_end(
             &p,
             &first_agent.agent_id,
-            &project.scope,
-            &session.id,
-            5,
-            &serde_json::json!({"done":["all"],"next":["review"]}),
-            "partial",
-            "session-end-1",
+            SessionEndRequest {
+                scope_id: project.scope.clone(),
+                session_id: session.id.clone(),
+                expected_sequence: 5,
+                summary: serde_json::json!({"done":["all"],"next":["review"]}),
+                state: "partial".into(),
+                idempotency_key: "session-end-1".into(),
+            },
         )
         .expect("end");
         assert_eq!(end.sequence, 6);
@@ -2401,12 +2434,14 @@ mod tests {
         let replay_end = session_end(
             &p,
             &first_agent.agent_id,
-            &project.scope,
-            &session.id,
-            5,
-            &serde_json::json!({"done":["all"],"next":["review"]}),
-            "partial",
-            "session-end-1",
+            SessionEndRequest {
+                scope_id: project.scope.clone(),
+                session_id: session.id.clone(),
+                expected_sequence: 5,
+                summary: serde_json::json!({"done":["all"],"next":["review"]}),
+                state: "partial".into(),
+                idempotency_key: "session-end-1".into(),
+            },
         )
         .expect("idempotent end");
         assert_eq!(replay_end.handover_id, end.handover_id);

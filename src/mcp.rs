@@ -114,6 +114,48 @@ struct ProjectContextInput {
     request_id: Option<String>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SessionStartInput {
+    project_id: String,
+    goal: String,
+    branch: Option<String>,
+    commit_sha: Option<String>,
+    idempotency_key: String,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SessionCheckpointInput {
+    project_id: String,
+    session_id: String,
+    expected_sequence: i64,
+    summary: serde_json::Value,
+    idempotency_key: String,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SessionEndInput {
+    project_id: String,
+    session_id: String,
+    expected_sequence: i64,
+    summary: serde_json::Value,
+    state: String,
+    idempotency_key: String,
+    request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct HandoverInput {
+    project_id: String,
+    session_id: String,
+    request_id: Option<String>,
+}
+
 #[derive(Serialize)]
 struct ProjectContextOutput {
     schema_version: u8,
@@ -299,12 +341,14 @@ impl LkeMcpServer {
         match storage::relate_as(
             &self.paths,
             &self.auth.agent_id,
-            &input.project_id,
-            &input.source_id,
-            &input.target_id,
-            &input.relation,
-            &input.evidence_ref,
-            &input.idempotency_key,
+            storage::RelationWrite {
+                scope: input.project_id,
+                source: input.source_id,
+                target: input.target_id,
+                relation: input.relation,
+                source_ref: input.evidence_ref,
+                idempotency_key: input.idempotency_key,
+            },
         ) {
             Ok(edge_id) => success(
                 json!({"edge_id": edge_id, "status": "created_or_existing","request_id":input.request_id}),
@@ -325,6 +369,118 @@ impl LkeMcpServer {
         }
         match storage::master_search(&self.paths, &input.query) {
             Ok(items) => success(json!({"items": items,"request_id":input.request_id})),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Start a scoped agent session with branch and commit metadata.")]
+    fn start_session(&self, Parameters(input): Parameters<SessionStartInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        match storage::session_start(
+            &self.paths,
+            &self.auth.agent_id,
+            &input.project_id,
+            &input.goal,
+            input.branch.as_deref(),
+            input.commit_sha.as_deref(),
+            &input.idempotency_key,
+        ) {
+            Ok(session) => success(json!({
+                "schema_version": 1,
+                "session_id": session.id,
+                "status": session.status,
+                "latest_sequence": session.latest_sequence,
+                "goal": session.goal,
+                "branch": session.branch,
+                "commit_sha": session.commit_sha,
+                "request_id": input.request_id
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Append a bounded checkpoint using a sequence compare-and-swap.")]
+    fn checkpoint_session(
+        &self,
+        Parameters(input): Parameters<SessionCheckpointInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        match storage::session_checkpoint(
+            &self.paths,
+            &self.auth.agent_id,
+            &input.project_id,
+            &input.session_id,
+            input.expected_sequence,
+            &input.summary,
+            &input.idempotency_key,
+        ) {
+            Ok(checkpoint) => success(json!({
+                "schema_version": 1,
+                "checkpoint_id": checkpoint.id,
+                "session_id": checkpoint.session_id,
+                "sequence": checkpoint.sequence,
+                "created_at": checkpoint.created_at,
+                "request_id": input.request_id
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Close a session atomically and create a bounded handover.")]
+    fn end_session(&self, Parameters(input): Parameters<SessionEndInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, true) {
+            return tool_error(&error);
+        }
+        let request = storage::SessionEndRequest {
+            scope_id: input.project_id,
+            session_id: input.session_id,
+            expected_sequence: input.expected_sequence,
+            summary: input.summary,
+            state: input.state,
+            idempotency_key: input.idempotency_key,
+        };
+        match storage::session_end(&self.paths, &self.auth.agent_id, request) {
+            Ok(result) => success(json!({
+                "schema_version": 1,
+                "result": result,
+                "request_id": input.request_id
+            })),
+            Err(error) => tool_error(&error),
+        }
+    }
+
+    #[tool(description = "Read the latest handover visible to an agent in the project scope.")]
+    fn get_handover(&self, Parameters(input): Parameters<HandoverInput>) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        match storage::get_handover(
+            &self.paths,
+            &self.auth.agent_id,
+            &input.project_id,
+            &input.session_id,
+        ) {
+            Ok(handover) => success(json!({
+                "schema_version": 1,
+                "handover": handover,
+                "request_id": input.request_id
+            })),
             Err(error) => tool_error(&error),
         }
     }
