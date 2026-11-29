@@ -132,7 +132,6 @@ pub struct SessionEndRequest {
 
 type HandoverRow = (String, String, Option<String>, Option<String>, String, i64);
 
-
 fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1135,7 +1134,9 @@ pub fn session_end(
     }
     let session = session_by_id(&transaction, scope_id, session_id)?;
     if session.agent_id != agent_id {
-        return Err(LkeError::Forbidden("session belongs to another agent".into()));
+        return Err(LkeError::Forbidden(
+            "session belongs to another agent".into(),
+        ));
     }
     if session.status != "active" || session.latest_sequence != expected_sequence {
         return Err(LkeError::Conflict(
@@ -1182,7 +1183,9 @@ pub fn session_end(
         ],
     )?;
     if changed != 1 {
-        return Err(LkeError::Conflict("session end compare-and-swap failed".into()));
+        return Err(LkeError::Conflict(
+            "session end compare-and-swap failed".into(),
+        ));
     }
     let result = SessionEnd {
         session_id: session_id.into(),
@@ -1699,7 +1702,14 @@ pub fn relate(
 }
 
 pub fn relate_as(p: &DataPaths, actor: &str, input: RelationWrite) -> Result<String, LkeError> {
-    let RelationWrite { scope, source, target, relation, source_ref, idempotency_key } = input;
+    let RelationWrite {
+        scope,
+        source,
+        target,
+        relation,
+        source_ref,
+        idempotency_key,
+    } = input;
     let (scope, source, target, relation, source_ref, idempotency_key) = (
         scope.as_str(),
         source.as_str(),
