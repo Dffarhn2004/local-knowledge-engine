@@ -1618,9 +1618,13 @@ pub fn propose_compaction(
         || proposed_title.len() > 512
         || proposed_content.is_empty()
         || proposed_content.len() > 16_384
-        || [node_id.as_str(), proposed_title.as_str(), proposed_content.as_str()]
-            .iter()
-            .any(|value| value.as_bytes().contains(&0) || sensitive(value))
+        || [
+            node_id.as_str(),
+            proposed_title.as_str(),
+            proposed_content.as_str(),
+        ]
+        .iter()
+        .any(|value| value.as_bytes().contains(&0) || sensitive(value))
     {
         return Err(LkeError::Input("invalid compaction proposal".into()));
     }
@@ -1646,23 +1650,27 @@ pub fn propose_compaction(
         return Ok(existing);
     }
     let plane: Option<String> = transaction
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [&scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [&scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     if plane.as_deref() == Some("master") || plane.is_none() {
-        return Err(LkeError::Forbidden("compaction requires a writable memory scope".into()));
+        return Err(LkeError::Forbidden(
+            "compaction requires a writable memory scope".into(),
+        ));
     }
     let at = now()?;
     transaction.execute(
         "UPDATE compaction_plans SET state='expired'
          WHERE scope_id=?1 AND state='proposed' AND expires_at<=?2",
-        rusqlite::params![scope_id,at],
+        rusqlite::params![scope_id, at],
     )?;
     let current: Option<(i64, String, String, String)> = transaction
         .query_row(
             "SELECT revision,title,content,state FROM node_revisions
              WHERE scope_id=?1 AND node_id=?2 AND is_current=1",
-            rusqlite::params![scope_id,node_id],
-            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+            rusqlite::params![scope_id, node_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?;
     let (current_revision, current_title, current_content, current_state) =
@@ -1673,26 +1681,34 @@ pub fn propose_compaction(
         )));
     }
     if current_state != "active" {
-        return Err(LkeError::Conflict("only an active, undisputed node can be compacted".into()));
+        return Err(LkeError::Conflict(
+            "only an active, undisputed node can be compacted".into(),
+        ));
     }
     if current_title == proposed_title && current_content == proposed_content {
-        return Err(LkeError::Input("compaction proposal does not change the current assertion".into()));
+        return Err(LkeError::Input(
+            "compaction proposal does not change the current assertion".into(),
+        ));
     }
     let pinned: i64 = transaction.query_row(
         "SELECT EXISTS(SELECT 1 FROM memory_pins WHERE scope_id=?1 AND node_id=?2)",
-        rusqlite::params![scope_id,node_id],
+        rusqlite::params![scope_id, node_id],
         |row| row.get(0),
     )?;
     if pinned == 1 {
-        return Err(LkeError::Conflict("pinned memory cannot be compacted automatically".into()));
+        return Err(LkeError::Conflict(
+            "pinned memory cannot be compacted automatically".into(),
+        ));
     }
     let conflicts: i64 = transaction.query_row(
         "SELECT count(*) FROM conflicts WHERE scope_id=?1 AND node_id=?2 AND state='open'",
-        rusqlite::params![scope_id,node_id],
+        rusqlite::params![scope_id, node_id],
         |row| row.get(0),
     )?;
     if conflicts != 0 {
-        return Err(LkeError::Conflict("memory with open conflicts cannot be compacted".into()));
+        return Err(LkeError::Conflict(
+            "memory with open conflicts cannot be compacted".into(),
+        ));
     }
     for revision in &input_revisions {
         let exists: i64 = transaction.query_row(
@@ -1701,7 +1717,9 @@ pub fn propose_compaction(
             |row| row.get(0),
         )?;
         if exists != 1 {
-            return Err(LkeError::Input("compaction input revisions must belong to the same node and scope".into()));
+            return Err(LkeError::Input(
+                "compaction input revisions must belong to the same node and scope".into(),
+            ));
         }
     }
     let pending: i64 = transaction.query_row(
@@ -1710,7 +1728,9 @@ pub fn propose_compaction(
         |row| row.get(0),
     )?;
     if pending >= 100 {
-        return Err(LkeError::Quota("scope compaction plan limit reached".into()));
+        return Err(LkeError::Quota(
+            "scope compaction plan limit reached".into(),
+        ));
     }
     let total_plans: i64 = transaction.query_row(
         "SELECT count(*) FROM compaction_plans WHERE scope_id=?1",
@@ -1718,7 +1738,9 @@ pub fn propose_compaction(
         |row| row.get(0),
     )?;
     if total_plans >= 10_000 {
-        return Err(LkeError::Quota("scope compaction history limit reached".into()));
+        return Err(LkeError::Quota(
+            "scope compaction history limit reached".into(),
+        ));
     }
     check_quota(
         &transaction,
@@ -1750,8 +1772,17 @@ pub fn propose_compaction(
             created_at,created_by
          ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'proposed',?9,?10,?11)",
         rusqlite::params![
-            id,&scope_id,&node_id,expected_revision,input_json,&proposed_title,
-            &proposed_content,payload_hash,expires_at,at,agent_id
+            id,
+            &scope_id,
+            &node_id,
+            expected_revision,
+            input_json,
+            &proposed_title,
+            &proposed_content,
+            payload_hash,
+            expires_at,
+            at,
+            agent_id
         ],
     )?;
     idempotency_store(
@@ -1798,30 +1829,37 @@ pub fn list_compaction_plans(
          WHERE scope_id=?1 AND state='proposed' AND expires_at>?2
          ORDER BY created_at,plan_id LIMIT ?3",
     )?;
-    let rows = statement.query_map(
-        rusqlite::params![scope_id, now()?, limit as i64],
-        |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, String>(7)?,
-                row.get::<_, String>(8)?,
-                row.get::<_, i64>(9)?,
-                row.get::<_, i64>(10)?,
-                row.get::<_, String>(11)?,
-            ))
-        },
-    )?;
+    let rows = statement.query_map(rusqlite::params![scope_id, now()?, limit as i64], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+            row.get::<_, String>(6)?,
+            row.get::<_, String>(7)?,
+            row.get::<_, String>(8)?,
+            row.get::<_, i64>(9)?,
+            row.get::<_, i64>(10)?,
+            row.get::<_, String>(11)?,
+        ))
+    })?;
     let mut plans = Vec::new();
     for row in rows {
         let (
-            id,scope_id,node_id,expected_revision,input_json,proposed_title,
-            proposed_content,expected_hash,state,expires_at,created_at,created_by
+            id,
+            scope_id,
+            node_id,
+            expected_revision,
+            input_json,
+            proposed_title,
+            proposed_content,
+            expected_hash,
+            state,
+            expires_at,
+            created_at,
+            created_by,
         ) = row?;
         plans.push(CompactionPlan {
             id,
@@ -1856,7 +1894,7 @@ pub fn list_compaction_operations(
          FROM compaction_operations WHERE scope_id=?1
          ORDER BY created_at DESC,operation_id LIMIT ?2",
     )?;
-    let rows = statement.query_map(rusqlite::params![scope_id,limit as i64], |row| {
+    let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
         Ok(CompactionOperation {
             id: row.get(0)?,
             plan_id: row.get(1)?,
@@ -1880,20 +1918,33 @@ pub fn reject_compaction_after_dashboard_auth(
 ) -> Result<(), LkeError> {
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let plan: Option<(String,i64,String)> = transaction.query_row(
-        "SELECT expected_hash,expires_at,node_id FROM compaction_plans
+    let plan: Option<(String, i64, String)> = transaction
+        .query_row(
+            "SELECT expected_hash,expires_at,node_id FROM compaction_plans
          WHERE scope_id=?1 AND plan_id=?2 AND state='proposed'",
-        rusqlite::params![scope_id,plan_id],
-        |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))
-    ).optional()?;
-    let (stored_hash,expires_at,node_id)=plan.ok_or_else(||LkeError::NotFound("pending compaction plan not found".into()))?;
-    if stored_hash!=expected_hash {
+            rusqlite::params![scope_id, plan_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (stored_hash, expires_at, node_id) =
+        plan.ok_or_else(|| LkeError::NotFound("pending compaction plan not found".into()))?;
+    if stored_hash != expected_hash {
         return Err(LkeError::Conflict("compaction plan hash changed".into()));
     }
-    let at=now()?;
-    if expires_at<=at {
-        transaction.execute("UPDATE compaction_plans SET state='expired' WHERE scope_id=?1 AND plan_id=?2",rusqlite::params![scope_id,plan_id])?;
-        audit(&transaction,scope_id,"compaction.expire",plan_id,at,"{}")?;
+    let at = now()?;
+    if expires_at <= at {
+        transaction.execute(
+            "UPDATE compaction_plans SET state='expired' WHERE scope_id=?1 AND plan_id=?2",
+            rusqlite::params![scope_id, plan_id],
+        )?;
+        audit(
+            &transaction,
+            scope_id,
+            "compaction.expire",
+            plan_id,
+            at,
+            "{}",
+        )?;
         transaction.commit()?;
         return Err(LkeError::Conflict("compaction plan expired".into()));
     }
@@ -1901,7 +1952,14 @@ pub fn reject_compaction_after_dashboard_auth(
         "UPDATE compaction_plans SET state='rejected' WHERE scope_id=?1 AND plan_id=?2 AND state='proposed'",
         rusqlite::params![scope_id,plan_id],
     )?;
-    audit(&transaction,scope_id,"compaction.reject",plan_id,at,&serde_json::json!({"node_id":node_id}).to_string())?;
+    audit(
+        &transaction,
+        scope_id,
+        "compaction.reject",
+        plan_id,
+        at,
+        &serde_json::json!({"node_id":node_id}).to_string(),
+    )?;
     transaction.commit()?;
     Ok(())
 }
@@ -1912,188 +1970,356 @@ pub fn apply_compaction_after_dashboard_auth(
     plan_id: &str,
     expected_hash: &str,
 ) -> Result<CompactionOperation, LkeError> {
-    if scope_id.trim().is_empty() || scope_id.len()>128 || plan_id.trim().is_empty() || plan_id.len()>128 || expected_hash.len()!=64 {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || plan_id.trim().is_empty()
+        || plan_id.len() > 128
+        || expected_hash.len() != 64
+    {
         return Err(LkeError::Input("invalid compaction approval".into()));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let plan_data: Option<(String,String,i64,String,String,String,String,String,i64,String,i64,String)> = transaction.query_row(
-        "SELECT scope_id,node_id,expected_revision,input_revisions_json,
+    let plan_data: Option<(
+        String,
+        String,
+        i64,
+        String,
+        String,
+        String,
+        String,
+        String,
+        i64,
+        String,
+        i64,
+        String,
+    )> = transaction
+        .query_row(
+            "SELECT scope_id,node_id,expected_revision,input_revisions_json,
                 proposed_title,proposed_content,expected_hash,state,expires_at,
                 created_by,created_at,plan_id
          FROM compaction_plans WHERE scope_id=?1 AND plan_id=?2",
-        rusqlite::params![scope_id,plan_id],
-        |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?,row.get(8)?,row.get(9)?,row.get(10)?,row.get(11)?))
-    ).optional()?;
-    let (plan_scope,node_id,expected_revision,input_json,proposed_title,proposed_content,stored_hash,state,expires_at,_created_by,_created_at,_plan_id)=plan_data.ok_or_else(||LkeError::NotFound("compaction plan not found".into()))?;
-    if state!="proposed" {
-        return Err(LkeError::Conflict("compaction plan is no longer pending".into()));
+            rusqlite::params![scope_id, plan_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                    row.get(9)?,
+                    row.get(10)?,
+                    row.get(11)?,
+                ))
+            },
+        )
+        .optional()?;
+    let (
+        plan_scope,
+        node_id,
+        expected_revision,
+        input_json,
+        proposed_title,
+        proposed_content,
+        stored_hash,
+        state,
+        expires_at,
+        _created_by,
+        _created_at,
+        _plan_id,
+    ) = plan_data.ok_or_else(|| LkeError::NotFound("compaction plan not found".into()))?;
+    if state != "proposed" {
+        return Err(LkeError::Conflict(
+            "compaction plan is no longer pending".into(),
+        ));
     }
-    if stored_hash!=expected_hash {
+    if stored_hash != expected_hash {
         return Err(LkeError::Conflict("compaction plan hash changed".into()));
     }
-    let input_revisions:Vec<i64>=serde_json::from_str(&input_json)?;
-    if compaction_hash(&plan_scope,&node_id,expected_revision,&input_revisions,&proposed_title,&proposed_content)?!=stored_hash {
-        return Err(LkeError::Integrity("compaction plan content hash mismatch".into()));
+    let input_revisions: Vec<i64> = serde_json::from_str(&input_json)?;
+    if compaction_hash(
+        &plan_scope,
+        &node_id,
+        expected_revision,
+        &input_revisions,
+        &proposed_title,
+        &proposed_content,
+    )? != stored_hash
+    {
+        return Err(LkeError::Integrity(
+            "compaction plan content hash mismatch".into(),
+        ));
     }
-    let at=now()?;
-    if expires_at<=at {
-        transaction.execute("UPDATE compaction_plans SET state='expired' WHERE scope_id=?1 AND plan_id=?2",rusqlite::params![scope_id,plan_id])?;
-        audit(&transaction,scope_id,"compaction.expire",plan_id,at,"{}")?;
+    let at = now()?;
+    if expires_at <= at {
+        transaction.execute(
+            "UPDATE compaction_plans SET state='expired' WHERE scope_id=?1 AND plan_id=?2",
+            rusqlite::params![scope_id, plan_id],
+        )?;
+        audit(
+            &transaction,
+            scope_id,
+            "compaction.expire",
+            plan_id,
+            at,
+            "{}",
+        )?;
         transaction.commit()?;
         return Err(LkeError::Conflict("compaction plan expired".into()));
     }
-    let current:Option<(String,String,i64,String,String,String)>=transaction.query_row(
-        "SELECT n.canonical_key,n.node_type,r.revision,r.title,r.content,r.state
+    let current: Option<(String, String, i64, String, String, String)> = transaction
+        .query_row(
+            "SELECT n.canonical_key,n.node_type,r.revision,r.title,r.content,r.state
          FROM nodes n JOIN node_revisions r
           ON r.scope_id=n.scope_id AND r.node_id=n.id
          WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",
-        rusqlite::params![scope_id,node_id],
-        |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?))
-    ).optional()?;
-    let (key,_kind,current_revision,current_title,current_content,current_state)=current.ok_or_else(||LkeError::NotFound("compaction node not found".into()))?;
-    if current_revision!=expected_revision || current_state!="active" {
-        return Err(LkeError::Conflict("compaction input revision changed".into()));
+            rusqlite::params![scope_id, node_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let (key, _kind, current_revision, current_title, current_content, current_state) =
+        current.ok_or_else(|| LkeError::NotFound("compaction node not found".into()))?;
+    if current_revision != expected_revision || current_state != "active" {
+        return Err(LkeError::Conflict(
+            "compaction input revision changed".into(),
+        ));
     }
-    if current_title==proposed_title && current_content==proposed_content {
-        return Err(LkeError::Conflict("compaction result duplicates current assertion".into()));
+    if current_title == proposed_title && current_content == proposed_content {
+        return Err(LkeError::Conflict(
+            "compaction result duplicates current assertion".into(),
+        ));
     }
-    let pinned:i64=transaction.query_row(
+    let pinned: i64 = transaction.query_row(
         "SELECT EXISTS(SELECT 1 FROM memory_pins WHERE scope_id=?1 AND node_id=?2)",
-        rusqlite::params![scope_id,node_id],|row|row.get(0)
+        rusqlite::params![scope_id, node_id],
+        |row| row.get(0),
     )?;
-    let conflicts:i64=transaction.query_row(
+    let conflicts: i64 = transaction.query_row(
         "SELECT count(*) FROM conflicts WHERE scope_id=?1 AND node_id=?2 AND state='open'",
-        rusqlite::params![scope_id,node_id],|row|row.get(0)
+        rusqlite::params![scope_id, node_id],
+        |row| row.get(0),
     )?;
-    if pinned!=0 || conflicts!=0 {
-        return Err(LkeError::Conflict("pinned or disputed memories cannot be compacted".into()));
+    if pinned != 0 || conflicts != 0 {
+        return Err(LkeError::Conflict(
+            "pinned or disputed memories cannot be compacted".into(),
+        ));
     }
-    let mut evidence_ids=HashSet::new();
+    let mut evidence_ids = HashSet::new();
     for revision in &input_revisions {
-        let mut statement=transaction.prepare(
+        let mut statement = transaction.prepare(
             "SELECT evidence_id FROM revision_evidence
-             WHERE scope_id=?1 AND node_id=?2 AND revision=?3"
+             WHERE scope_id=?1 AND node_id=?2 AND revision=?3",
         )?;
-        let rows=statement.query_map(rusqlite::params![scope_id,node_id,revision],|row|row.get::<_,String>(0))?;
+        let rows = statement.query_map(rusqlite::params![scope_id, node_id, revision], |row| {
+            row.get::<_, String>(0)
+        })?;
         for row in rows {
             evidence_ids.insert(row?);
         }
     }
     let evidence_count = evidence_ids.len();
     if evidence_ids.is_empty() {
-        return Err(LkeError::Integrity("compaction input has no evidence".into()));
+        return Err(LkeError::Integrity(
+            "compaction input has no evidence".into(),
+        ));
     }
-    check_quota(&transaction,scope_id,proposed_title.len()+proposed_content.len()+512,false)?;
-    let new_revision=current_revision+1;
+    check_quota(
+        &transaction,
+        scope_id,
+        proposed_title.len() + proposed_content.len() + 512,
+        false,
+    )?;
+    let new_revision = current_revision + 1;
     transaction.execute(
         "UPDATE node_revisions SET is_current=0,state='superseded'
          WHERE scope_id=?1 AND node_id=?2 AND revision=?3 AND is_current=1",
-        rusqlite::params![scope_id,node_id,current_revision],
+        rusqlite::params![scope_id, node_id, current_revision],
     )?;
     transaction.execute(
         "INSERT INTO node_revisions(
             scope_id,node_id,revision,title,content,content_sha256,
             verification,state,created_at,is_current
          ) VALUES(?1,?2,?3,?4,?5,?6,'owner_confirmed','active',?7,1)",
-        rusqlite::params![scope_id,node_id,new_revision,proposed_title,proposed_content,sha(proposed_content.as_bytes()),at],
+        rusqlite::params![
+            scope_id,
+            node_id,
+            new_revision,
+            proposed_title,
+            proposed_content,
+            sha(proposed_content.as_bytes()),
+            at
+        ],
     )?;
     for evidence_id in evidence_ids {
         transaction.execute(
             "INSERT OR IGNORE INTO revision_evidence(scope_id,node_id,revision,evidence_id)
              VALUES(?1,?2,?3,?4)",
-            rusqlite::params![scope_id,node_id,new_revision,evidence_id],
+            rusqlite::params![scope_id, node_id, new_revision, evidence_id],
         )?;
     }
-    let operation_id=Uuid::new_v4().to_string();
-    let operation=CompactionOperation {
-        id:operation_id.clone(),plan_id:plan_id.into(),scope_id:scope_id.into(),
-        node_id:node_id.clone(),previous_revision:current_revision,previous_state:current_state.clone(),
-        new_revision,created_at:at,undone_at:None
+    let operation_id = Uuid::new_v4().to_string();
+    let operation = CompactionOperation {
+        id: operation_id.clone(),
+        plan_id: plan_id.into(),
+        scope_id: scope_id.into(),
+        node_id: node_id.clone(),
+        previous_revision: current_revision,
+        previous_state: current_state.clone(),
+        new_revision,
+        created_at: at,
+        undone_at: None,
     };
     transaction.execute(
         "INSERT INTO compaction_operations(
             operation_id,plan_id,scope_id,node_id,previous_revision,previous_state,
             new_revision,created_at,undone_at
          ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,NULL)",
-        rusqlite::params![operation.id,operation.plan_id,scope_id,node_id,current_revision,current_state,new_revision,at],
+        rusqlite::params![
+            operation.id,
+            operation.plan_id,
+            scope_id,
+            node_id,
+            current_revision,
+            current_state,
+            new_revision,
+            at
+        ],
     )?;
     transaction.execute(
         "UPDATE compaction_plans SET state='applied' WHERE scope_id=?1 AND plan_id=?2 AND state='proposed'",
         rusqlite::params![scope_id,plan_id],
     )?;
-    audit(&transaction,scope_id,"compaction.apply",plan_id,at,&serde_json::json!({
-        "operation_id":operation.id,"node_id":node_id,"previous_revision":current_revision,
-        "new_revision":new_revision,"evidence_count":evidence_count
-    }).to_string())?;
+    audit(
+        &transaction,
+        scope_id,
+        "compaction.apply",
+        plan_id,
+        at,
+        &serde_json::json!({
+            "operation_id":operation.id,"node_id":node_id,"previous_revision":current_revision,
+            "new_revision":new_revision,"evidence_count":evidence_count
+        })
+        .to_string(),
+    )?;
     transaction.commit()?;
     Ok(operation)
 }
 
 pub fn undo_compaction_after_dashboard_auth(
-    p:&DataPaths,
-    scope_id:&str,
-    operation_id:&str
-)->Result<Memory,LkeError>{
-    let mut connection=open(&p.database())?;
-    let transaction=connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let operation:Option<(String,String,i64,String,i64,Option<i64>)>=transaction.query_row(
-        "SELECT node_id,plan_id,previous_revision,previous_state,new_revision,undone_at
+    p: &DataPaths,
+    scope_id: &str,
+    operation_id: &str,
+) -> Result<Memory, LkeError> {
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let operation: Option<(String, String, i64, String, i64, Option<i64>)> = transaction
+        .query_row(
+            "SELECT node_id,plan_id,previous_revision,previous_state,new_revision,undone_at
          FROM compaction_operations WHERE scope_id=?1 AND operation_id=?2",
-        rusqlite::params![scope_id,operation_id],
-        |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?))
-    ).optional()?;
-    let (node_id,plan_id,previous_revision,previous_state,new_revision,undone_at)=operation.ok_or_else(||LkeError::NotFound("compaction operation not found".into()))?;
-    if undone_at.is_some(){
-        return Err(LkeError::Conflict("compaction operation is already undone".into()));
+            rusqlite::params![scope_id, operation_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let (node_id, plan_id, previous_revision, previous_state, new_revision, undone_at) =
+        operation.ok_or_else(|| LkeError::NotFound("compaction operation not found".into()))?;
+    if undone_at.is_some() {
+        return Err(LkeError::Conflict(
+            "compaction operation is already undone".into(),
+        ));
     }
     let current:Option<(i64,String)>=transaction.query_row(
         "SELECT revision,state FROM node_revisions WHERE scope_id=?1 AND node_id=?2 AND is_current=1",
         rusqlite::params![scope_id,node_id],
         |row|Ok((row.get(0)?,row.get(1)?))
     ).optional()?;
-    let (current_revision,current_state)=current.ok_or_else(||LkeError::NotFound("compaction node not found".into()))?;
-    if current_revision!=new_revision || current_state!="active" {
-        return Err(LkeError::Conflict("memory changed after compaction; undo is stale".into()));
+    let (current_revision, current_state) =
+        current.ok_or_else(|| LkeError::NotFound("compaction node not found".into()))?;
+    if current_revision != new_revision || current_state != "active" {
+        return Err(LkeError::Conflict(
+            "memory changed after compaction; undo is stale".into(),
+        ));
     }
-    let conflicts:i64=transaction.query_row(
+    let conflicts: i64 = transaction.query_row(
         "SELECT count(*) FROM conflicts WHERE scope_id=?1 AND node_id=?2 AND state='open'",
-        rusqlite::params![scope_id,node_id],|row|row.get(0)
+        rusqlite::params![scope_id, node_id],
+        |row| row.get(0),
     )?;
-    if conflicts>0 {
-        return Err(LkeError::Conflict("memory has an open conflict; resolve it before undo".into()));
+    if conflicts > 0 {
+        return Err(LkeError::Conflict(
+            "memory has an open conflict; resolve it before undo".into(),
+        ));
     }
-    let at=now()?;
+    let at = now()?;
     transaction.execute(
         "UPDATE node_revisions SET is_current=0,state='superseded'
          WHERE scope_id=?1 AND node_id=?2 AND revision=?3 AND is_current=1",
-        rusqlite::params![scope_id,node_id,new_revision],
+        rusqlite::params![scope_id, node_id, new_revision],
     )?;
     transaction.execute(
         "UPDATE node_revisions SET is_current=1,state=?4
          WHERE scope_id=?1 AND node_id=?2 AND revision=?3",
-        rusqlite::params![scope_id,node_id,previous_revision,previous_state],
+        rusqlite::params![scope_id, node_id, previous_revision, previous_state],
     )?;
     transaction.execute(
         "UPDATE compaction_operations SET undone_at=?3
          WHERE scope_id=?1 AND operation_id=?2 AND undone_at IS NULL",
-        rusqlite::params![scope_id,operation_id,at],
+        rusqlite::params![scope_id, operation_id, at],
     )?;
     transaction.execute(
         "UPDATE compaction_plans SET state='undone'
          WHERE scope_id=?1 AND plan_id=?2 AND state='applied'",
-        rusqlite::params![scope_id,plan_id],
+        rusqlite::params![scope_id, plan_id],
     )?;
-    let result:Memory=transaction.query_row(
+    let result: Memory = transaction.query_row(
         "SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state
          FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id
          WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",
-        rusqlite::params![scope_id,node_id],
-        |row|Ok(Memory{id:row.get(0)?,scope:row.get(1)?,key:row.get(2)?,revision:row.get(3)?,title:row.get(4)?,content:row.get(5)?,state:row.get(6)?})
+        rusqlite::params![scope_id, node_id],
+        |row| {
+            Ok(Memory {
+                id: row.get(0)?,
+                scope: row.get(1)?,
+                key: row.get(2)?,
+                revision: row.get(3)?,
+                title: row.get(4)?,
+                content: row.get(5)?,
+                state: row.get(6)?,
+            })
+        },
     )?;
-    audit(&transaction,scope_id,"compaction.undo",operation_id,at,&serde_json::json!({
-        "plan_id":plan_id,"node_id":node_id,"restored_revision":previous_revision
-    }).to_string())?;
+    audit(
+        &transaction,
+        scope_id,
+        "compaction.undo",
+        operation_id,
+        at,
+        &serde_json::json!({
+            "plan_id":plan_id,"node_id":node_id,"restored_revision":previous_revision
+        })
+        .to_string(),
+    )?;
     transaction.commit()?;
     Ok(result)
 }
@@ -4853,13 +5079,9 @@ mod tests {
         update.expected_revision = Some(first.revision);
         update.source_ref = "src/server.rs:20".into();
         let draft = write_as(&paths, &agent.agent_id, update).expect("write second revision");
-        let current = review_after_dashboard_auth(
-            &paths,
-            &project.scope,
-            &draft.id,
-            draft.revision,
-        )
-        .expect("confirm second revision");
+        let current =
+            review_after_dashboard_auth(&paths, &project.scope, &draft.id, draft.revision)
+                .expect("confirm second revision");
         (paths, project, agent, current)
     }
 
@@ -4888,13 +5110,12 @@ mod tests {
             ),
             Err(LkeError::Conflict(_))
         ));
-        unpin_node_after_dashboard_auth(&paths, &project.scope, &current.id)
-            .expect("unpin node");
+        unpin_node_after_dashboard_auth(&paths, &project.scope, &current.id).expect("unpin node");
         let request = compaction_input(&project, &current, "compaction-plan");
         let plan = propose_compaction(&paths, &agent.agent_id, request.clone())
             .expect("propose compaction");
-        let replay = propose_compaction(&paths, &agent.agent_id, request)
-            .expect("idempotent plan replay");
+        let replay =
+            propose_compaction(&paths, &agent.agent_id, request).expect("idempotent plan replay");
         assert_eq!(plan, replay);
         assert_eq!(
             list_compaction_plans(&paths, &project.scope, 20)
@@ -4902,8 +5123,13 @@ mod tests {
                 .len(),
             1
         );
-        pin_node_after_dashboard_auth(&paths, &project.scope, &current.id, "owner pinned after proposal")
-            .expect("pin after proposal");
+        pin_node_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            &current.id,
+            "owner pinned after proposal",
+        )
+        .expect("pin after proposal");
         assert!(matches!(
             apply_compaction_after_dashboard_auth(
                 &paths,
@@ -4924,23 +5150,27 @@ mod tests {
         .expect("apply owner-approved plan");
         let compacted = get(&paths, &project.scope, &current.id).expect("read compacted node");
         assert_eq!(compacted.revision, current.revision + 1);
-        assert_eq!(compacted.content, "The service listens on port 9090 for API traffic.");
+        assert_eq!(
+            compacted.content,
+            "The service listens on port 9090 for API traffic."
+        );
         assert_eq!(compacted.state, "active");
-        let details = memory_details(
-            &paths,
-            &project.scope,
-            &current.id,
-            compacted.revision,
-        )
-        .expect("read consolidated provenance");
-        assert!(details.sources.iter().any(|source| source == "src/config.rs:10"));
-        assert!(details.sources.iter().any(|source| source == "src/server.rs:20"));
-        let restored = undo_compaction_after_dashboard_auth(
-            &paths,
-            &project.scope,
-            &operation.id,
-        )
-        .expect("undo compaction");
+        let details = memory_details(&paths, &project.scope, &current.id, compacted.revision)
+            .expect("read consolidated provenance");
+        assert!(
+            details
+                .sources
+                .iter()
+                .any(|source| source == "src/config.rs:10")
+        );
+        assert!(
+            details
+                .sources
+                .iter()
+                .any(|source| source == "src/server.rs:20")
+        );
+        let restored = undo_compaction_after_dashboard_auth(&paths, &project.scope, &operation.id)
+            .expect("undo compaction");
         assert_eq!(restored.revision, current.revision);
         assert_eq!(restored.content, current.content);
         assert_eq!(restored.state, "active");
@@ -4948,8 +5178,8 @@ mod tests {
             undo_compaction_after_dashboard_auth(&paths, &project.scope, &operation.id),
             Err(LkeError::Conflict(_))
         ));
-        let operations = list_compaction_operations(&paths, &project.scope, 20)
-            .expect("list operation history");
+        let operations =
+            list_compaction_operations(&paths, &project.scope, 20).expect("list operation history");
         assert_eq!(operations.len(), 1);
         assert!(operations[0].undone_at.is_some());
         let _ = std::fs::remove_dir_all(paths.root);

@@ -385,14 +385,14 @@ async fn compactions(
     if let Err(v) = auth(&s, &h, false) {
         return status_error(v);
     }
-    let limit=q.limit.unwrap_or(20);
-    let plans=match storage::list_compaction_plans(&s.paths,&q.scope_id,limit) {
-        Ok(values)=>values,
-        Err(error)=>return store_error(error),
+    let limit = q.limit.unwrap_or(20);
+    let plans = match storage::list_compaction_plans(&s.paths, &q.scope_id, limit) {
+        Ok(values) => values,
+        Err(error) => return store_error(error),
     };
-    let operations=match storage::list_compaction_operations(&s.paths,&q.scope_id,limit) {
-        Ok(values)=>values,
-        Err(error)=>return store_error(error),
+    let operations = match storage::list_compaction_operations(&s.paths, &q.scope_id, limit) {
+        Ok(values) => values,
+        Err(error) => return store_error(error),
     };
     Json(json!({"data":{"plans":plans,"operations":operations}})).into_response()
 }
@@ -406,10 +406,13 @@ async fn apply_compaction(
         return status_error(v);
     }
     match storage::apply_compaction_after_dashboard_auth(
-        &s.paths,&input.scope_id,&id,&input.expected_hash
+        &s.paths,
+        &input.scope_id,
+        &id,
+        &input.expected_hash,
     ) {
-        Ok(operation)=>Json(json!({"data":{"operation":operation}})).into_response(),
-        Err(error)=>store_error(error),
+        Ok(operation) => Json(json!({"data":{"operation":operation}})).into_response(),
+        Err(error) => store_error(error),
     }
 }
 async fn reject_compaction(
@@ -422,10 +425,13 @@ async fn reject_compaction(
         return status_error(v);
     }
     match storage::reject_compaction_after_dashboard_auth(
-        &s.paths,&input.scope_id,&id,&input.expected_hash
+        &s.paths,
+        &input.scope_id,
+        &id,
+        &input.expected_hash,
     ) {
-        Ok(())=>Json(json!({"data":{"plan_id":id,"state":"rejected"}})).into_response(),
-        Err(error)=>store_error(error),
+        Ok(()) => Json(json!({"data":{"plan_id":id,"state":"rejected"}})).into_response(),
+        Err(error) => store_error(error),
     }
 }
 async fn undo_compaction(
@@ -437,9 +443,9 @@ async fn undo_compaction(
     if let Err(v) = auth(&s, &h, true) {
         return status_error(v);
     }
-    match storage::undo_compaction_after_dashboard_auth(&s.paths,&q.scope_id,&id) {
-        Ok(node)=>Json(json!({"data":{"node":node,"undone":true}})).into_response(),
-        Err(error)=>store_error(error),
+    match storage::undo_compaction_after_dashboard_auth(&s.paths, &q.scope_id, &id) {
+        Ok(node) => Json(json!({"data":{"node":node,"undone":true}})).into_response(),
+        Err(error) => store_error(error),
     }
 }
 

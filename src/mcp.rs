@@ -658,7 +658,9 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Propose a bounded same-node revision consolidation. This is an untrusted proposal; an owner must review it in the dashboard before it changes memory.")]
+    #[tool(
+        description = "Propose a bounded same-node revision consolidation. This is an untrusted proposal; an owner must review it in the dashboard before it changes memory."
+    )]
     fn propose_compaction(
         &self,
         Parameters(input): Parameters<CompactionProposeInput>,
@@ -698,7 +700,9 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "List bounded pending compaction proposals for an authorized project. Full proposal content remains in the owner dashboard.")]
+    #[tool(
+        description = "List bounded pending compaction proposals for an authorized project. Full proposal content remains in the owner dashboard."
+    )]
     fn get_pending_compactions(
         &self,
         Parameters(input): Parameters<PendingCompactionsInput>,
@@ -709,23 +713,28 @@ impl LkeMcpServer {
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }
-        let limit=input.limit.unwrap_or(10);
+        let limit = input.limit.unwrap_or(10);
         if !(1..=20).contains(&limit) {
             return tool_error(&LkeError::Input("compaction limit must be 1–20".into()));
         }
-        match storage::list_compaction_plans(&self.paths,&input.project_id,limit) {
+        match storage::list_compaction_plans(&self.paths, &input.project_id, limit) {
             Ok(plans) => {
-                let items=plans.into_iter().map(|plan|json!({
-                    "plan_id":plan.id,
-                    "node_id":plan.node_id,
-                    "expected_revision":plan.expected_revision,
-                    "input_revisions":plan.input_revisions,
-                    "proposed_title":plan.proposed_title,
-                    "proposal_bytes":plan.proposed_content.len(),
-                    "expected_hash":plan.expected_hash,
-                    "expires_at":plan.expires_at,
-                    "state":plan.state
-                })).collect::<Vec<_>>();
+                let items = plans
+                    .into_iter()
+                    .map(|plan| {
+                        json!({
+                            "plan_id":plan.id,
+                            "node_id":plan.node_id,
+                            "expected_revision":plan.expected_revision,
+                            "input_revisions":plan.input_revisions,
+                            "proposed_title":plan.proposed_title,
+                            "proposal_bytes":plan.proposed_content.len(),
+                            "expected_hash":plan.expected_hash,
+                            "expires_at":plan.expires_at,
+                            "state":plan.state
+                        })
+                    })
+                    .collect::<Vec<_>>();
                 success(json!({"schema_version":1,"items":items,"request_id":input.request_id}))
             }
             Err(error) => tool_error(&error),
