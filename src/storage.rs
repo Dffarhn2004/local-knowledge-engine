@@ -2605,7 +2605,13 @@ mod tests {
         let create = |key: &str, idem: &str| {
             write(
                 &p,
-                write_input(&project.scope, key, key, &format!("The {key} fixture"), idem),
+                write_input(
+                    &project.scope,
+                    key,
+                    key,
+                    &format!("The {key} fixture"),
+                    idem,
+                ),
             )
             .expect("write graph node")
         };
@@ -2613,14 +2619,8 @@ mod tests {
         let beta = create("graph.beta", "graph-beta");
         let gamma = create("graph.gamma", "graph-gamma");
         for node in [&alpha, &beta, &gamma] {
-            review(
-                &p,
-                &project.scope,
-                &node.id,
-                node.revision,
-                &owner,
-            )
-            .expect("activate graph fixture");
+            review(&p, &project.scope, &node.id, node.revision, &owner)
+                .expect("activate graph fixture");
         }
         relate(
             &p,
@@ -2648,8 +2648,17 @@ mod tests {
         assert_eq!(one_hop[0].evidence_refs, vec!["src/alpha.rs:1"]);
         let two_hop = neighbors(&p, &project.scope, &alpha.id, 3, 10).expect("bounded graph");
         assert_eq!(two_hop.len(), 2);
-        assert!(two_hop.iter().any(|edge| edge.node.id == gamma.id && edge.depth == 2));
-        assert_eq!(neighbors(&p, &project.scope, &alpha.id, 3, 1).expect("limited graph").len(), 1);
+        assert!(
+            two_hop
+                .iter()
+                .any(|edge| edge.node.id == gamma.id && edge.depth == 2)
+        );
+        assert_eq!(
+            neighbors(&p, &project.scope, &alpha.id, 3, 1)
+                .expect("limited graph")
+                .len(),
+            1
+        );
         assert!(neighbors(&p, "personal", &alpha.id, 1, 10).is_err());
         let _ = std::fs::remove_dir_all(p.root);
     }
