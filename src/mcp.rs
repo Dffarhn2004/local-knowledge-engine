@@ -125,14 +125,18 @@ impl LkeMcpServer {
         if storage::agent_scope_check(&self.paths, &self.auth.agent_id, scope, write)? {
             Ok(())
         } else {
-            Err(LkeError::Forbidden("agent scope grant is missing or revoked".into()))
+            Err(LkeError::Forbidden(
+                "agent scope grant is missing or revoked".into(),
+            ))
         }
     }
 }
 
 #[tool_router(server_handler)]
 impl LkeMcpServer {
-    #[tool(description = "Resolve a canonical registered project root to its project UUID. Does not read arbitrary files.")]
+    #[tool(
+        description = "Resolve a canonical registered project root to its project UUID. Does not read arbitrary files."
+    )]
     fn resolve_project(
         &self,
         Parameters(input): Parameters<ResolveProjectInput>,
@@ -153,10 +157,7 @@ impl LkeMcpServer {
     }
 
     #[tool(description = "Search active memories within one authorized project scope.")]
-    fn search_memory(
-        &self,
-        Parameters(input): Parameters<ProjectQueryInput>,
-    ) -> CallToolResult {
+    fn search_memory(&self, Parameters(input): Parameters<ProjectQueryInput>) -> CallToolResult {
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }
@@ -164,13 +165,7 @@ impl LkeMcpServer {
         if !(1..=50).contains(&limit) {
             return tool_error(&LkeError::Input("limit must be between 1 and 50".into()));
         }
-        match storage::search(
-            &self.paths,
-            &input.project_id,
-            &input.query,
-            false,
-            limit,
-        ) {
+        match storage::search(&self.paths, &input.project_id, &input.query, false, limit) {
             Ok(items) => success(json!({
                 "schema_version": 1,
                 "items": items,
@@ -180,11 +175,10 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Read the current revision of a node within one authorized project scope.")]
-    fn get_node(
-        &self,
-        Parameters(input): Parameters<ProjectNodeInput>,
-    ) -> CallToolResult {
+    #[tool(
+        description = "Read the current revision of a node within one authorized project scope."
+    )]
+    fn get_node(&self, Parameters(input): Parameters<ProjectNodeInput>) -> CallToolResult {
         if let Err(error) = self.require_scope(&input.project_id, false) {
             return tool_error(&error);
         }
@@ -194,11 +188,10 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Create a draft memory or update an existing revision with compare-and-swap.")]
-    fn upsert_memory(
-        &self,
-        Parameters(input): Parameters<UpsertMemoryInput>,
-    ) -> CallToolResult {
+    #[tool(
+        description = "Create a draft memory or update an existing revision with compare-and-swap."
+    )]
+    fn upsert_memory(&self, Parameters(input): Parameters<UpsertMemoryInput>) -> CallToolResult {
         if let Err(error) = self.require_scope(&input.project_id, true) {
             return tool_error(&error);
         }
@@ -223,11 +216,10 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Create an evidence-backed typed relation between two nodes in one authorized project.")]
-    fn add_relation(
-        &self,
-        Parameters(input): Parameters<RelationInput>,
-    ) -> CallToolResult {
+    #[tool(
+        description = "Create an evidence-backed typed relation between two nodes in one authorized project."
+    )]
+    fn add_relation(&self, Parameters(input): Parameters<RelationInput>) -> CallToolResult {
         if let Err(error) = self.require_scope(&input.project_id, true) {
             return tool_error(&error);
         }
@@ -244,11 +236,10 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Search the offline Master Brain registry. Requires an explicit Master read grant.")]
-    fn search_master(
-        &self,
-        Parameters(input): Parameters<MasterSearchInput>,
-    ) -> CallToolResult {
+    #[tool(
+        description = "Search the offline Master Brain registry. Requires an explicit Master read grant."
+    )]
+    fn search_master(&self, Parameters(input): Parameters<MasterSearchInput>) -> CallToolResult {
         if let Err(error) = self.require_scope("master", false) {
             return tool_error(&error);
         }
@@ -258,7 +249,9 @@ impl LkeMcpServer {
         }
     }
 
-    #[tool(description = "Build a bounded project context envelope from active memory search results.")]
+    #[tool(
+        description = "Build a bounded project context envelope from active memory search results."
+    )]
     fn get_project_context(
         &self,
         Parameters(input): Parameters<ProjectContextInput>,
@@ -274,16 +267,12 @@ impl LkeMcpServer {
             ));
         }
         let items = match input.query.as_deref() {
-            Some(query) => match storage::search(
-                &self.paths,
-                &input.project_id,
-                query,
-                false,
-                max_items,
-            ) {
-                Ok(items) => items,
-                Err(error) => return tool_error(&error),
-            },
+            Some(query) => {
+                match storage::search(&self.paths, &input.project_id, query, false, max_items) {
+                    Ok(items) => items,
+                    Err(error) => return tool_error(&error),
+                }
+            }
             None => Vec::new(),
         };
         let initial_count = items.len();
@@ -300,7 +289,9 @@ impl LkeMcpServer {
         loop {
             let encoded = match serde_json::to_vec(&output) {
                 Ok(encoded) => encoded,
-                Err(_) => return tool_error(&LkeError::Integrity("context serialization failed".into())),
+                Err(_) => {
+                    return tool_error(&LkeError::Integrity("context serialization failed".into()));
+                }
             };
             if encoded.len().saturating_add(256) <= max_bytes {
                 output.estimated_tokens = encoded.len().div_ceil(4);
@@ -327,10 +318,19 @@ fn tool_error(error: &LkeError) -> CallToolResult {
     let (code, message) = match error {
         LkeError::Input(_) => ("INVALID_ARGUMENT", "The request is invalid."),
         LkeError::Forbidden(_) => ("FORBIDDEN", "The agent is not authorized for this scope."),
-        LkeError::NotFound(_) => ("NOT_FOUND", "The resource was not found in the authorized scope."),
-        LkeError::Conflict(_) => ("VERSION_CONFLICT", "The stored revision changed; read current state and retry."),
+        LkeError::NotFound(_) => (
+            "NOT_FOUND",
+            "The resource was not found in the authorized scope.",
+        ),
+        LkeError::Conflict(_) => (
+            "VERSION_CONFLICT",
+            "The stored revision changed; read current state and retry.",
+        ),
         LkeError::Quota(_) => ("QUOTA_EXCEEDED", "A local resource limit has been reached."),
-        _ => ("STORAGE_ERROR", "The local knowledge store could not complete the request."),
+        _ => (
+            "STORAGE_ERROR",
+            "The local knowledge store could not complete the request.",
+        ),
     };
     CallToolResult::error(vec![ContentBlock::text(
         json!({"error":{"code":code,"message":message,"retryable":false}}).to_string(),
@@ -338,14 +338,10 @@ fn tool_error(error: &LkeError) -> CallToolResult {
 }
 
 fn allowed_host_origin(host: &str, origin: Option<&str>) -> bool {
-    host == "127.0.0.1:7890"
-        && origin.is_none_or(|value| value == MCP_URL_ORIGIN)
+    host == "127.0.0.1:7890" && origin.is_none_or(|value| value == MCP_URL_ORIGIN)
 }
 
-fn within_rate_limit(
-    rates: &Mutex<HashMap<String, VecDeque<Instant>>>,
-    agent_id: &str,
-) -> bool {
+fn within_rate_limit(rates: &Mutex<HashMap<String, VecDeque<Instant>>>, agent_id: &str) -> bool {
     let Ok(mut rates) = rates.lock() else {
         return false;
     };
@@ -380,7 +376,11 @@ async fn mcp_endpoint(State(state): State<McpState>, request: Request<Body>) -> 
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok());
     if !host.is_some_and(|host| allowed_host_origin(host, origin)) {
-        return (StatusCode::FORBIDDEN, "request host or origin is not allowed").into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            "request host or origin is not allowed",
+        )
+            .into_response();
     }
     let Some(authorization) = request
         .headers()
@@ -461,7 +461,10 @@ mod tests {
         assert!(allowed_host_origin("127.0.0.1:7890", None));
         assert!(allowed_host_origin("127.0.0.1:7890", Some(MCP_URL_ORIGIN)));
         assert!(!allowed_host_origin("localhost:7890", None));
-        assert!(!allowed_host_origin("127.0.0.1:7890", Some("http://evil.example")));
+        assert!(!allowed_host_origin(
+            "127.0.0.1:7890",
+            Some("http://evil.example")
+        ));
     }
 
     #[test]

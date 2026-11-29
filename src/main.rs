@@ -1,6 +1,6 @@
 mod error;
-mod paths;
 mod mcp;
+mod paths;
 mod seed;
 mod storage;
 use std::{io::Read, process::ExitCode};
@@ -24,9 +24,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
             );
             Ok(())
         }
-        Some("serve") => {
-            mcp::serve(paths::DataPaths::resolve()?).await
-        }
+        Some("serve") => mcp::serve(paths::DataPaths::resolve()?).await,
         Some("init") => {
             let r = storage::init(&paths::DataPaths::resolve()?)?;
             println!("initialized {}", r.db.display());
