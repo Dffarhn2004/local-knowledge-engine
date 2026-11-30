@@ -5756,7 +5756,15 @@ pub fn revoke_master_import_after_dashboard_auth(
                ON p.pack_id=i.pack_id AND p.version=i.version
              WHERE i.import_id=?1 AND i.manifest_sha256=?2",
             rusqlite::params![import_id, expected_manifest_sha256],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
     let (pack_id, version, status, origin, active) =
