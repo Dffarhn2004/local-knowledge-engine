@@ -8146,6 +8146,73 @@ mod tests {
         let _ = std::fs::remove_dir_all(paths.root);
     }
 
+    #[test]
+    fn scope_purge_is_hash_bound_backed_up_and_keeps_master_protected() {
+        let paths = fixture("scope-purge");
+        init(&paths).expect("initialize");
+        write(
+            &paths,
+            write_input(
+                "personal",
+                "purge.first",
+                "First private fact",
+                "Sensitive content for purge test",
+                "purge-first",
+            ),
+        )
+        .expect("write first fact");
+        let first_preview = scope_purge_preview(&paths, "personal").expect("preview first");
+        assert_eq!(first_preview["counts"]["nodes"], 1);
+        let expected_first = first_preview["expected_hash"]
+            .as_str()
+            .expect("first preview hash");
+        write(
+            &paths,
+            write_input(
+                "personal",
+                "purge.second",
+                "Second private fact",
+                "Another sensitive fact",
+                "purge-second",
+            ),
+        )
+        .expect("write second fact");
+        assert!(matches!(
+            purge_scope_after_dashboard_auth(
+                &paths,
+                "personal",
+                expected_first,
+                "PURGE SCOPE personal"
+            ),
+            Err(LkeError::Conflict(_))
+        ));
+        assert!(matches!(
+            scope_purge_preview(&paths, "master"),
+            Err(LkeError::Conflict(_))
+        ));
+        let preview = scope_purge_preview(&paths, "personal").expect("fresh preview");
+        let expected_hash = preview["expected_hash"].as_str().expect("preview hash");
+        assert!(matches!(
+            purge_scope_after_dashboard_auth(&paths, "personal", expected_hash, "wrong phrase"),
+            Err(LkeError::Input(_))
+        ));
+        let result = purge_scope_after_dashboard_auth(
+            &paths,
+            "personal",
+            expected_hash,
+            "PURGE SCOPE personal",
+        )
+        .expect("purge scope");
+        assert_eq!(result["state"], "purged");
+        assert_eq!(result["backup_contains_pre_purge_data"], true);
+        assert!(Path::new(result["backup_file"].as_str().expect("backup path")).is_file());
+        assert_eq!(
+            scope_purge_preview(&paths, "personal").expect("empty preview")["total_records"],
+            0
+        );
+        let _ = std::fs::remove_dir_all(paths.root);
+    }
+
     fn sample_master_import() -> MasterImportInput {
         MasterImportInput {
             schema_version: 1,
