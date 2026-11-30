@@ -68,6 +68,14 @@ cargo run --locked -- skill export "<active-skill-key>" .\agent-skills
 
 The command creates one uniquely named skill folder under the output parent and refuses to overwrite it. It exports Markdown and validated text resources only; it never creates or runs scripts. The source license is included only when LKE has an explicit reviewed license identifier. See [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md) for format limits.
 
+For a parent folder containing multiple skill directories, generate one manifest per skill in a single command:
+
+```powershell
+cargo run --locked -- skill manifests .\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<commit>/skills" "<commit>" MIT .\manifests
+```
+
+LKE validates all direct skill folders first, then writes up to 20 separate manifests into a new output directory. Preview and submit each manifest separately; this command never stages or activates skills.
+
 For importing a compatible local Agent Skills folder, create a bounded JSON manifest for the owner dashboard:
 
 ```powershell
