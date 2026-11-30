@@ -6093,6 +6093,49 @@ pub fn preview_master_import_diff(
             |row| row.get(0),
         )
         .optional()?;
+    let current_metadata: Option<(String, String, String, String, Option<String>)> =
+        if let Some(version) = active_version.as_deref() {
+            connection
+                .query_row(
+                    "SELECT source_url,upstream_revision,source_path,license_identifier,license_text_sha256
+                     FROM master_imports
+                     WHERE pack_id=?1 AND version=?2 AND status='activated'",
+                    rusqlite::params![input.pack_id, version],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
+                    },
+                )
+                .optional()?
+        } else {
+            None
+        };
+    let metadata_diff_available = current_metadata.is_some();
+    let mut metadata_changes = Vec::new();
+    if let Some((source_url, revision, source_path, license, license_hash)) =
+        current_metadata.as_ref()
+    {
+        if source_url != &input.source_url {
+            metadata_changes.push("source_url");
+        }
+        if revision != &input.upstream_revision {
+            metadata_changes.push("upstream_revision");
+        }
+        if source_path != &input.source_path {
+            metadata_changes.push("source_path");
+        }
+        if license != &input.license_identifier {
+            metadata_changes.push("license_identifier");
+        }
+        if license_hash != &input.license_text_sha256 {
+            metadata_changes.push("license_text_sha256");
+        }
+    }
 
     let mut active_statement = connection.prepare(
         "SELECT s.skill_id,s.version
@@ -6241,6 +6284,8 @@ pub fn preview_master_import_diff(
         "incoming_version": input.version,
         "active_version": active_version,
         "manifest_sha256": manifest_sha256,
+        "metadata_diff_available": metadata_diff_available,
+        "metadata_changes": metadata_changes,
         "skills": {
             "added": added,
             "changed": changed,
