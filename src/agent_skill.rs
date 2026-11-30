@@ -11,7 +11,6 @@ use std::{
 
 const MAX_SKILL_FILE_BYTES: usize = 40 * 1024;
 const MAX_RESOURCE_BYTES: usize = 12 * 1024;
-const MAX_TOTAL_BYTES: usize = 220 * 1024;
 const MAX_RESOURCES: usize = 100;
 
 #[derive(Default)]
@@ -37,6 +36,7 @@ pub fn manifest_from_directory(
     if !root.file_type().is_dir() {
         return Err(input_error("skill source must be a real directory, not a symlink"));
     }
+    validate_directory_entries(directory)?;
     let skill_path = directory.join("SKILL.md");
     let skill_meta = fs::symlink_metadata(&skill_path)?;
     if !skill_meta.file_type().is_file() {
@@ -121,13 +121,7 @@ pub fn manifest_from_directory(
     let resources_directory = directory.join("resources");
     match fs::symlink_metadata(&resources_directory) {
         Ok(metadata) if metadata.file_type().is_dir() => {
-            collect_resources(
-                &resources_directory,
-                &resources_directory,
-                "",
-                0,
-                &mut resources,
-            )?;
+            collect_resources(&name, &resources_directory, "", 0, &mut resources)?;
         }
         Ok(_) => return Err(input_error("resources must be a real directory")),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -301,7 +295,10 @@ fn parse_scalar(raw: &str) -> Result<String, LkeError> {
         .map_or(value, |(prefix, _)| prefix)
         .trim_end();
     if plain.is_empty()
-        || plain.starts_with(['|', '>', '[', ']', '{', '}', '&', '*', '!', '@', '`'])
+        || matches!(
+            plain.chars().next(),
+            Some('|' | '>' | '[' | ']' | '{' | '}' | '&' | '*' | '!' | '@' | '`')
+        )
     {
         return Err(input_error("unsupported plain YAML scalar form"));
     }
@@ -358,8 +355,33 @@ fn read_bounded(path: &Path, max: usize) -> Result<Vec<u8>, LkeError> {
     Ok(bytes)
 }
 
+fn validate_directory_entries(directory: &Path) -> Result<(), LkeError> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .to_str()
+            .ok_or_else(|| input_error("skill directory entries must be UTF-8"))?
+            .to_string();
+        let metadata = fs::symlink_metadata(entry.path())?;
+        if metadata.file_type().is_symlink() {
+            return Err(input_error("skill directory symlinks are not accepted"));
+        }
+        match name.as_str() {
+            "SKILL.md" if metadata.file_type().is_file() => {}
+            "resources" if metadata.file_type().is_dir() => {}
+            _ => {
+                return Err(input_error(
+                    "this converter accepts only SKILL.md and a text-only resources/ directory",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn collect_resources(
-    root: &Path,
+    skill_id: &str,
     directory: &Path,
     relative: &str,
     depth: usize,
@@ -391,7 +413,7 @@ fn collect_resources(
             return Err(input_error("resource symlinks are not accepted"));
         }
         if metadata.file_type().is_dir() {
-            collect_resources(root, &path, &relative_path, depth + 1, output)?;
+            collect_resources(skill_id, &path, &relative_path, depth + 1, output)?;
             continue;
         }
         if !metadata.file_type().is_file() {
@@ -428,11 +450,7 @@ fn collect_resources(
         }
         let resource_id = format!("resource-{:03}", output.len() + 1);
         output.push(MasterImportResource {
-            skill_id: root
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| input_error("skill directory name must be UTF-8"))?
-                .to_string(),
+            skill_id: skill_id.to_string(),
             resource_id,
             path: resource_path,
             media_type: media_type.to_string(),
