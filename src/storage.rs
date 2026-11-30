@@ -9829,6 +9829,15 @@ mod tests {
             Err(LkeError::Input(_))
         ));
         input.resources[0].media_type = "text/markdown".into();
+        input.resources[0].content_text = "x".repeat(MAX_SKILL_RESOURCE_BYTES);
+        assert!(validate_master_import(&input).is_ok());
+        input.resources[0].content_text = "x".repeat(MAX_SKILL_RESOURCE_BYTES + 1);
+        assert!(matches!(
+            validate_master_import(&input),
+            Err(LkeError::Input(_))
+        ));
+        input.resources[0].content_text =
+            "# Checklist\n\nCapture the failing command and expected result.".into();
         input.skills.push(input.skills[0].clone());
         assert!(matches!(
             stage_master_import_after_dashboard_auth(&paths, &input),
