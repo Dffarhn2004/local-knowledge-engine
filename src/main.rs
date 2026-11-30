@@ -1,3 +1,4 @@
+mod agent_skill;
 mod dashboard;
 mod error;
 mod mcp;
@@ -130,6 +131,39 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
             )),
         },
         Some("skill") => match a.next().as_deref() {
+            Some("manifest") => {
+                let directory = arg(&mut a, "Agent Skills directory")?;
+                let pack_id = arg(&mut a, "pack id")?;
+                let version = arg(&mut a, "pack version")?;
+                let source_url = arg(&mut a, "upstream HTTPS URL")?;
+                let upstream_revision = arg(&mut a, "upstream revision")?;
+                let license_identifier = arg(&mut a, "reviewed license identifier")?;
+                let output = arg(&mut a, "new manifest output file")?;
+                let license_text_sha256 = a.next();
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let manifest = agent_skill::manifest_from_directory(
+                    std::path::Path::new(&directory),
+                    pack_id,
+                    version,
+                    source_url,
+                    upstream_revision,
+                    license_identifier,
+                    license_text_sha256,
+                )?;
+                let content = serde_json::to_string_pretty(&manifest)?;
+                write_new_export_file(std::path::Path::new(&output), &content)?;
+                println!(
+                    "manifest={} skills={} resources={}; inspect and stage it through the owner dashboard",
+                    output,
+                    manifest.skills.len(),
+                    manifest.resources.len()
+                );
+                Ok(())
+            }
             Some("export") => {
                 let stable_key = arg(&mut a, "active skill key")?;
                 let destination = arg(&mut a, "output parent directory")?;
@@ -176,7 +210,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke skill export <active-skill-key> <output-parent-directory>".into(),
+                "usage: lke skill export <active-skill-key> <output-parent-directory> | lke skill manifest <skill-directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-text-sha256>".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
@@ -374,7 +408,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill export <active-skill-key> <output-parent-directory> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill export <active-skill-key> <output-parent-directory> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
