@@ -8572,13 +8572,20 @@ mod tests {
                 .any(|skill| skill["stable_key"] == "external-pack::debugging.systematic")
         );
 
-        let first_page = master_skill_inventory_page(&paths, 0, 1).expect("first page");
-        let second_page = master_skill_inventory_page(&paths, 1, 1).expect("second page");
+        let first_page = master_skill_inventory_page(&paths, 0, 1, None).expect("first page");
+        let second_page = master_skill_inventory_page(&paths, 1, 1, None).expect("second page");
         assert_eq!(first_page["next_offset"], 1);
         assert_eq!(second_page["offset"], 1);
         assert_ne!(
             first_page["skills"][0]["stable_key"],
             second_page["skills"][0]["stable_key"]
+        );
+        let filtered =
+            master_skill_inventory_page(&paths, 0, 50, Some("evidence-first")).expect("filter");
+        assert_eq!(filtered["skill_count"], 1);
+        assert_eq!(
+            filtered["skills"][0]["stable_key"],
+            "external-pack::debugging.systematic"
         );
 
         let routed_v1 = route_skills(
