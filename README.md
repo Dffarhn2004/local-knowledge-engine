@@ -72,6 +72,7 @@ For importing a compatible local Agent Skills folder, create a bounded JSON mani
 
 ```powershell
 lke skill manifest .\my-skill my-skill-pack 1.0.0 "https://github.com/owner/repo/tree/<commit>/my-skill" "<commit>" MIT .\manifest.json
+lke skill preview .\manifest.json
 ```
 
 The manifest is not staged or activated automatically. Inspect its source revision and license, then use the dashboard quarantine flow. The converter accepts only a constrained frontmatter profile and text files under `resources/`; details and limits are in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md).
