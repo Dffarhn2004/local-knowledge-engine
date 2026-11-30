@@ -88,6 +88,16 @@ lke skill preview .\manifest.json
 The manifest is not staged or activated automatically. Inspect its source revision and license, then use the dashboard quarantine flow. Compare an incoming manifest with the currently active version of the same external pack using `cargo run --locked -- skill diff .\manifest.json`; the command reports added, changed, unchanged, and removed skills/resources without writing to the database.
  The converter accepts a constrained frontmatter profile and text files under `resources/`, `references/`, or `assets/`; details and limits are in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md).
 
+## Skill routing evaluation
+
+Evaluate local routing against a labeled JSON fixture without saving task text or results:
+
+```powershell
+cargo run --locked -- skill evaluate .\routing-evaluation.json
+```
+
+The report includes precision@4, recall, exact match, active-label coverage, selected skills, and response sizes. See [docs/ROUTING_EVALUATION.md](docs/ROUTING_EVALUATION.md) for the fixture schema and metric definitions. This is a retrieval measure; it does not measure downstream task success.
+
 ## External skill import
 
 Use the owner dashboard’s **External skill quarantine** panel. The manifest format and exact checks are documented in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md), with a synthetic example in [docs/examples/external-skill-pack-v1.json](docs/examples/external-skill-pack-v1.json). Validation is read-only. Staging only creates a bounded quarantine record; review and activation are separate owner actions.
