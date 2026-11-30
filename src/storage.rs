@@ -7908,25 +7908,40 @@ fn graph_merge_snapshot(
             "graph merge undo snapshot exceeds 10,000 connected edges".into(),
         ));
     }
-    let mut edges = Vec::with_capacity(edge_rows.len());
-    for (id, source_id, target_id, relation, created_at) in edge_rows {
-        let evidence_ids = {
-            let mut statement = connection.prepare(
-                "SELECT evidence_id FROM edge_evidence
-                 WHERE scope_id=?1 AND edge_id=?2 ORDER BY evidence_id",
-            )?;
-            let rows = statement.query_map(rusqlite::params![scope_id, id], |row| row.get(0))?;
-            rows.collect::<Result<Vec<String>, _>>()?
-        };
-        edges.push(GraphMergeEdgeSnapshot {
+    let edge_evidence_rows = {
+        let mut statement = connection.prepare(
+            "SELECT ee.edge_id,ee.evidence_id FROM edge_evidence ee
+             JOIN edges e ON e.scope_id=ee.scope_id AND e.id=ee.edge_id
+             WHERE e.scope_id=?1
+               AND (e.source_id IN(?2,?3) OR e.target_id IN(?2,?3))
+             ORDER BY ee.edge_id,ee.evidence_id LIMIT 100001",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![scope_id, source_id, target_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    if edge_evidence_rows.len() > 100_000 {
+        return Err(LkeError::Quota(
+            "graph merge undo snapshot exceeds 100,000 edge evidence links".into(),
+        ));
+    }
+    let mut evidence_by_edge = BTreeMap::<String, Vec<String>>::new();
+    for (edge_id, evidence_id) in edge_evidence_rows {
+        evidence_by_edge.entry(edge_id).or_default().push(evidence_id);
+    }
+    let edges = edge_rows
+        .into_iter()
+        .map(|(id, source_id, target_id, relation, created_at)| GraphMergeEdgeSnapshot {
+            evidence_ids: evidence_by_edge.remove(&id).unwrap_or_default(),
             id,
             source_id,
             target_id,
             relation,
             created_at,
-            evidence_ids,
-        });
-    }
+        })
+        .collect();
     Ok(GraphMergeSnapshot { nodes, edges })
 }
 fn graph_merge_snapshot_hash(snapshot: &GraphMergeSnapshot) -> Result<String, LkeError> {
@@ -8389,6 +8404,12 @@ pub fn merge_exact_duplicate_after_dashboard_auth(
     if initial_hash != expected_hash {
         return Err(LkeError::Conflict(
             "graph changed after the merge preview; refresh candidates".into(),
+        ));
+    }
+    let initial_snapshot = graph_merge_snapshot(&connection, scope_id, source_id, target_id)?;
+    if serde_json::to_vec(&initial_snapshot)?.len() > 4 * 1024 * 1024 {
+        return Err(LkeError::Quota(
+            "graph merge undo snapshot exceeds 4 MiB".into(),
         ));
     }
     drop(connection);
