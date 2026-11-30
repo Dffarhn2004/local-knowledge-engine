@@ -6077,6 +6077,109 @@ pub fn preview_master_import(
     }))
 }
 
+pub fn preview_master_import_batch(
+    p: &DataPaths,
+    inputs: &[MasterImportInput],
+) -> Result<serde_json::Value, LkeError> {
+    if inputs.is_empty() || inputs.len() > 20 {
+        return Err(LkeError::Input(
+            "skill import preview batch must contain 1–20 manifests".into(),
+        ));
+    }
+
+    let mut batch_versions = BTreeSet::new();
+    let mut total_bytes = 0usize;
+    let mut manifests = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let manifest_json = validate_master_import(input)?;
+        if !batch_versions.insert((input.pack_id.clone(), input.version.clone())) {
+            return Err(LkeError::Conflict(
+                "batch contains the same pack version more than once".into(),
+            ));
+        }
+        total_bytes = total_bytes.saturating_add(manifest_json.len());
+        if total_bytes > 25 * 1024 * 1024 {
+            return Err(LkeError::Quota(
+                "skill import preview batch exceeds 25 MiB".into(),
+            ));
+        }
+        manifests.push(serde_json::json!({
+            "manifest_sha256": sha(manifest_json.as_bytes()),
+            "pack_id": input.pack_id,
+            "version": input.version,
+            "source_url": input.source_url,
+            "upstream_revision": input.upstream_revision,
+            "source_path": input.source_path,
+            "license_identifier": input.license_identifier,
+            "license_candidate_eligible": valid_import_license(
+                &input.license_identifier,
+                input.license_text_sha256.as_deref(),
+            ),
+            "skill_count": input.skills.len(),
+            "resource_count": input.resources.len()
+        }));
+    }
+
+    let connection = open(&p.database())?;
+    let (current_count, current_bytes): (i64, i64) = connection.query_row(
+        "SELECT count(*),COALESCE(sum(length(CAST(manifest_json AS BLOB))),0)
+         FROM master_imports",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let batch_count = inputs.len() as i64;
+    let projected_count = current_count.saturating_add(batch_count);
+    let projected_bytes = current_bytes.saturating_add(total_bytes as i64);
+    if projected_count > 100 || projected_bytes > 25 * 1024 * 1024 {
+        return Err(LkeError::Quota(
+            "the complete preview batch exceeds remaining Master quarantine capacity".into(),
+        ));
+    }
+
+    for input in inputs {
+        let duplicate: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM master_imports WHERE pack_id=?1 AND version=?2)
+               OR EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND version=?2)",
+            rusqlite::params![input.pack_id, input.version],
+            |row| row.get(0),
+        )?;
+        if duplicate {
+            return Err(LkeError::Conflict(format!(
+                "pack version {}@{} is already staged or installed",
+                input.pack_id, input.version
+            )));
+        }
+        let reserved_pack_id: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM master_packs WHERE pack_id=?1 AND origin<>'external')",
+            [&input.pack_id],
+            |row| row.get(0),
+        )?;
+        if reserved_pack_id {
+            return Err(LkeError::Conflict(format!(
+                "external imports cannot replace protected Master pack {}",
+                input.pack_id
+            )));
+        }
+    }
+
+    Ok(serde_json::json!({
+        "status": "would_be_quarantined",
+        "manifest_count": inputs.len(),
+        "manifests": manifests,
+        "quarantine_capacity": {
+            "current_imports": current_count,
+            "projected_imports": projected_count,
+            "current_bytes": current_bytes,
+            "batch_bytes": total_bytes,
+            "projected_bytes": projected_bytes
+        },
+        "writes_database": false,
+        "executes_content": false,
+        "note": "Each manifest must still be staged and reviewed separately. Re-run this preview if quarantine contents change."
+    }))
+}
+
+
 pub fn stage_master_import_after_dashboard_auth(
     p: &DataPaths,
     input: &MasterImportInput,
