@@ -58,6 +58,8 @@ Use the exact stable key from the Master skill inventory. The command creates a 
 
 Local Agent Skills directories can be prepared for quarantine with `lke skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <new-output-json> [license-text-sha256]`. The command reads only `SKILL.md` and supported text files under `resources/`, validates bounds and provenance fields, and writes a new JSON manifest without staging it. Review the upstream revision and license, then submit the manifest through the dashboard's **External skill quarantine** panel. It does not fetch, activate, or execute the skill.
 
+After `lke init`, run `lke skill preview <manifest-json>` to validate an existing manifest and check current import quota without staging it. Submit the inspected JSON through the dashboard quarantine panel.
+
 ## Master Brain starter skills
 
 A fresh database stores the 15 original text-only starter candidates as inactive and keeps the 305 catalog topics as planned metadata. The dashboard lists the exact pack version and manifest hash. An owner may accept and activate the full bundled starter pack from the Master Brain panel; activation is a single transaction and validates the manifest, local-authored/text-only origin, dependency references, and acyclic requirements. `init` never activates skills.
