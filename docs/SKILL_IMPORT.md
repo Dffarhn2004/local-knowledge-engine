@@ -27,6 +27,14 @@ The output parent may be created if needed. LKE creates a new skill directory wh
 
 LKE only exports active, owner-approved skills. It exports text content and never creates or executes scripts or binaries. It includes a license field only when the active skill has an explicit license identifier; an undecided license is not replaced with an invented grant. A skill with a description longer than 1024 characters is rejected because it cannot meet the Agent Skills frontmatter limit without changing its metadata.
 
+To convert a repository folder containing several skill directories, use the batch command:
+
+```powershell
+lke skill manifests .\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<commit>/skills" "<commit>" MIT .\manifests
+```
+
+The batch folder must contain only direct skill directories, each named to match its `SKILL.md` frontmatter. A batch is capped at 20 skills. LKE validates and converts every directory before writing any output, then creates a new `<pack-id-prefix>-<version>-manifests` directory containing one JSON manifest per skill. The generated pack IDs are `<pack-id-prefix>-<skill-name>`, preserving a separate source path and review decision per skill. Existing output directories are never overwritten. Run `lke skill preview` on each JSON file and review/stage each one through the owner dashboard; batch generation does not stage or activate anything.
+
 To prepare a local folder for the existing quarantine flow, use:
 
 ```powershell
