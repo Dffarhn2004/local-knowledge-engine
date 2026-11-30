@@ -8470,6 +8470,45 @@ mod tests {
     }
 
     #[test]
+    fn revoked_external_skill_version_cannot_route_or_reactivate() {
+        let paths = fixture("import-revoke");
+        init(&paths).expect("initialize");
+        let staged = stage_master_import_after_dashboard_auth(&paths, &sample_master_import())
+            .expect("stage import");
+        let import_id = staged["import_id"].as_str().expect("import ID");
+        let manifest_hash = staged["manifest_sha256"].as_str().expect("manifest hash");
+        review_master_import_after_dashboard_auth(
+            &paths,
+            import_id,
+            manifest_hash,
+            "approve",
+            true,
+            Some("Verified source and license"),
+        )
+        .expect("review license");
+        activate_master_import_after_dashboard_auth(&paths, import_id, manifest_hash)
+            .expect("activate import");
+
+        let revoked = revoke_master_import_after_dashboard_auth(&paths, import_id, manifest_hash)
+            .expect("revoke version");
+        assert_eq!(revoked["status"], "revoked");
+        assert_eq!(revoked["active"], false);
+        assert_eq!(
+            get_master_import_after_dashboard_auth(&paths, import_id).expect("revoked import")
+                ["status"],
+            "rejected"
+        );
+        assert!(list_active_skills(&paths, None, None, 0, 50)
+            .expect("no revoked skills are active")
+            .is_empty());
+        assert!(matches!(
+            activate_master_import_after_dashboard_auth(&paths, import_id, manifest_hash),
+            Err(LkeError::Conflict(_))
+        ));
+        let _ = std::fs::remove_dir_all(paths.root);
+    }
+
+    #[test]
     fn external_skill_activation_keeps_baseline_and_rolls_back_to_prior_version() {
         let paths = fixture("import-lifecycle");
         init(&paths).expect("initialize");
