@@ -30,7 +30,7 @@ LKE only exports active, owner-approved skills. It exports text content and neve
 To prepare a local folder for the existing quarantine flow, use:
 
 ```powershell
-lke skill manifest .\my-skill my-skill-pack 1.0.0 https://github.com/owner/repo/tree/<commit>/my-skill <commit> MIT .\manifest.json
+lke skill manifest .\my-skill my-skill-pack 1.0.0 "https://github.com/owner/repo/tree/<commit>/my-skill" "<commit>" MIT .\manifest.json
 ```
 
 Arguments are the skill directory, pack ID, version, upstream HTTPS URL, pinned upstream revision, reviewed license identifier, and a new output JSON file. An optional final argument is the SHA-256 of the license text reviewed for a `LicenseRef-...` identifier. If `SKILL.md` already declares `license`, it must match the supplied identifier. The source URL and revision are recorded only; LKE does not fetch them. The output file is not staged or activated: inspect it, then submit it in the owner dashboard quarantine flow.
