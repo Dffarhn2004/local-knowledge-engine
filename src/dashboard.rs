@@ -90,6 +90,12 @@ struct SkillQuery {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct AuditQuery {
+    scope_id: Option<String>,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SkillActivationInput {
     expected_manifest_sha256: String,
 }
@@ -138,6 +144,7 @@ pub fn router(paths: DataPaths) -> Router {
         .route("/api/v1/session", get(session).post(login).delete(logout))
         .route("/api/v1/projects", get(projects))
         .route("/api/v1/stats", get(stats))
+        .route("/api/v1/audit", get(audit_events))
         .route("/api/v1/graph", get(graph))
         .route("/api/v1/conflicts", get(conflicts))
         .route("/api/v1/compactions", get(compactions))
@@ -422,6 +429,20 @@ async fn stats(State(s): State<StateData>, h: HeaderMap) -> Response {
         Err(e) => store_error(e),
     }
 }
+async fn audit_events(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<AuditQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::dashboard_audit_events(&s.paths, q.scope_id.as_deref(), q.limit.unwrap_or(50)) {
+        Ok(events) => Json(json!({"data":events})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
 async fn graph(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
     if let Err(v) = auth(&s, &h, false) {
         return status_error(v);
