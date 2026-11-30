@@ -7324,9 +7324,7 @@ pub fn create_project_skill_exception_after_dashboard_auth(
         || sensitive(reason)
         || reason.as_bytes().contains(&0)
     {
-        return Err(LkeError::Input(
-            "invalid project skill exception".into(),
-        ));
+        return Err(LkeError::Input("invalid project skill exception".into()));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -7367,7 +7365,10 @@ pub fn create_project_skill_exception_after_dashboard_auth(
     check_quota(
         &transaction,
         scope_id,
-        evidence_ref.len().saturating_add(reason.len()).saturating_add(128),
+        evidence_ref
+            .len()
+            .saturating_add(reason.len())
+            .saturating_add(128),
         false,
     )?;
     let at = now()?;
@@ -7413,9 +7414,7 @@ pub fn retract_project_skill_exception_after_dashboard_auth(
         || link_id.trim().is_empty()
         || link_id.len() > 128
     {
-        return Err(LkeError::Input(
-            "invalid project skill exception ID".into(),
-        ));
+        return Err(LkeError::Input("invalid project skill exception ID".into()));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -8187,7 +8186,9 @@ mod tests {
         )
         .expect("route before exception");
         assert!(before["selected"].as_array().is_some_and(|items| {
-            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+            items
+                .iter()
+                .any(|item| item["key"] == "workflow.systematic-debugging")
         }));
 
         let added = create_project_skill_exception_after_dashboard_auth(
@@ -8218,7 +8219,10 @@ mod tests {
 
         let evaluation = project_skill_evaluation(&paths, &project.scope, 50)
             .expect("project-scoped evaluation");
-        assert_eq!(evaluation["feedback"][0]["skill_id"], "workflow.systematic-debugging");
+        assert_eq!(
+            evaluation["feedback"][0]["skill_id"],
+            "workflow.systematic-debugging"
+        );
         assert_eq!(evaluation["feedback"][0]["useful"], 0);
         assert_eq!(evaluation["feedback"][0]["not_useful"], 1);
         assert_eq!(evaluation["exceptions"][0]["id"], exception_id);
@@ -8236,10 +8240,14 @@ mod tests {
         )
         .expect("route after project exception");
         assert!(!after["selected"].as_array().is_some_and(|items| {
-            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+            items
+                .iter()
+                .any(|item| item["key"] == "workflow.systematic-debugging")
         }));
         assert!(after["exceptions"].as_array().is_some_and(|items| {
-            items.iter().any(|item| item["skill_id"] == "workflow.systematic-debugging")
+            items
+                .iter()
+                .any(|item| item["skill_id"] == "workflow.systematic-debugging")
         }));
 
         let personal = route_skills(
@@ -8253,15 +8261,19 @@ mod tests {
         )
         .expect("personal route is isolated");
         assert!(personal["selected"].as_array().is_some_and(|items| {
-            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+            items
+                .iter()
+                .any(|item| item["key"] == "workflow.systematic-debugging")
         }));
 
-        assert!(retract_project_skill_exception_after_dashboard_auth(
-            &paths,
-            &project.scope,
-            exception_id,
-        )
-        .expect("retract project exception"));
+        assert!(
+            retract_project_skill_exception_after_dashboard_auth(
+                &paths,
+                &project.scope,
+                exception_id,
+            )
+            .expect("retract project exception")
+        );
         let restored = route_skills(
             &paths,
             &project.scope,
@@ -8273,14 +8285,18 @@ mod tests {
         )
         .expect("route after exception retraction");
         assert!(restored["selected"].as_array().is_some_and(|items| {
-            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+            items
+                .iter()
+                .any(|item| item["key"] == "workflow.systematic-debugging")
         }));
-        assert!(!retract_project_skill_exception_after_dashboard_auth(
-            &paths,
-            &project.scope,
-            exception_id,
-        )
-        .expect("repeated retraction is idempotent"));
+        assert!(
+            !retract_project_skill_exception_after_dashboard_auth(
+                &paths,
+                &project.scope,
+                exception_id,
+            )
+            .expect("repeated retraction is idempotent")
+        );
         assert!(matches!(
             project_skill_evaluation(&paths, "personal", 50),
             Err(LkeError::Conflict(_))

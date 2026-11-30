@@ -220,7 +220,10 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/api/v1/skills", get(skills))
         .route("/api/v1/skills/evaluation", get(skill_evaluation))
-        .route("/api/v1/skills/exceptions", axum::routing::post(create_skill_exception))
+        .route(
+            "/api/v1/skills/exceptions",
+            axum::routing::post(create_skill_exception),
+        )
         .route(
             "/api/v1/skills/exceptions/{link_id}/retract",
             axum::routing::post(retract_skill_exception),
