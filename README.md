@@ -21,6 +21,7 @@ This is an active development branch, not a production release. Work is isolated
 - Owner-only external skill import preview and quarantine. Imported Markdown is size/path checked, never fetched or executed, and requires separate license review, activation, version rollback, or exact-version revocation.
 - Export of active owner-approved skills as Agent Skills-compatible `SKILL.md` directories, with hash-checked text resources and no executable files.
 - Read-only batch Agent Skills folder preflight that reports all valid and invalid skill directories without writing manifests or printing skill contents.
+- Best-effort batch conversion writes manifests for valid Agent Skills folders and records skipped folders in a report, so one malformed skill does not block the rest.
 
 ## Build and start
 
