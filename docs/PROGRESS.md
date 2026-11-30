@@ -5,10 +5,10 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 | Phase | State | Evidence and remaining work |
 |---|---|---|
 | 0 Bootstrap | Complete | Offline seed validation and earlier Linux/Windows CI passed. The embedded registry contains 305 catalog targets, 15 inactive draft skills, and 15 source records. |
-| 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v10, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, conflict review, pins, feedback, statistics, same-node compaction with CAS undo, and owner-triggered retention. Master supports multiple active packs, searchable/paged owner inventory, text-only import quarantine, license review, hash-bound manifest correction, activation, ordered rollback, and exact-version revocation. Scope purge is hash-bound, backed up, and blocked for Master. Remaining lifecycle work includes multi-node graph merge/redirects and scoped skill exception/evaluation views. |
+| 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v11, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, conflict review, pins, feedback, statistics, same-node compaction with CAS undo, and owner-triggered retention. Master supports multiple active packs, searchable/paged owner inventory, text-only import quarantine, license review, hash-bound manifest correction, activation, ordered rollback, and exact-version revocation. Scope purge is hash-bound, backed up, and blocked for Master. Remaining lifecycle work includes semantic multi-node merge/undo and scoped skill exception/evaluation views; exact-duplicate graph merge and bounded ID redirects are implemented. |
 | 2 MCP and handover | Implemented; compatibility pending | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, bounded checkpoint schema, and optional project-context skill routing under one byte budget. Actual Cursor/Codex/Claude Code smoke tests remain. |
 | 3 Dashboard | Implemented; latest code CI passed | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details, conflict/compaction/retention queues, multi-pack skill inventory/import lifecycle, redacted audit feed, and scope purge preview/apply. Browser smoke testing remains outstanding. |
-| 4 Lifecycle and governance | In progress | Audit feed, quotas, verified backup, restore-to-scratch, conflict report/list/owner-resolution, same-node compaction plan/apply/undo, retention preview/apply, scope purge with stale-hash rejection, skill feedback, and explicit starter/imported skill lifecycle. Retention is manual; cross-node graph merge and full release gates remain. |
+| 4 Lifecycle and governance | In progress | Audit feed, quotas, verified backup, restore-to-scratch, conflict report/list/owner-resolution, same-node compaction plan/apply/undo, retention preview/apply, scope purge with stale-hash rejection, skill feedback, and explicit starter/imported skill lifecycle. Retention is manual; exact-duplicate graph merge is implemented with verified backup and redirects, while semantic merge/undo and full release gates remain. |
 | 5–7 Optional and release hardening | In progress | A Windows preview ZIP workflow and client setup guide are in place. Embeddings, capture adapters, scoped import/export, measured resource/soak tests, benchmark report, compatibility matrix, and signed release packaging remain. |
 
 ## Latest verification
@@ -16,7 +16,7 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 - Linux/Windows CI passed for multi-active-pack inventory in run 46326249308, paged skill inventory in run 46326927534, and scope purge stale-hash/Master-protection/verified-backup coverage in run 46327557840.
 - The purge API and dashboard-route slice passed Linux/Windows CI in run 46327283430.
 - The full audit, exact-version revocation, provenance/search, and dashboard wiring commit `2919923` passed Linux and Windows CI in run 46328636097, including Clippy, tests, release builds, and seed validation.
-- The Windows preview ZIP workflow and client guide were added after that code run. Their newest workflow is pending; the artifact should be treated as available only after the Windows packaging job succeeds.
+- The Windows preview ZIP workflow and client guide were added after that code run. A successful earlier artifact exists, but it predates exact-duplicate graph merge; use only a newer successful Windows artifact containing the merge feature. The merge commits' current workflow results are not yet recorded in this document.
 - `docs/CLIENT_SETUP.md` now documents source build, test-binary download, project registration, and environment-based client configuration. These client configs are templates and have not been smoke-tested against installed apps.
 - No real project data was ingested and no client configuration was applied to a user's machine. Main remains unchanged; no release was created.
 ## Work log
@@ -30,14 +30,14 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 
 ## Next actions
 
-1. Resolve CI for the Windows preview ZIP and checksum step; fix packaging errors if any.
-2. Implement the remaining bounded multi-node graph merge/redirect lifecycle and scoped skill exception/evaluation views.
+1. Resolve Linux/Windows CI and the Windows ZIP/checksum workflow for exact-duplicate graph merge; repair failures if any.
+2. Implement scoped skill exception/evaluation views and decide whether semantic graph merge is needed; keep exact merges hash-bound and owner-only.
 3. When actual apps and a browser are available, record the compatibility matrix and smoke-test initialization, tool discovery, scoped read/write, revocation, reconnect, and cross-agent handover. The guide is not evidence that these clients were tested.
 4. Continue release hardening: backup/restore drills, dependency/license audit, measured resource/soak results, benchmarks, and release checklist.
 
 ## Known gaps
 
-This is still a development branch, not a complete release. Remaining gates include actual MCP-client compatibility, browser smoke coverage, Windows packaging, performance and soak measurements, dependency/license review, native Agent Skills import/export, multi-node compaction, and release hardening. Scope purge intentionally leaves its verified full-database backup in place; the owner must manage that backup's retention separately.
+This is still a development branch, not a complete release. Remaining gates include actual MCP-client compatibility, browser smoke coverage, Windows packaging, performance and soak measurements, dependency/license review, native Agent Skills import/export, semantic multi-node merge/undo, and release hardening. Scope purge intentionally leaves its verified full-database backup in place; the owner must manage that backup's retention separately.
 
 - 2026-11-30: Added schema v3 conflict candidates, scoped MCP reporting/listing, and owner dashboard resolution that keeps the current assertion or accepts a candidate under revision CAS. Conflicting writes and generic draft review cannot bypass owner resolution. Linux/Windows CI passed in run 42.
 
@@ -48,4 +48,5 @@ This is still a development branch, not a complete release. Remaining gates incl
 
 - 2026-11-30: Added multi-pack skill inventory, bounded pagination, metadata search, provenance/relationship display, exact-version rollback and revocation, owner audit feed, and scope purge with explicit phrase, stale-hash rejection, Master protection, and a verified full-database backup. The complete code commit passed Linux/Windows CI in run 46328636097.
 - 2026-11-30: Added the Windows preview ZIP workflow with checksum and setup guide, plus explicit Cursor/Codex/Claude Code setup instructions. Packaging/client workflow evidence is pending; actual client smoke testing remains outstanding.
+- 2026-11-30: Added exact-duplicate graph merge for Personal/Project scopes. Owner preview is hash-bound; apply checks an exact phrase, validates a full backup, preserves evidence and pins, rewires typed edges, archives the source, and records a bounded redirect for legacy IDs. Linux/Windows CI result for this merge slice is pending in the current progress snapshot; graph merge has no live undo.
 - 2026-11-30: Project-context skill routing is optional and requires explicit Master read permission; routing content shares the serialized byte budget. No external pack or project data was activated/imported by this coding work.
