@@ -14,6 +14,7 @@ This is an active development branch, not a production release. Work is isolated
 - Authenticated loopback MCP and an embedded owner dashboard.
 - Conflict review, owner pins, scoped feedback, bounded compaction with CAS undo, owner-triggered retention, redacted audit activity, and hash-bound scope purge with a verified backup.
 - Owner-triggered exact-duplicate graph merge for Personal/Project scopes, with a hash-bound preview, verified pre-merge backup, evidence/edge/pin transfer, and old-ID redirects.
+- Versioned portable JSON graph export/import for Personal/Project scopes, with schema and content-hash validation, a dry-run, collision checks, a verified pre-import backup, and no executable payload.
 - Project-scoped skill exceptions and outcome evaluation; owner exceptions suppress an exact active skill version only for that project.
 - An original 15-skill starter pack that remains inactive until the owner explicitly reviews and activates its exact manifest.
 - Deterministic, byte-bounded skill routing. Optional `get_project_context.include_skills` requires a separate Master read grant.
@@ -42,6 +43,18 @@ cargo run --locked -- agent add <project-scope-uuid> "codex"
 
 The agent credential is shown once. LKE does not edit client configuration automatically. Follow [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md) for the Windows preview binary, local setup, and environment-based Cursor, Codex, or Claude Code configuration. See [MCP_SPEC.md](MCP_SPEC.md) for the transport contract and [docs/OPERATIONS.md](docs/OPERATIONS.md) for local operation.
 
+## Portable graph transfer
+
+Export a non-Master scope to a new JSON file. Import it into an existing Personal or Project scope only after reviewing the dry-run:
+
+```powershell
+cargo run --locked -- graph export personal .\\personal.lke-graph.json
+cargo run --locked -- graph import <target-scope-id> .\\personal.lke-graph.json --dry-run
+cargo run --locked -- graph import <target-scope-id> .\\personal.lke-graph.json --apply
+```
+
+The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
+
 ## External skill import
 
 Use the owner dashboard’s **External skill quarantine** panel. The manifest format and exact checks are documented in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md), with a synthetic example in [docs/examples/external-skill-pack-v1.json](docs/examples/external-skill-pack-v1.json). Validation is read-only. Staging only creates a bounded quarantine record; review and activation are separate owner actions.
@@ -57,6 +70,7 @@ The repository’s 305 catalog entries are planned topics, not installed or endo
 - [SKILL_ENGINE.md](SKILL_ENGINE.md): skill registry, routing, lifecycle, and import contract.
 - [MCP_SPEC.md](MCP_SPEC.md): MCP tools and client setup.
 - [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md): Windows preview binary and MCP client quick start.
+- [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md): scoped graph export/import format, validation, and limits.
 - [SECURITY.md](SECURITY.md): threat model and defensive controls.
 - [ROADMAP.md](ROADMAP.md): implementation phases and release gates.
 - [docs/PROGRESS.md](docs/PROGRESS.md): implemented slices, CI evidence, and remaining work.
