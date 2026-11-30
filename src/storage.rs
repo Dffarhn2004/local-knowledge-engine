@@ -1740,6 +1740,58 @@ pub fn session_end(
     Ok(result)
 }
 
+pub fn list_handovers(
+    p: &DataPaths,
+    agent_id: &str,
+    scope_id: &str,
+    limit: usize,
+) -> Result<Vec<Handover>, LkeError> {
+    validate_session_actor_scope(agent_id, scope_id)?;
+    if !(1..=50).contains(&limit) {
+        return Err(LkeError::Input("handover list limit must be between 1 and 50".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    ensure_agent_grant_tx(&transaction, agent_id, scope_id, false)?;
+    let raw_rows = {
+        let mut statement = transaction.prepare(
+            "SELECT id,session_id,summary_json,branch,commit_sha,state,created_at
+             FROM handovers WHERE scope_id=?1
+             ORDER BY created_at DESC,id DESC LIMIT ?2",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, i64>(6)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let handovers = raw_rows
+        .into_iter()
+        .map(|(id, session_id, summary_json, branch, commit_sha, state, created_at)| {
+            let summary = serde_json::from_str(&summary_json)
+                .map_err(|_| LkeError::Integrity("stored handover is invalid".into()))?;
+            Ok(Handover {
+                id,
+                session_id,
+                summary,
+                branch,
+                commit_sha,
+                state,
+                created_at,
+            })
+        })
+        .collect::<Result<Vec<_>, LkeError>>()?;
+    transaction.commit()?;
+    Ok(handovers)
+}
+
 pub fn get_handover(
     p: &DataPaths,
     agent_id: &str,
