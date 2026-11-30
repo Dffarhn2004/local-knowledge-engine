@@ -78,13 +78,13 @@ try {
         Select-Object -First 1 -ExpandProperty Name)
     $totalMemoryBytes = [long]$computer.TotalPhysicalMemory
 
-    $systemDrive = [System.IO.Path]::GetPathRoot($env:SystemRoot).TrimEnd("\")
+    $systemDrive = [System.IO.Path]::GetPathRoot($env:SystemRoot).TrimEnd([char]92)
     $disk = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$systemDrive'"
     if ($null -ne $disk) {
         $systemDiskFreeBytes = [long]$disk.FreeSpace
     }
 
-    $powerConfig = Join-Path $env:SystemRoot "System32\\powercfg.exe"
+    $powerConfig = Join-Path $env:SystemRoot "System32\powercfg.exe"
     if (Test-Path -LiteralPath $powerConfig) {
         $powerOutput = @(& $powerConfig /getactivescheme 2>$null)
         if ($LASTEXITCODE -eq 0) {
