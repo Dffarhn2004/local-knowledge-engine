@@ -36,9 +36,10 @@ Register the project directory. Copy the printed `scope=` UUID; the client must 
 Issue one agent credential per client. Each credential is shown once; use the project `scope=` UUID from the previous command:
 
 ```powershell
-& $Lke agent add <project-scope-uuid> "cursor"
-& $Lke agent add <project-scope-uuid> "codex"
-& $Lke agent add <project-scope-uuid> "claude"
+$ProjectScope = Read-Host "Paste the project scope UUID from lke project register"
+& $Lke agent add $ProjectScope "cursor"
+& $Lke agent add $ProjectScope "codex"
+& $Lke agent add $ProjectScope "claude"
 ```
 
 Do not paste credentials into a checked-in file or command argument. Keep the returned credentials available only while setting the corresponding client environment variable. Use separate grants so one client can be revoked without rotating the others.
@@ -124,6 +125,8 @@ claude
 Claude Code expands environment variables in HTTP headers in `.mcp.json`. The file contains only the variable name, not the credential.
 
 ## 5. Verify and troubleshoot
+
+From the extracted ZIP directory, run `.\preview-smoke.ps1` for a non-destructive check of initialization, database integrity, backup/restore, and dashboard startup. The script uses and deletes an isolated temporary data directory; it does not edit project files or MCP client configuration.
 
 Open the client's MCP server view and confirm that `lke` is connected and its tools are listed. Try a read on the registered test project before allowing writes. If a connection fails:
 
