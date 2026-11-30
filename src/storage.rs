@@ -5834,19 +5834,24 @@ pub fn revoke_master_import_after_dashboard_auth(
 }
 
 pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json::Value, LkeError> {
-    master_skill_inventory_page(p, 0, limit)
+    master_skill_inventory_page(p, 0, limit, None)
 }
 
 pub fn master_skill_inventory_page(
     p: &DataPaths,
     offset: usize,
     limit: usize,
+    query: Option<&str>,
 ) -> Result<serde_json::Value, LkeError> {
     if !(1..=50).contains(&limit) || offset > 100_000 {
         return Err(LkeError::Input(
             "skill inventory page is out of range".into(),
         ));
     }
+    if query.is_some_and(|value| value.len() > 256 || value.chars().any(char::is_control)) {
+        return Err(LkeError::Input("skill inventory query is invalid".into()));
+    }
+    let query = query.map(str::trim).filter(|value| !value.is_empty());
     let connection = open(&p.database())?;
     let pack_count: i64 =
         connection.query_row("SELECT count(*) FROM master_packs", [], |row| row.get(0))?;
@@ -5882,8 +5887,9 @@ pub fn master_skill_inventory_page(
     let skill_count: i64 = connection.query_row(
         "SELECT count(*) FROM master_skills s JOIN master_packs p
            ON p.pack_id=s.pack_id AND p.version=s.version
-         WHERE p.active=1 OR p.origin='original'",
-        [],
+         WHERE (p.active=1 OR p.origin='original')
+           AND (?1 IS NULL OR instr(lower(s.title||' '||s.description),lower(?1))>0)",
+        [query],
         |row| row.get(0),
     )?;
     let mut skill_statement = connection.prepare(
@@ -5891,11 +5897,12 @@ pub fn master_skill_inventory_page(
                 s.protected,s.active,s.content_json,s.pack_id
          FROM master_skills s JOIN master_packs p
            ON p.pack_id=s.pack_id AND p.version=s.version
-         WHERE p.active=1 OR p.origin='original'
-         ORDER BY p.active DESC,p.origin,p.pack_id,s.version DESC,s.skill_id LIMIT ?1 OFFSET ?2",
+         WHERE (p.active=1 OR p.origin='original')
+           AND (?1 IS NULL OR instr(lower(s.title||' '||s.description),lower(?1))>0)
+         ORDER BY p.active DESC,p.origin,p.pack_id,s.version DESC,s.skill_id LIMIT ?2 OFFSET ?3",
     )?;
     let skills = skill_statement
-        .query_map(rusqlite::params![limit as i64, offset as i64], |row| {
+        .query_map(rusqlite::params![query, limit as i64, offset as i64], |row| {
             let content_json: String = row.get(8)?;
             let mut content: serde_json::Value =
                 serde_json::from_str(&content_json).map_err(|error| {
@@ -5945,6 +5952,7 @@ pub fn master_skill_inventory_page(
         "skills":skills,
         "skill_count":skill_count,
         "offset":offset,
+        "query":query.unwrap_or(""),
         "next_offset":next_offset,
         "truncated":truncated,
         "planned_topics":planned_topics
