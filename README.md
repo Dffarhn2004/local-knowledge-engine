@@ -68,6 +68,14 @@ cargo run --locked -- skill export "<active-skill-key>" .\\agent-skills
 
 The command creates one uniquely named skill folder under the output parent and refuses to overwrite it. It exports Markdown and validated text resources only; it never creates or runs scripts. The source license is included only when LKE has an explicit reviewed license identifier. See [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md) for format limits.
 
+For importing a compatible local Agent Skills folder, create a bounded JSON manifest for the owner dashboard:
+
+```powershell
+lke skill manifest .\\my-skill my-skill-pack 1.0.0 https://github.com/owner/repo/tree/<commit>/my-skill <commit> MIT .\\manifest.json
+```
+
+The manifest is not staged or activated automatically. Inspect its source revision and license, then use the dashboard quarantine flow. The converter accepts only a constrained frontmatter profile and text files under `resources/`; details and limits are in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md).
+
 ## External skill import
 
 Use the owner dashboard’s **External skill quarantine** panel. The manifest format and exact checks are documented in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md), with a synthetic example in [docs/examples/external-skill-pack-v1.json](docs/examples/external-skill-pack-v1.json). Validation is read-only. Staging only creates a bounded quarantine record; review and activation are separate owner actions.
