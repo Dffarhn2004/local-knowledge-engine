@@ -4,7 +4,10 @@ mod mcp;
 mod paths;
 mod seed;
 mod storage;
-use std::{io::{Read, Write}, process::ExitCode};
+use std::{
+    io::{Read, Write},
+    process::ExitCode,
+};
 #[tokio::main]
 async fn main() -> ExitCode {
     match run(std::env::args().skip(1)).await {
@@ -240,7 +243,9 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 let scope = arg(&mut a, "scope")?;
                 let destination = arg(&mut a, "output file")?;
                 if let Some(value) = a.next() {
-                    return Err(error::LkeError::Input(format!("unexpected argument {value}")));
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
                 }
                 let contents = storage::graph_export(&paths::DataPaths::resolve()?, &scope)?;
                 let mut options = std::fs::OpenOptions::new();
@@ -269,7 +274,9 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                     ));
                 }
                 if let Some(value) = a.next() {
-                    return Err(error::LkeError::Input(format!("unexpected argument {value}")));
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
                 }
                 let mut input = Vec::new();
                 std::fs::File::open(&source)?
@@ -282,18 +289,12 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                     )));
                 }
                 if mode == "--dry-run" {
-                    let plan = storage::graph_import_plan(
-                        &paths::DataPaths::resolve()?,
-                        &scope,
-                        &input,
-                    )?;
+                    let plan =
+                        storage::graph_import_plan(&paths::DataPaths::resolve()?, &scope, &input)?;
                     println!("{}", serde_json::to_string_pretty(&plan)?);
                 } else {
-                    let result = storage::graph_import_apply(
-                        &paths::DataPaths::resolve()?,
-                        &scope,
-                        &input,
-                    )?;
+                    let result =
+                        storage::graph_import_apply(&paths::DataPaths::resolve()?, &scope, &input)?;
                     println!("{}", serde_json::to_string_pretty(&result)?);
                 }
                 Ok(())
