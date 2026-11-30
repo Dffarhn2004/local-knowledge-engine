@@ -159,6 +159,31 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 println!("{}", serde_json::to_string_pretty(&skills)?);
                 Ok(())
             }
+            Some("diff") => {
+                let source = arg(&mut a, "manifest JSON file")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let mut input = Vec::new();
+                std::fs::File::open(&source)?
+                    .take(256 * 1024 + 1)
+                    .read_to_end(&mut input)?;
+                if input.len() > 256 * 1024 {
+                    return Err(error::LkeError::Input(
+                        "skill manifest exceeds 256 KiB".into(),
+                    ));
+                }
+                let manifest: storage::MasterImportInput = serde_json::from_slice(&input)?;
+                let diff = storage::preview_master_import_diff(
+                    &paths::DataPaths::resolve()?,
+                    &manifest,
+                )?;
+                println!("{}", serde_json::to_string_pretty(&diff)?);
+                Ok(())
+            }
+
             Some("preview-batch") => {
                 let directory = arg(&mut a, "directory containing manifest JSON files")?;
                 if let Some(value) = a.next() {
@@ -515,7 +540,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke skill <list|export|export-all|manifest|manifests|preview|preview-batch> ...".into(),
+                "usage: lke skill <list|export|export-all|manifest|manifests|preview|preview-batch|diff> ...".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
@@ -713,7 +738,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
