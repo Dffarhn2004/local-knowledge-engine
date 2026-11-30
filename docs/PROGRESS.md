@@ -1,6 +1,6 @@
 # Development progress
 
-Status: implementation continues on the isolated public branch `codex/phase-0-bootstrap`; `main` remains unchanged. The local Rust worktree runner is unavailable. GitHub Actions is the source of build/test evidence for the last verified source; subsequent Agent Skills interchange and dashboard version-diff changes have not been built or tested.
+Status: implementation continues on the isolated public branch `codex/phase-0-bootstrap`; `main` remains unchanged. The local Rust worktree runner is unavailable. GitHub Actions is the source of build/test evidence for the last verified source; subsequent Agent Skills import/export, routing evaluation, and dashboard version-diff changes have not been built or tested.
 
 | Phase | State | Evidence and remaining work |
 |---|---|---|
