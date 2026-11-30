@@ -8422,15 +8422,15 @@ pub fn text_similarity_candidates(
                 continue;
             }
             let candidate = serde_json::json!({
-                "source_id":a.id,
-                "source_key":a.key,
-                "source_title":a.title,
+                "source_id":&a.id,
+                "source_key":&a.key,
+                "source_title":&a.title,
                 "source_excerpt":text_excerpt(&a.content, 320),
-                "target_id":b.id,
-                "target_key":b.key,
-                "target_title":b.title,
+                "target_id":&b.id,
+                "target_key":&b.key,
+                "target_title":&b.title,
                 "target_excerpt":text_excerpt(&b.content, 320),
-                "node_type":a.node_type,
+                "node_type":&a.node_type,
                 "score_percent":(score * 100.0).round() as u8,
                 "basis":"bounded local token overlap; owner review required"
             });
