@@ -3604,6 +3604,11 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
             "scope exceeds portable graph item limits".into(),
         ));
     }
+    if source_plane != "project" && conflict_count != 0 {
+        return Err(LkeError::Integrity(
+            "non-project scope contains open graph conflicts".into(),
+        ));
+    }
 
     let malformed: i64 = transaction.query_row(
         "SELECT
@@ -3883,6 +3888,11 @@ fn graph_import_plan_in_transaction(
     if target_plane == "master" {
         return Err(LkeError::Forbidden(
             "graph imports into the Master registry are not allowed".into(),
+        ));
+    }
+    if !bundle.conflicts.is_empty() && target_plane != "project" {
+        return Err(LkeError::Conflict(
+            "open project conflicts can only be imported into a Project scope".into(),
         ));
     }
     let existing_node_count: i64 = transaction.query_row(
