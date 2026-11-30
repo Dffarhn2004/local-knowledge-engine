@@ -4630,9 +4630,9 @@ pub struct SkillFeedbackWrite {
     pub scope_id: String,
     pub skill_id: String,
     pub version: String,
-    pub task_type: Option<String>,
+    pub task_type: String,
     pub useful: bool,
-    pub evidence_ref: Option<String>,
+    pub evidence_ref: String,
     pub reason: Option<String>,
     pub idempotency_key: String,
 }
@@ -4643,11 +4643,16 @@ pub struct SkillFeedbackRecord {
     pub scope_id: String,
     pub skill_id: String,
     pub version: String,
+    #[serde(default = "unknown_skill_task_type")]
     pub task_type: String,
     pub useful: bool,
     pub evidence_ref: Option<String>,
     pub reason: Option<String>,
     pub created_at: i64,
+}
+
+fn unknown_skill_task_type() -> String {
+    "unknown".into()
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -7480,13 +7485,12 @@ pub fn record_skill_feedback(
         scope_id,
         skill_id,
         version,
-        task_type: task_type_input,
+        task_type,
         useful,
         evidence_ref,
         reason,
         idempotency_key,
     } = input;
-    let task_type = task_type_input.unwrap_or_else(|| "unknown".to_string());
     validate_session_actor_scope(agent_id, &scope_id)?;
     validate_idempotency_key(&idempotency_key)?;
     if scope_id == "master"
@@ -7504,9 +7508,9 @@ pub fn record_skill_feedback(
             "unknown",
         ]
         .contains(&task_type.as_str())
-        || evidence_ref
-            .as_deref()
-            .is_some_and(|value| value.len() > 512 || sensitive(value))
+        || evidence_ref.trim().is_empty()
+        || evidence_ref.len() > 512
+        || sensitive(&evidence_ref)
         || reason
             .as_deref()
             .is_some_and(|value| value.len() > 1000 || sensitive(value))
@@ -7545,7 +7549,7 @@ pub fn record_skill_feedback(
     check_quota(
         &transaction,
         &scope_id,
-        evidence_ref.as_deref().map_or(0, str::len) + reason.as_deref().map_or(0, str::len) + 256,
+        evidence_ref.len() + reason.as_deref().map_or(0, str::len) + 256,
         false,
     )?;
     check_idempotency_quota(&transaction, &scope_id)?;
@@ -7557,7 +7561,7 @@ pub fn record_skill_feedback(
         version: version.clone(),
         task_type: task_type.clone(),
         useful,
-        evidence_ref: evidence_ref.clone(),
+        evidence_ref: Some(evidence_ref.clone()),
         reason: reason.clone(),
         created_at: at,
     };
@@ -8167,9 +8171,9 @@ mod tests {
                 scope_id: "personal".into(),
                 skill_id: "workflow.systematic-debugging".into(),
                 version: "1.0.0".into(),
-                task_type: None,
+                task_type: "test".into(),
                 useful: true,
-                evidence_ref: Some("synthetic test passed".into()),
+                evidence_ref: "synthetic test passed".into(),
                 reason: Some("reproduction steps were useful".into()),
                 idempotency_key: "skill-feedback-1".into(),
             },
@@ -8258,9 +8262,9 @@ mod tests {
                 scope_id: project.scope.clone(),
                 skill_id: "workflow.systematic-debugging".into(),
                 version: "1.0.0".into(),
-                task_type: Some("debug".into()),
+                task_type: "debug".into(),
                 useful: false,
-                evidence_ref: Some("tests/failed-debugging-run".into()),
+                evidence_ref: "tests/failed-debugging-run".into(),
                 reason: Some("The guidance did not match this project workflow.".into()),
                 idempotency_key: "project-skill-eval-1".into(),
             },
@@ -8268,6 +8272,22 @@ mod tests {
         .expect("record project-scoped outcome");
         assert!(!feedback.useful);
         assert_eq!(feedback.task_type, "debug");
+
+        let invalid_category = record_skill_feedback(
+            &paths,
+            &agent.agent_id,
+            SkillFeedbackWrite {
+                scope_id: project.scope.clone(),
+                skill_id: "workflow.systematic-debugging".into(),
+                version: "1.0.0".into(),
+                task_type: "debug this failing test".into(),
+                useful: false,
+                evidence_ref: "tests/failed-debugging-run".into(),
+                reason: None,
+                idempotency_key: "project-skill-eval-invalid-category".into(),
+            },
+        );
+        assert!(invalid_category.is_err());
 
         let evaluation = project_skill_evaluation(&paths, &project.scope, 50)
             .expect("project-scoped evaluation");

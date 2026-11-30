@@ -218,10 +218,10 @@ struct SkillFeedbackInput {
     project_id: String,
     stable_key: String,
     revision: String,
-    /// One of implement, review, debug, design, test, plan, or unknown. Raw task text is never stored.
-    task_type: Option<String>,
+    /// Required category: implement, review, debug, design, test, plan, or unknown. Raw task text is never stored.
+    task_type: String,
     useful: bool,
-    evidence_ref: Option<String>,
+    evidence_ref: String,
     reason: Option<String>,
     idempotency_key: String,
     request_id: Option<String>,
