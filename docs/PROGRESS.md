@@ -84,3 +84,4 @@ This is still a development branch, not a complete release. The unsigned Windows
 
 - 2026-11-30: Added `lke capture template` to create a bounded-summary starter file with create-new semantics; it will not overwrite an existing summary. CLI help now lists the capture lifecycle commands. Build/tests were not run.
 - 2026-11-30: Added a read-granted, scope-filtered CLI listing for the latest 1–50 handovers so a receiving agent can discover resumable sessions without a separately copied session ID. Build/tests were not run.
+- 2026-11-30: Added a dashboard-only similar-memory review based on bounded local token overlap. It considers at most 250 active Personal/Project nodes, returns at most 50 candidates with short excerpts, excludes exact duplicates and blocked nodes, and never merges or mutates data. It is a lexical heuristic, not an embedding or semantic verdict. Build/tests were not run.
