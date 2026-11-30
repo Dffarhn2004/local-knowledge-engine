@@ -46,7 +46,8 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 - [x] Phase 0 formatter, clippy, unit tests, release build, and seed validation passed on Linux and Windows in remote CI (run 46303855993; repeated on later Phase 1 revisions).
 - [x] First Phase 1 vertical storage slice implemented: SQLite schema, scoped writes/search/review/relations, offline Master registry, and backup creation.
 - [x] Implemented scoped storage, MCP sessions/checkpoints/handover, authenticated dashboard, backup/restore-to-scratch, conflict/compaction/retention workflows, and the Master skill starter/import lifecycle on the feature branch.
-- [ ] Complete real browser/client smoke tests, Windows packaging, backup/restore drills, resource/soak measurements, dependency/license audit, and release acceptance evidence.
+- [x] Windows preview ZIP packaging and isolated Windows smoke checks for init, doctor, backup/restore-to-scratch, dashboard HTTP, and second-instance refusal.
+- [ ] Complete real browser and Cursor/Codex/Claude Code smoke tests, Windows laptop restore drill, resource/soak measurements, dependency/license audit, and release acceptance evidence.
 
 ## Current execution status
 
@@ -55,6 +56,6 @@ Development continues on `codex/phase-0-bootstrap`; `main` remains unchanged. Th
 - Linux/Windows CI passed for the original Phase 0/1 slices (runs 46303855993, 46319425199, 46320530495), owner skill routing/context integration (run 46323092285), multi-active-pack inventory (run 46326249308), skill pagination (run 46326927534), purge safety/backup (run 46327557840), and purge API routes (run 46327283430).
 - The audit feed, exact-version skill revocation, metadata search/provenance, and dashboard wiring passed Linux/Windows CI in run 46328636097 (Clippy, tests, release build, and seed validation).
 - Work uses synthetic fixtures. No external pack, real project data, client configuration, startup hook, release, or merge to `main` has been applied.
-- The Windows preview packaging workflow passed with Linux/Windows CI in run 46332417364; artifact `lke-windows-x64-2b14b0024dd5c6947b361d442ed6f9770f1fc20f` contains the exact-duplicate merge code and setup guide. Actual browser/client compatibility, restore drills, measured benchmarks, soak/resource limits, dependency/license audit, native Agent Skills interchange, semantic graph merge/undo, and scoped skill exception/evaluation views remain release gates. Exact-duplicate graph merge is implemented in the dashboard, with a verified backup and bounded redirects.
+- The Windows preview ZIP includes `lke.exe`, the setup guide, a checksum, and a rerunnable smoke script. Run 46336895146 passed Linux/Windows Clippy, tests, release builds, seed validation, and Windows smoke checks; artifact `lke-windows-x64-199a931b7e3d58bf42bb3c02387f17164fbd3e50` (ID 15341145455) expires 2026-12-07. Actual browser/client compatibility, a laptop restore drill, measured benchmarks, soak/resource limits, dependency/license audit, native Agent Skills interchange, bounded skill resource reads, and semantic graph merge/undo remain open. Exact-duplicate graph merge is implemented in the dashboard, with a verified backup and bounded redirects.
 
 Continue with the next unfinished requirement after CI feedback. Keep work on the feature branch and do not describe it as a production release.
