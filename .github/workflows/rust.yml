@@ -90,6 +90,8 @@ jobs:
           Copy-Item target/release/lke.exe dist/lke.exe
           Copy-Item docs/CLIENT_SETUP.md dist/CLIENT_SETUP.md
           Copy-Item scripts/preview-smoke.ps1 dist/preview-smoke.ps1
+          Copy-Item scripts/benchmark-routing.ps1 dist/benchmark-routing.ps1
+          Copy-Item docs/ROUTING_EVALUATION.md dist/ROUTING_EVALUATION.md
           $hash = (Get-FileHash dist/lke.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  lke.exe" | Set-Content -Path dist/SHA256SUMS.txt -Encoding ascii
           Compress-Archive -Path dist/* -DestinationPath lke-windows-x64.zip -CompressionLevel Optimal
