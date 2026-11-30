@@ -172,6 +172,13 @@ struct GraphMergeInput {
     expected_hash: String,
     confirmation: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphMergeUndoInput {
+    scope_id: String,
+    expected_hash: String,
+    confirmation: String,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
@@ -201,6 +208,11 @@ pub fn router(paths: DataPaths) -> Router {
         .route(
             "/api/v1/maintenance/merges/{source_id}/apply",
             axum::routing::post(merge_exact_duplicate),
+        )
+        .route("/api/v1/maintenance/merge-undos", get(merge_undos))
+        .route(
+            "/api/v1/maintenance/merge-undos/{merge_id}/apply",
+            axum::routing::post(undo_graph_merge),
         )
         .route(
             "/api/v1/maintenance/purge/preview",
@@ -931,6 +943,40 @@ async fn merge_exact_duplicate(
         &input.scope_id,
         &source_id,
         &input.target_id,
+        &input.expected_hash,
+        &input.confirmation,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn merge_undos(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::list_graph_merge_undos(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(undos) => Json(json!({"data":{"undos":undos}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn undo_graph_merge(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(merge_id): Path<String>,
+    Json(input): Json<GraphMergeUndoInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::undo_exact_duplicate_merge_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &merge_id,
         &input.expected_hash,
         &input.confirmation,
     ) {
