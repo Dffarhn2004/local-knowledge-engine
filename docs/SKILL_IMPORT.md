@@ -31,9 +31,10 @@ To prepare a local folder for the existing quarantine flow, use:
 
 ```powershell
 lke skill manifest .\my-skill my-skill-pack 1.0.0 "https://github.com/owner/repo/tree/<commit>/my-skill" "<commit>" MIT .\manifest.json
+lke skill preview .\manifest.json
 ```
 
-Arguments are the skill directory, pack ID, version, upstream HTTPS URL, pinned upstream revision, reviewed license identifier, and a new output JSON file. An optional final argument is the SHA-256 of the license text reviewed for a `LicenseRef-...` identifier. If `SKILL.md` already declares `license`, it must match the supplied identifier. The source URL and revision are recorded only; LKE does not fetch them. The output file is not staged or activated: inspect it, then submit it in the owner dashboard quarantine flow.
+Arguments are the skill directory, pack ID, version, upstream HTTPS URL, pinned upstream revision, reviewed license identifier, and a new output JSON file. An optional final argument is the SHA-256 of the license text reviewed for a `LicenseRef-...` identifier. If `SKILL.md` already declares `license`, it must match the supplied identifier. The source URL and revision are recorded only; LKE does not fetch them. After `lke init`, `lke skill preview <manifest.json>` validates the manifest and current quota without staging it. The output file is still not staged or activated: inspect it, then submit it in the owner dashboard quarantine flow.
 
 The converter fails closed on unsupported content. Its frontmatter profile supports scalar `name` and `description`, optional scalar `license`, `compatibility`, and `allowed-tools`, and a simple two-space `metadata` string map. It does not accept YAML block scalars, nested metadata, or unknown frontmatter keys. The directory name must match the required Agent Skills `name`; this converter currently accepts ASCII lowercase letters, digits, and single hyphens. The directory may contain only `SKILL.md` and an optional `resources/` directory; resource symlinks, scripts, binaries, images, and unsupported file types are rejected. Only Markdown, TXT, JSON, and CSV text resources are included. This constrained converter does not directly ingest every valid Agent Skills layout.
 
