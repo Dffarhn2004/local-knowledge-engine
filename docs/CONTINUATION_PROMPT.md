@@ -6,12 +6,11 @@ Copy this prompt into the next session after opening the repository:
 Continue Local Knowledge Engine (LKE) from the public GitHub repository:
 https://github.com/Dffarhn2004/local-knowledge-engine
 
-Work on branch codex/phase-0-bootstrap. First fetch its live HEAD; the 2026-11-30 handoff snapshot was ef8b6f5e2978814a516ae6936bc9450aa19d2bb5. Read AGENTS.md, PRD.md, ROADMAP.md, docs/PROGRESS.md, docs/NEXT_STEPS.md, docs/REMAINING_REQUIREMENTS.md, docs/IMPLEMENTATION_QUEUE.md, docs/CODE_MAP.md, and docs/VALIDATION_MATRIX.md before editing.
+Work on branch main. Phase-0 bootstrap is already merged; do not reopen codex/phase-0-bootstrap. Read AGENTS.md, PRD.md, ROADMAP.md, docs/PROGRESS.md, docs/NEXT_STEPS.md, docs/REMAINING_REQUIREMENTS.md, docs/IMPLEMENTATION_QUEUE.md, docs/CODE_MAP.md, and docs/VALIDATION_MATRIX.md before editing.
 
-The owner explicitly wants blind coding to continue. Do not run build, tests, formatter, audit, benchmark, packaging, or CI commands until the owner asks to start verification. Do not ask routine clarification questions. Make bounded code changes on the feature branch, keep main unchanged, mark every unverified change as NOT RUN, and record it in docs/PROGRESS.md. Use [skip ci] in coding-phase commit messages.
+The owner explicitly wants blind coding to continue. Do not run build, tests, formatter, audit, benchmark, packaging, or CI commands until the owner asks to start verification. Do not ask routine clarification questions. Make bounded code changes on main, mark every unverified change as NOT RUN, and record it in docs/PROGRESS.md. Use [skip ci] in coding-phase commit messages when authorized to commit.
 
-Start with Q0, then continue through the P1 items in docs/IMPLEMENTATION_QUEUE.md:
-- optional offline local embeddings and hybrid search (FR-13);
+Q0 and FR-13 are already coded and marked NOT RUN. Continue through the remaining P1 items in docs/IMPLEMENTATION_QUEUE.md:
 - client-specific opt-in capture hooks on top of the generic CLI (FR-14);
 - owner-reviewed semantic conflict/candidate resolution without automatic similarity merges (FR-15);
 - bounded cancellable resource-aware maintenance (FR-16).

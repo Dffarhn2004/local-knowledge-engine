@@ -19,22 +19,25 @@ Use this map to resume work without rediscovering the repository structure.
 
 | Area | Main files | Notes |
 |---|---|---|
-| CLI and process startup | src/main.rs | init, serve, doctor, project and agent commands, skill operations, capture lifecycle, export/import |
-| SQLite and domain operations | src/storage.rs | schema migrations, scoped writes/reads, graph, sessions, backups, retention, conflicts, skills, merge and undo |
-| Migration SQL | migrations/*.sql | ordered, checksummed schema changes; latest snapshot uses migration v15 |
-| MCP transport | src/mcp.rs | loopback HTTP, tool schemas, auth/grants, bounded responses, MCP session operations |
-| Owner dashboard HTTP | src/dashboard.rs | router, owner login, API authorization, CSRF and scope-protected handlers |
-| Dashboard UI | assets/dashboard.html | embedded UI; graph, conflicts, skills, maintenance, merge undo, lexical similarity suggestions |
-| Skill parsing and interchange | src/agent_skill.rs | Agent Skills folder validation, bounded resources, manifest conversion, import/export |
+| CLI and process startup | src/main.rs | composition root; init, serve, doctor, capture, model, skill, memory, graph commands |
+| SQLite and domain operations | src/storage/ | split modules with stable `storage::` re-exports |
+| Storage subtypes | `storage/{types,db,bootstrap,access,sessions,memory,lifecycle,graph,retrieval,master,ops,semantic,maintenance}.rs` | types/migrations/helpers; auth/projects; sessions; memory/conflicts; retention/compaction; semantic reviews; maintenance jobs; graph portability/merge; hybrid search/embeddings index; Master skills; backup/purge |
+| Migration SQL | migrations/*.sql | ordered, checksummed schema changes; current latest is v18 |
+| Capture hooks | src/capture/, adapters/ | opt-in Cursor/Codex/Claude bridges; never reads transcripts |
+| MCP transport | src/mcp/ | loopback HTTP, tool schemas, auth/grants, bounded responses |
+| Owner dashboard HTTP | src/http/ | router, owner login, API authorization, CSRF and scope-protected handlers |
+| Dashboard UI | assets/dashboard.html | embedded UI; graph, conflicts, semantic reviews, skills, maintenance jobs, models, merge undo, similarity |
+| Optional embeddings encoder | src/retrieval/embedding.rs | local hashed_ngram pack format; no network download |
+| Skill parsing and interchange | src/agent_skill.rs | Agent Skills folder validation, bounded resources, manifest conversion |
 | Routing evaluation | src/routing_eval.rs, scripts/benchmark-routing.ps1 | offline fixture evaluation and Windows measurement script |
 | Windows package | .github/workflows/*, scripts/preview-smoke.ps1 | workflow artifact packaging and isolated smoke procedure |
 
 ## Next file clusters
 
-- Embeddings: start with src/storage.rs search/index contracts, src/mcp.rs search tool, Cargo.toml, ARCHITECTURE.md, and SECURITY.md. Keep the model optional and local.
-- Capture hooks: start with src/main.rs, src/storage.rs session functions, docs/CAPTURE_ADAPTERS.md, docs/CLIENT_SETUP.md, and official client hook contracts.
-- Semantic review: start with conflict and exact-merge operations in src/storage.rs plus the maintenance panels and routes in src/dashboard.rs and assets/dashboard.html.
-- Resource-aware maintenance: inspect retention, compaction, backup, and statistics before proposing a shared job abstraction.
-- Packaging: update workflow includes and docs/CLIENT_SETUP.md when a new script or guide becomes part of the Windows preview.
+- Embeddings: `src/retrieval/embedding.rs`, `storage/retrieval.rs`, migration v16, CLI `lke model ...`, dashboard `/api/v1/models`.
+- Capture hooks: `src/capture/`, `adapters/`, docs/CAPTURE_ADAPTERS.md, docs/CLIENT_SETUP.md.
+- Semantic review: `storage/semantic.rs`, migration v17, `http/dashboard.rs`, assets.
+- Resource-aware maintenance: `storage/maintenance.rs`, migration v18, dashboard jobs API.
+- Packaging: workflow includes, CLIENT_SETUP.md. FR-18 tray/startup/summarizer deferred (ADR-022).
 
 The source map is navigational, not evidence that the feature has passed acceptance.

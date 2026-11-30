@@ -1395,7 +1395,7 @@ pub async fn serve(paths: DataPaths) -> Result<(), LkeError> {
     let mcp_router = Router::new()
         .route("/mcp", any(mcp_endpoint))
         .with_state(state);
-    let router = mcp_router.merge(crate::dashboard::router(dashboard_paths));
+    let router = mcp_router.merge(crate::http::router(dashboard_paths));
     eprintln!("LKE MCP listening on {BIND}");
     axum::serve(listener, router)
         .with_graceful_shutdown(async {

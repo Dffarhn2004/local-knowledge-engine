@@ -179,6 +179,22 @@ struct GraphMergeUndoInput {
     expected_hash: String,
     confirmation: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmbeddingActivateInput {
+    model_key: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResourcePolicyQuery {
+    resource_override: Option<bool>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaintenanceJobActionInput {
+    scope_id: String,
+    resource_override: Option<bool>,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
@@ -203,11 +219,48 @@ pub fn router(paths: DataPaths) -> Router {
             "/api/v1/compactions/operations/{operation_id}/undo",
             axum::routing::post(undo_compaction),
         )
+        .route("/api/v1/models", get(embedding_models))
+        .route(
+            "/api/v1/models/activate",
+            axum::routing::post(activate_embedding_model),
+        )
+        .route(
+            "/api/v1/models/deactivate",
+            axum::routing::post(deactivate_embedding_model),
+        )
         .route("/api/v1/maintenance/retention", get(retention_plans))
         .route("/api/v1/maintenance/merges", get(merge_candidates))
         .route(
             "/api/v1/maintenance/similarity-candidates",
             get(similarity_candidates),
+        )
+        .route(
+            "/api/v1/maintenance/semantic-reviews",
+            get(semantic_reviews).post(open_semantic_review),
+        )
+        .route(
+            "/api/v1/maintenance/semantic-reviews/{review_id}/resolve",
+            axum::routing::post(resolve_semantic_review),
+        )
+        .route(
+            "/api/v1/maintenance/jobs",
+            get(maintenance_jobs).post(create_maintenance_job),
+        )
+        .route(
+            "/api/v1/maintenance/jobs/limits",
+            get(maintenance_limits),
+        )
+        .route(
+            "/api/v1/maintenance/jobs/resource-policy",
+            get(maintenance_resource_policy),
+        )
+        .route(
+            "/api/v1/maintenance/jobs/{job_id}/run",
+            axum::routing::post(run_maintenance_job),
+        )
+        .route(
+            "/api/v1/maintenance/jobs/{job_id}/cancel",
+            axum::routing::post(cancel_maintenance_job),
         )
         .route(
             "/api/v1/maintenance/merges/{source_id}/apply",
@@ -319,7 +372,7 @@ async fn index(h: HeaderMap) -> Response {
         (header::CACHE_CONTROL,"no-store"),
         (header::X_CONTENT_TYPE_OPTIONS,"nosniff"),
         (header::CONTENT_SECURITY_POLICY,"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
-    ], include_str!("../assets/dashboard.html")).into_response()
+    ], include_str!("../../assets/dashboard.html")).into_response()
 }
 async fn health(h: HeaderMap) -> Response {
     if !browser_ok(&h) {
@@ -964,6 +1017,160 @@ async fn similarity_candidates(
         return status_error(error);
     }
     match storage::text_similarity_candidates(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn semantic_reviews(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::list_semantic_reviews(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(reviews) => Json(json!({"data":{"reviews":reviews,"auto_merge":false}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn open_semantic_review(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<storage::SemanticReviewOpenRequest>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::open_semantic_review_after_dashboard_auth(&s.paths, input) {
+        Ok(review) => Json(json!({"data":review})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn resolve_semantic_review(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(review_id): Path<String>,
+    Json(input): Json<storage::SemanticReviewResolveRequest>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::resolve_semantic_review_after_dashboard_auth(&s.paths, &review_id, input) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn maintenance_limits(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    let _ = s;
+    Json(json!({"data":storage::inventory_maintenance_limits()})).into_response()
+}
+async fn maintenance_resource_policy(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<ResourcePolicyQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::probe_resource_policy(&s.paths, q.resource_override.unwrap_or(false)) {
+        Ok(policy) => Json(json!({"data":policy})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn maintenance_jobs(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::list_maintenance_jobs(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(jobs) => Json(json!({"data":{"jobs":jobs}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn create_maintenance_job(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<storage::MaintenanceJobCreateRequest>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::create_maintenance_job_after_dashboard_auth(&s.paths, input) {
+        Ok(job) => Json(json!({"data":job})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn run_maintenance_job(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(job_id): Path<String>,
+    Json(input): Json<MaintenanceJobActionInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::run_maintenance_job_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &job_id,
+        input.resource_override.unwrap_or(false),
+    ) {
+        Ok(job) => Json(json!({"data":job})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn cancel_maintenance_job(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(job_id): Path<String>,
+    Json(input): Json<MaintenanceJobActionInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::cancel_maintenance_job_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &job_id,
+    ) {
+        Ok(job) => Json(json!({"data":job})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn embedding_models(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::embedding_model_status(&s.paths) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn activate_embedding_model(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<EmbeddingActivateInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::embedding_model_activate(&s.paths, &input.model_key) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn deactivate_embedding_model(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::embedding_model_deactivate(&s.paths) {
         Ok(result) => Json(json!({"data":result})).into_response(),
         Err(error) => store_error(error),
     }

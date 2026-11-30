@@ -1,15 +1,15 @@
 # Windows quick start and MCP clients
 
-This is an early preview guide for the public feature branch `codex/phase-0-bootstrap`. Linux/Windows CI compiles and tests the code, and Windows CI runs a packaged binary smoke check. Client setup syntax was cross-checked against official docs on 2026-11-30, but the examples have not been runtime-smoke-tested against installed Cursor, Codex CLI, or Claude Code versions.
+This is an early preview guide for `main` (phase-0 bootstrap is already merged). Client MCP and hook setup syntax was cross-checked against official docs on 2026-12-01, but the examples have not been runtime-smoke-tested against installed Cursor, Codex CLI, or Claude Code versions.
 
 ## 1. Get the Windows binary or build it
 
-After a successful workflow run that includes the Windows artifact step, open the repository's **Actions** tab, choose the latest **Rust checks** run for `codex/phase-0-bootstrap`, and download `lke-windows-x64-<commit>`. Extract the ZIP; it contains `lke.exe`, this guide, `SHA256SUMS.txt`, the Windows smoke script, and the routing benchmark script with its fixture guide, and the opt-in capture adapter guide. GitHub retains the test artifact for seven days. It is a preview binary, not a signed release.
+After a successful workflow run that includes the Windows artifact step, open the repository's **Actions** tab, choose the latest **Rust checks** run for `main`, and download `lke-windows-x64-<commit>`. Extract the ZIP; it contains `lke.exe`, this guide, `SHA256SUMS.txt`, the Windows smoke script, the routing benchmark script with its fixture guide, and the opt-in capture adapter guide. GitHub retains the test artifact for seven days. It is a preview binary, not a signed release.
 
 To build from source instead, install the Rust stable toolchain and run in PowerShell:
 
 ```powershell
-git clone --branch codex/phase-0-bootstrap --single-branch https://github.com/Dffarhn2004/local-knowledge-engine.git
+git clone --branch main --single-branch https://github.com/Dffarhn2004/local-knowledge-engine.git
 cd local-knowledge-engine
 cargo run --locked -- validate-seeds
 cargo build --release --locked
@@ -139,6 +139,48 @@ Open the client's MCP server view and confirm that `lke` is connected and its to
 
 To stop LKE, press `Ctrl+C` in the server terminal. The database stays in the local data directory. Use `lke backup` before testing lifecycle or deletion controls.
 
+## 6. Optional capture hooks (manual, opt-in)
+
+MCP alone does not harvest chat transcripts. If you want lifecycle checkpoints, install a client hook adapter manually and keep a bounded summary file under your control. See `docs/CAPTURE_ADAPTERS.md` and `adapters/README.md`.
+
+Shared environment for any client hook process:
+
+```powershell
+$env:LKE_BIN = $Lke
+$env:LKE_CAPTURE_SCOPE = $ProjectScope
+$env:LKE_CAPTURE_SUMMARY = (Resolve-Path .\lke-session-summary.json).Path
+& $Lke capture template .\lke-session-summary.json
+```
+
+### Cursor hooks
+
+1. Copy `adapters/cursor/lke-capture.ps1` to `.cursor/hooks/lke-capture.ps1`.
+2. Merge `adapters/cursor/hooks.json.example` into `.cursor/hooks.json` (or print with `lke capture adapter-print cursor`).
+3. Keep `LKE_CURSOR_TOKEN` set in the shell that launches Cursor.
+4. Uninstall by removing those hook entries/scripts. Without hooks, use `lke capture start|checkpoint|end` directly.
+
+Official schema reference: [Cursor hooks](https://cursor.com/docs/hooks). Supported LKE boundaries: `sessionStart`, `preCompact`, `stop`, `sessionEnd`.
+
+### Codex CLI hooks
+
+1. Copy `adapters/codex/lke-capture.ps1` to `.codex/hooks/lke-capture.ps1`.
+2. Place `adapters/codex/hooks.json.example` as `.codex/hooks.json` (or merge carefully).
+3. Keep `LKE_CODEX_TOKEN` set; review/trust the hooks inside Codex (`/hooks`) before they run.
+4. Uninstall by deleting the project hooks file entries and script.
+
+Official schema reference: [Codex hooks](https://developers.openai.com/codex/hooks). Supported LKE boundaries: `SessionStart`, `PreCompact`, `Stop`, `SessionEnd`.
+
+### Claude Code hooks
+
+1. Copy `adapters/claude/lke-capture.ps1` to `.claude/hooks/lke-capture.ps1`.
+2. Merge `adapters/claude/settings.hooks.json.example` into project `.claude/settings.json` under the top-level `hooks` key.
+3. Keep `LKE_CLAUDE_TOKEN` set in the launch shell.
+4. Uninstall by removing the hook block and script. Claude still works with MCP alone.
+
+Official schema reference: [Claude Code hooks](https://code.claude.com/docs/en/hooks). Supported LKE boundaries: `SessionStart`, `PreCompact`, `Stop`, `SessionEnd`.
+
+Hook adapters never open `transcript_path`, never scrape client databases, and skip checkpoint/end when the summary file is missing. Credentials stay in named environment variables.
+
 ## Data boundary
 
 LKE is local, but a connected cloud coding client may send retrieved project context to its model provider. Start with synthetic data and grant only the project scope needed by each agent. Keep the service bound to loopback; do not expose port 7890 to the network.
@@ -148,5 +190,8 @@ LKE is local, but a connected cloud coding client may send retrieved project con
 Client configuration syntax can change. Check the official docs before adapting this guide:
 
 - [Cursor MCP configuration](https://cursor.com/docs/mcp)
+- [Cursor hooks](https://cursor.com/docs/hooks)
 - [Codex MCP configuration](https://developers.openai.com/codex/mcp)
+- [Codex hooks](https://developers.openai.com/codex/hooks)
 - [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
+- [Claude Code hooks](https://code.claude.com/docs/en/hooks)

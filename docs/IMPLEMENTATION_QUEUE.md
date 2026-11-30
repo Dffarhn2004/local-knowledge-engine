@@ -4,76 +4,69 @@ This queue turns the open PRD items into bounded code slices. Update docs/PROGRE
 
 ## Q0 — Current branch integration hardening
 
-**Priority:** First  
+**Priority:** First (completed as code on `main`; verification NOT RUN)  
 **Files:** src/main.rs, src/storage.rs, src/dashboard.rs, assets/dashboard.html, migrations/0015_graph_merge_undo.sql, docs/CAPTURE_ADAPTERS.md  
 **Requirements:** FR-07, FR-10, FR-14, FR-15, FR-19
 
-- Read the live branch, then statically trace new CLI capture commands through grant checks and storage lifecycle functions.
-- Ensure sequence and idempotency errors are surfaced without printing credentials or summary contents.
-- Ensure the v15 undo snapshot restore covers node revisions, revision evidence, pins, edges, edge evidence, and redirect removal.
-- Ensure undo compares the complete post-merge snapshot, creates a backup, audits the operation, and refuses after intervening graph changes.
-- Ensure snapshot and scan limits are enforced before expensive or irreversible work.
-- Keep lexical candidate results read-only and label their heuristic basis clearly.
-- No tests/build/CI during blind-code phase; write the feature-specific checks into docs/VALIDATION_MATRIX.md for later.
+- Static-traced capture CLI through grant checks, sequence CAS, and idempotency; fixed usage text; generic JSON parse errors without echoing summary contents.
+- Confirmed v15 undo restore covers revisions, revision evidence, pins, edges, edge evidence, and redirect removal; added revision-count and title/hash/verification CAS guards.
+- Confirmed undo compares the post-merge snapshot hash, creates a backup, audits, and refuses after intervening graph changes; 4 MiB / 10k-edge / 100-undo caps remain.
+- Lexical similarity remains read-only with explicit API/dashboard heuristic labels and no merge action.
+- Feature-specific checks live in docs/VALIDATION_MATRIX.md for the deferred verification stage.
 
 ## Q1 — Optional local embeddings and hybrid search
 
-**Priority:** P1 / FR-13
+**Priority:** P1 / FR-13 (coded on `main`; verification NOT RUN)
 
-- Define an explicit local model directory/configuration. Do not download models automatically.
-- Store model identifier, version, dimensions, file hash, license note, and install state; reject incompatible model metadata.
-- Add a provider boundary so no-model startup remains fully functional.
-- Implement a bounded embedding index and combine vector similarity with existing lexical and graph signals.
-- Keep project scope filters mandatory in every candidate lookup.
-- Add owner-visible install/remove/status controls and report disk/memory cost before activation.
-- Preserve deterministic lexical search when no model is installed or model loading fails.
-- Do not send local text or embeddings to a cloud API.
-- Later acceptance: model disabled, installed offline, corrupt model, incompatible dimensions, scoped search, byte-budget enforcement, resource use, and relevant fixture scores.
+- Local models directory under DataPaths; `lke model pack-create|install|activate|deactivate|remove|reindex|status`.
+- Migration v16 stores model registry + scoped embedding vectors; manifest requires id/version/dimensions/hash/license/state.
+- Provider boundary: no active model => deterministic FTS-only search; load/hash failures fall back to lexical with reason.
+- Hybrid fuse of BM25 rank + cosine over a bounded local vector scan; scope filter mandatory; Master refused.
+- Dashboard `/api/v1/models` shows cost before activation; no network download path exists.
+- First encoder is offline `hashed_ngram_v1` packs (ADR-020); ONNX remains a future optional feature.
+- Later acceptance still required: corrupt pack, incompatible dimensions, scoped search, byte budgets, resource use, fixture scores.
 
 ## Q2 — Client-specific capture adapters
 
-**Priority:** P1 / FR-14
+**Priority:** P1 / FR-14 (coded on `main`; verification NOT RUN)
 
-- Start from the existing generic CLI in docs/CAPTURE_ADAPTERS.md.
-- Select explicit supported hook points for Cursor, Codex CLI, or Claude Code; confirm schemas against official client documentation before encoding them.
-- Require a client-generated bounded summary file or structured hook input. Never read client transcript databases or scrape chat logs.
-- Make start/checkpoint/end idempotency keys stable across retries and bind each hook to one granted scope.
-- Keep hook installation manual and opt-in; provide uninstall instructions and a no-hook fallback.
-- Add incremental checkpoint cadence that is bounded by time and summary size; never create a background transcript harvester.
-- Later acceptance: one synthetic session per client, clean revocation, retry behavior, and resume through handover.
+- Opt-in adapters for Cursor, Codex CLI, and Claude Code under `adapters/` plus `lke capture hook|adapter-print`.
+- Hook schemas cross-checked against official docs on 2026-12-01; supported boundaries documented in CAPTURE_ADAPTERS.md / CLIENT_SETUP.md.
+- Caller-supplied `LKE_CAPTURE_SUMMARY` only; `transcript_path` ignored; credentials via named env var; one write scope per hook credential.
+- Stable idempotency keys; time/size checkpoint cadence; manual install/uninstall and generic CLI fallback.
+- Later acceptance still required: one synthetic session per client, clean revocation, retry behavior, and resume through handover.
 
 ## Q3 — Semantic conflict and candidate review
 
-**Priority:** P1 / FR-15
+**Priority:** P1 / FR-15 (coded on `main`; verification NOT RUN)
 
-- Keep the current token-overlap candidates explicitly labeled as heuristic suggestions.
-- Design a review object that binds candidate IDs, current revisions, evidence, scope, and decision text to a stale-state hash.
-- Let an owner keep both claims, mark a contradiction, or author a merged assertion with evidence. Never auto-merge from similarity alone.
-- Preserve revision and source provenance; create a verified backup before destructive graph rewrites.
-- Reuse or extend CAS-guarded undo without allowing cross-project edges or silently moving pins.
-- Keep candidate generation bounded and cancellable; show why a pair was surfaced.
-- Later acceptance: contradictory claims coexist as disputed; stale review is rejected; no evidence/pin loss; undo after no further changes; refusal after later changes.
+- Token-overlap candidates remain heuristic/read-only with shared-token “why” and revision fields.
+- Migration v17 `semantic_reviews` binds pair IDs, revisions, evidence, decision text, and stale-state hash.
+- Owner decisions: keep_both, mark_contradiction, author_merged. Never auto-merge from similarity.
+- Verified backup before contradiction/merged graph rewrites; no silent pin moves; originals retained as provenance.
+- Dashboard/API under `/api/v1/maintenance/semantic-reviews`.
+- Later acceptance still required: disputed coexistence, stale refusal, pin/evidence preservation, and post-change refusal.
 
 ## Q4 — Resource-aware maintenance
 
-**Priority:** P1 / FR-16
+**Priority:** P1 / FR-16 (coded on `main`; verification NOT RUN)
 
-- Inventory existing manual retention, compaction, merge, import, and backup limits.
-- Define a single maintenance-job contract with scope, batch size, progress, cancellation token, and result summary.
-- Keep all jobs owner-triggered initially; do not add a background service or boot task.
-- Add a portable best-effort resource policy. Defer heavy work on battery, low-memory, high-load, or while the database is busy; expose the reason and let the owner run a one-shot override.
-- Add pause/cancel checks between batches and preserve transactions at safe boundaries.
-- Bound queue length, work per batch, response size, and retained job history.
-- Later acceptance: cancel before/during a job, database contention, low-resource conditions, restart recovery, and no partial corruption.
+- Inventory exposed via `inventory_maintenance_limits` / `/api/v1/maintenance/jobs/limits`.
+- Migration v18 `maintenance_jobs` contract: scope, batch size, progress, cancel, result summary; owner-triggered only.
+- Best-effort resource policy (battery/low-memory/high-load/busy DB + marker/env hooks) with one-shot override.
+- Cancel/progress checks between batches; queue and history bounds.
+- Later acceptance still required: cancel before/during, contention, low-resource deferral, restart recovery, no partial corruption.
 
 ## Q5 — Optional P2 capabilities
 
-**Priority:** P2 / FR-18
+**Priority:** P2 / FR-18  
+**Decision:** Deferred for v1 usable release (ADR-022); not an accidental omission.
 
-- Decide whether tray/startup and local summarization are worth adding after P0/P1.
-- Keep all startup registration and model installation explicit and reversible.
+- **Tray/startup — DEFER:** AGENTS.md forbids automatic startup without owner authorization; SECURITY prefers no elevated service; product remains a loopback foreground process first.
+- **Local inference summarizer — DEFER:** optional paid/local model risk; FR-13 already provides an offline embedding path without auto-download; a summarizer would need separate owner opt-in, model lifecycle, and threat-model coverage.
+- Keep any future startup registration and model installation explicit, reversible, and owner-authorized.
 - Never elevate privileges, auto-download a model, or run a summarizer without owner action.
-- If deferred, document that decision rather than treating the P2 item as an accidental omission.
+- No fake tray/summarizer dashboard controls ship while deferred.
 
 ## Q6 — Final verification and packaging
 

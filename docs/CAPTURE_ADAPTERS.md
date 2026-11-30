@@ -83,6 +83,51 @@ The JSON file is bounded to 16 KiB at the CLI boundary and then validated agains
 }
 ~~~
 
-Fields are optional. Secret-like content, unsupported fields, invalid commit hashes, oversized entries, and control characters are rejected by the existing session validator. Commands print IDs and lifecycle metadata only, never summary contents. Do not pass raw transcripts as summaries.
+Fields are optional. Secret-like content, unsupported fields, invalid commit hashes, oversized entries, and control characters are rejected by the existing session validator. `start`, `checkpoint`, and `end` print IDs and lifecycle metadata only; they never print summary contents or credentials. Invalid summary JSON fails with a generic parse error that does not echo file contents. `handover` and `handovers` intentionally print validated summary JSON for a read-authorized receiving agent. Do not pass raw transcripts as summaries.
 
-This is a generic integration primitive, not a client hook installation. A client-specific adapter still needs to produce a summary and call the relevant command at explicit lifecycle boundaries. Hook wiring and installed-client compatibility remain unverified.
+## Client-specific hook adapters (opt-in)
+
+In addition to the generic CLI, LKE ships documented adapters for Cursor, Codex CLI, and Claude Code under `adapters/`. Schemas were cross-checked against official client hook docs on 2026-12-01. Installation remains manual; LKE never installs hooks on the machine.
+
+Print a client template:
+
+~~~powershell
+& $Lke capture adapter-print cursor > .cursor\hooks.json
+& $Lke capture adapter-print codex > .codex\hooks.json
+& $Lke capture adapter-print claude
+~~~
+
+Copy the matching script from `adapters/<client>/` into the project hook directory, then set:
+
+| Variable | Purpose |
+|---|---|
+| `LKE_BIN` | Absolute path to `lke` / `lke.exe` |
+| `LKE_CAPTURE_SCOPE` | One granted project scope UUID |
+| `LKE_CURSOR_TOKEN` / `LKE_CODEX_TOKEN` / `LKE_CLAUDE_TOKEN` | Credential value (never argv) |
+| `LKE_CAPTURE_TOKEN_ENV` | Optional override of the env-var *name* (defaults per client) |
+| `LKE_CAPTURE_SUMMARY` | Path to the caller-maintained bounded summary JSON |
+| `LKE_CAPTURE_GOAL` | Optional session goal used on start |
+| `LKE_CAPTURE_MIN_INTERVAL_SECS` | Checkpoint cadence floor (default 300, range 60–86400) |
+| `LKE_CAPTURE_MIN_BYTES_DELTA` | Alternate cadence when summary bytes change (default 32) |
+
+Supported hook boundaries:
+
+| Client | Start | Incremental checkpoint | End |
+|---|---|---|---|
+| Cursor | `sessionStart` | `preCompact`, `stop` | `sessionEnd` |
+| Codex CLI | `SessionStart` | `PreCompact`, `Stop` | `SessionEnd` |
+| Claude Code | `SessionStart` | `PreCompact`, `Stop` | `SessionEnd` |
+
+The hook command is:
+
+~~~text
+lke capture hook <cursor|codex|claude>
+~~~
+
+It reads structured hook JSON from stdin, maps `conversation_id` / `session_id` to an LKE session with stable idempotency keys (`hook:<client>:<id>:<phase>[:sequence]`), and requires a credential whose only write grant is `LKE_CAPTURE_SCOPE`. Checkpoint/end skip cleanly when the summary file is missing. `transcript_path` is ignored and never opened. There is no background transcript harvester.
+
+### Uninstall and no-hook fallback
+
+Remove the hook file entries and copied scripts under `.cursor/hooks`, `.codex/hooks`, or `.claude/hooks`. Optional capture state files live under the LKE data directory `run/capture/<client>/` and can be deleted after sessions end. Without hooks, continue using the generic `template|start|checkpoint|end|handover|handovers` commands above.
+
+Installed-client runtime compatibility remains unverified.

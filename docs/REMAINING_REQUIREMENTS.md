@@ -1,10 +1,10 @@
 # Remaining requirement status
 
-Snapshot date: 2026-11-30  
+Snapshot date: 2026-12-01  
 Source of truth: PRD.md and ROADMAP.md  
-Branch snapshot: codex/phase-0-bootstrap at ef8b6f5e2978814a516ae6936bc9450aa19d2bb5
+Branch: main (phase-0 bootstrap already merged)
 
-“Implemented” below means code is present in the branch. It does not mean the current branch has passed tests. The latest broad CI evidence predates the latest capture, similarity-review, and graph-merge-undo work.
+“Implemented” below means code is present on `main`. It does not mean the current branch has passed tests. The latest broad CI evidence predates capture hooks, semantic reviews, maintenance jobs, embeddings, similarity-review, graph-merge-undo, and Q0 hardening work.
 
 | Requirement | Current state | Remaining work |
 |---|---|---|
@@ -20,12 +20,12 @@ Branch snapshot: codex/phase-0-bootstrap at ef8b6f5e2978814a516ae6936bc9450aa19d
 | FR-10 Compaction and undo | Same-node compaction has CAS undo; exact duplicate graph merge now has a new snapshot undo | Test migration v15, stale-hash refusal, edge/evidence/pin restoration, audit, backup, and repeat-undo refusal |
 | FR-11 Retention, quota, pinning | Manual bounded retention and quota controls exist | Verify pinned/evidence-referenced data survives and budget failures are safe |
 | FR-12 Backup, restore, migrations | Backup/restore-to-scratch and integrity checks exist; CI smoke passed on an older commit | Test migration from v14 to v15, actual Windows laptop restore drill, corruption and swap safeguards |
-| FR-13 Local embeddings and hybrid search | Not implemented | Add optional local model install/configuration and hybrid retrieval; lexical fallback must work with no model and no network |
-| FR-14 Capture adapters and incremental jobs | Generic CLI lifecycle is implemented | Add supported client-specific opt-in hooks and bounded incremental checkpoint behavior; do not harvest transcripts |
-| FR-15 Conflict workflow and semantic candidate review | Conflict reporting/resolution exists; dashboard has bounded lexical-overlap suggestions | Decide and implement owner-reviewed semantic candidates/resolution; do not auto-merge based on similarity |
-| FR-16 Resource-aware maintenance and statistics | Statistics and manual bounded maintenance exist | Add cancellable batches and resource-aware scheduling; no heavy automatic work on battery or while busy |
+| FR-13 Local embeddings and hybrid search | Implemented (unverified) | Local pack install/activate/reindex + hybrid FTS/vector search with lexical fallback; run VALIDATION_MATRIX embedding checks before acceptance |
+| FR-14 Capture adapters and incremental jobs | Implemented (unverified): generic CLI + Cursor/Codex/Claude opt-in hooks | Verify synthetic sessions per client, cadence, revocation, and no transcript harvest |
+| FR-15 Conflict workflow and semantic candidate review | Implemented (unverified): conflicts + heuristic candidates + owner semantic review object | Verify keep_both/contradiction/author_merged, stale hash, backup, and no auto-merge |
+| FR-16 Resource-aware maintenance and statistics | Implemented (unverified): statistics + manual retention + maintenance-job contract | Verify cancel/defer/override, batch bounds, and no background service |
 | FR-17 Portable graph transfer | Versioned scoped JSON import/export exists | Exercise current export/import with fixtures and Windows; verify dry-run and atomic apply |
-| FR-18 Optional tray/startup and local summarizer | Not implemented; optional P2 | Decide whether to build after P0/P1; any startup/model behavior must remain explicit opt-in |
+| FR-18 Optional tray/startup and local summarizer | Deferred for v1 usable release (ADR-022) | Tray/startup deferred: no automatic startup without owner authorization; no elevated service; loopback foreground process first. Local summarizer deferred: optional model/paid risk; FR-13 offline embeddings already exist without auto-download; summarizer needs separate opt-in, lifecycle, and threat model. Revisit only with explicit owner authorization after P0/P1 verification. |
 | FR-19 Audit and deletion controls | Audit feed and hash-confirmed scope purge exist | Verify secret redaction, preview freshness, backup disclosure, Master protection, and purge behavior |
 | FR-20 Context budgeting | Bounded MCP response serialization and continuation behavior exist | Recheck byte/item limits with large fixtures and approximate-token labeling |
 

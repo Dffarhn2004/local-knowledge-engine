@@ -1,0 +1,54 @@
+{
+  "description": "Optional LKE capture hooks for Codex CLI. Review and trust before enabling.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .codex/hooks/lke-capture.ps1 -Event SessionStart",
+            "timeout": 30,
+            "statusMessage": "LKE session start"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .codex/hooks/lke-capture.ps1 -Event PreCompact",
+            "timeout": 30,
+            "statusMessage": "LKE checkpoint"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .codex/hooks/lke-capture.ps1 -Event Stop",
+            "timeout": 30,
+            "statusMessage": "LKE checkpoint"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .codex/hooks/lke-capture.ps1 -Event SessionEnd",
+            "timeout": 3,
+            "statusMessage": "LKE session end"
+          }
+        ]
+      }
+    ]
+  }
+}

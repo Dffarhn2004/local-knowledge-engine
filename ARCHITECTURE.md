@@ -22,26 +22,24 @@ Start as one Cargo package with modules; split into workspace crates only after 
 Cargo.toml
 Cargo.lock
 src/
-  main.rs          # CLI / composition root
-  config.rs        # validated settings
-  domain/          # types, invariants, errors
-  storage/         # SQLite migrations, repositories, transaction actor
-  graph/           # traversal, typed edges, redirects
-  retrieval/       # FTS, scoring, budgets, optional embedding
-  lifecycle/       # dedup, revisions, compaction, retention
-  sessions/        # checkpoints and handovers
-  mcp/             # transport and tool adapters
-  http/            # dashboard routes, auth, static assets
-  maintenance/     # bounded jobs, backup, health
-  security/        # scope, input validation, redaction
-assets/            # embedded browser assets, no CDN
+  main.rs                 # CLI / composition root
+  error.rs                # typed errors
+  paths.rs                # data-dir layout
+  agent_skill.rs          # Agent Skills interchange helpers
+  routing_eval.rs         # offline routing evaluation
+  seed.rs                 # embedded Master seed validation
+  storage/                # SQLite + domain ops (stable storage:: API)
+    types.rs db.rs bootstrap.rs access.rs sessions.rs
+    memory.rs lifecycle.rs graph.rs retrieval.rs master.rs ops.rs
+  retrieval/              # optional offline embedding encoder packs
+  mcp/                    # MCP transport and tool adapters
+  http/                   # owner dashboard routes and auth
+assets/                   # embedded browser assets, no CDN
 migrations/
-tests/             # integration, fixtures, failure injection
-benches/
 scripts/
 docs/
 ```
-Dependency direction: transport -> app service -> domain/storage traits; domain never imports transport. Storage is responsible for transactional invariants, not UI. Share the same authorization and mutation path across MCP, CLI and dashboard; no bypass routes. Use Rust enums for node/edge/status types; serialize stable snake_case; avoid unnecessary generics and framework layers.
+Dependency direction: transport (`mcp`, `http`) -> `storage` / `retrieval`; domain storage modules do not import transport. Keep the historical `storage::` public surface via re-exports so CLI/MCP/dashboard share one mutation path. Prefer focused modules over a single god file; split further only when a boundary is clear.
 
 ## 3. Technology and dependency policy
 Rust stable (MSRV recorded after lock), Cargo.lock committed. Candidates: tokio, axum, rmcp, rusqlite, serde, serde_json, tracing, clap, uuid, blake3/sha2, time, secrecy, constant-time token verification via vetted crate, rust-embed or include_bytes. Validate API compatibility against actual pinned releases, build Windows first, audit licenses and dependency tree. No invented APIs. Prefer static/bundled SQLite and embedded assets. Cytoscape.js or lightweight canvas graph library may be vendored with license; JS is presentation only. No npm runtime at installation; asset build tooling only if needed. FastEmbed/ONNX optional feature, no mandatory model startup; native dependencies/model files may require separate distribution. Core single exe does not imply embedding add-on has zero files.
