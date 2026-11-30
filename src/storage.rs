@@ -5997,6 +5997,10 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
     Ok(manifest)
 }
 
+pub fn validate_master_import_input(input: &MasterImportInput) -> Result<(), LkeError> {
+    validate_master_import(input).map(|_| ())
+}
+
 pub fn preview_master_import(
     p: &DataPaths,
     input: &MasterImportInput,
