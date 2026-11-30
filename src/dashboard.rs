@@ -478,7 +478,6 @@ async fn graph(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQu
         &q.scope_id,
         q.offset.unwrap_or(0),
         q.limit.unwrap_or(50),
-        q.query.as_deref(),
     ) {
         Ok(v) => Json(json!({"data":v})).into_response(),
         Err(e) => store_error(e),
@@ -594,6 +593,7 @@ async fn skills(State(s): State<StateData>, h: HeaderMap, Query(q): Query<SkillQ
         &s.paths,
         q.offset.unwrap_or(0),
         q.limit.unwrap_or(50),
+        q.query.as_deref(),
     ) {
         Ok(inventory) => Json(json!({"data":inventory})).into_response(),
         Err(error) => store_error(error),
