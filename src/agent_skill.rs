@@ -85,6 +85,9 @@ pub fn manifest_from_directory(
     }
 
     let mut content_markdown = body.trim().to_string();
+    if content_markdown.is_empty() {
+        return Err(input_error("SKILL.md body must contain instructions"));
+    }
     if let Some(compatibility) = frontmatter.compatibility {
         if !compatibility.trim().is_empty() {
             content_markdown.push_str("\n\n## Compatibility\n\n");
@@ -109,9 +112,6 @@ pub fn manifest_from_directory(
             content_markdown.push_str(&single_line(&value));
             content_markdown.push('\n');
         }
-    }
-    if content_markdown.trim().is_empty() {
-        return Err(input_error("SKILL.md body must contain instructions"));
     }
     if content_markdown.len() > 32 * 1024 {
         return Err(input_error("skill Markdown body exceeds 32 KiB"));
@@ -232,8 +232,40 @@ fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
     Ok(result)
 }
 
+fn strip_yaml_comment(value: &str) -> &str {
+    let bytes = value.as_bytes();
+    let mut quote = 0u8;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if quote == b'"' && byte == b'\\' {
+            index = (index + 2).min(bytes.len());
+            continue;
+        }
+        if quote == b'\'' && byte == b'\'' && bytes.get(index + 1) == Some(&b'\'') {
+            index += 2;
+            continue;
+        }
+        if quote != 0 && byte == quote {
+            quote = 0;
+            index += 1;
+            continue;
+        }
+        if quote == 0 && (byte == b'"' || byte == b'\'') {
+            quote = byte;
+            index += 1;
+            continue;
+        }
+        if quote == 0 && byte == b'#' && (index == 0 || bytes[index - 1].is_ascii_whitespace()) {
+            return &value[..index];
+        }
+        index += 1;
+    }
+    value
+}
+
 fn parse_scalar(raw: &str) -> Result<String, LkeError> {
-    let value = raw.trim();
+    let value = strip_yaml_comment(raw).trim();
     if value.is_empty() {
         return Err(input_error("Agent Skills frontmatter values cannot be empty"));
     }
@@ -288,7 +320,21 @@ fn parse_scalar(raw: &str) -> Result<String, LkeError> {
         if !value.ends_with('\'') || value.len() < 2 {
             return Err(input_error("invalid single-quoted YAML scalar"));
         }
-        return Ok(value[1..value.len() - 1].replace("''", "'"));
+        let inner = &value[1..value.len() - 1];
+        let mut chars = inner.chars().peekable();
+        let mut output = String::new();
+        while let Some(character) = chars.next() {
+            if character != '\'' {
+                output.push(character);
+                continue;
+            }
+            if chars.peek() != Some(&'\'') {
+                return Err(input_error("single quotes inside YAML scalars must be doubled"));
+            }
+            chars.next();
+            output.push('\'');
+        }
+        return Ok(output);
     }
     let plain = value
         .split_once(" #")
