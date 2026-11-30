@@ -12,6 +12,7 @@ use std::{
 const MAX_SKILL_FILE_BYTES: usize = 40 * 1024;
 const MAX_RESOURCE_BYTES: usize = 12 * 1024;
 const MAX_RESOURCES: usize = 100;
+const MAX_RESOURCE_ENTRIES: usize = 200;
 
 #[derive(Default)]
 struct Frontmatter {
@@ -118,6 +119,7 @@ pub fn manifest_from_directory(
     }
 
     let mut resources = Vec::new();
+    let mut resource_entries = 0usize;
     for resource_root in ["resources", "references", "assets"] {
         let resource_directory = directory.join(resource_root);
         match fs::symlink_metadata(&resource_directory) {
@@ -127,6 +129,7 @@ pub fn manifest_from_directory(
                 &resource_directory,
                 "",
                 0,
+                &mut resource_entries,
                 &mut resources,
             )?,
             Ok(_) => {
@@ -443,13 +446,20 @@ fn collect_resources(
     directory: &Path,
     relative: &str,
     depth: usize,
+    entry_count: &mut usize,
     output: &mut Vec<MasterImportResource>,
 ) -> Result<(), LkeError> {
     if depth > 8 {
         return Err(input_error("resources directory nesting exceeds eight levels"));
     }
-    let mut entries = fs::read_dir(directory)?
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        if *entry_count >= MAX_RESOURCE_ENTRIES {
+            return Err(input_error("skill resource tree exceeds 200 entries"));
+        }
+        *entry_count += 1;
+        entries.push(entry?);
+    }
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
         let path = entry.path();
@@ -477,6 +487,7 @@ fn collect_resources(
                 &path,
                 &relative_path,
                 depth + 1,
+                entry_count,
                 output,
             )?;
             continue;
