@@ -4,7 +4,7 @@ mod mcp;
 mod paths;
 mod seed;
 mod storage;
-use std::{io::Read, process::ExitCode};
+use std::{io::{Read, Write}, process::ExitCode};
 #[tokio::main]
 async fn main() -> ExitCode {
     match run(std::env::args().skip(1)).await {
@@ -235,6 +235,73 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 "usage: lke memory <write|get>".into(),
             )),
         },
+        Some("graph") => match a.next().as_deref() {
+            Some("export") => {
+                let scope = arg(&mut a, "scope")?;
+                let destination = arg(&mut a, "output file")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!("unexpected argument {value}")));
+                }
+                let contents = storage::graph_export(&paths::DataPaths::resolve()?, &scope)?;
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut file = options.open(&destination)?;
+                file.write_all(contents.as_bytes())?;
+                file.sync_all()?;
+                println!(
+                    "exported scope={scope} bytes={} file={destination}",
+                    contents.len()
+                );
+                Ok(())
+            }
+            Some("import") => {
+                let scope = arg(&mut a, "target scope")?;
+                let source = arg(&mut a, "input file")?;
+                let mode = arg(&mut a, "--dry-run or --apply")?;
+                if !matches!(mode.as_str(), "--dry-run" | "--apply") {
+                    return Err(error::LkeError::Input(
+                        "graph import requires --dry-run or --apply".into(),
+                    ));
+                }
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!("unexpected argument {value}")));
+                }
+                let mut input = Vec::new();
+                std::fs::File::open(&source)?
+                    .take((storage::MAX_GRAPH_BUNDLE_BYTES + 1) as u64)
+                    .read_to_end(&mut input)?;
+                if input.len() > storage::MAX_GRAPH_BUNDLE_BYTES {
+                    return Err(error::LkeError::Input(format!(
+                        "graph bundle exceeds {} MiB",
+                        storage::MAX_GRAPH_BUNDLE_BYTES / (1024 * 1024)
+                    )));
+                }
+                if mode == "--dry-run" {
+                    let plan = storage::graph_import_plan(
+                        &paths::DataPaths::resolve()?,
+                        &scope,
+                        &input,
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(&plan)?);
+                } else {
+                    let result = storage::graph_import_apply(
+                        &paths::DataPaths::resolve()?,
+                        &scope,
+                        &input,
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                }
+                Ok(())
+            }
+            _ => Err(error::LkeError::Input(
+                "usage: lke graph <export|import>".into(),
+            )),
+        },
         Some("backup") => {
             let d = a.next();
             println!(
@@ -256,7 +323,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | memory write < request.json | memory get <scope> <id> | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
