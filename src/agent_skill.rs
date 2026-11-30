@@ -307,10 +307,9 @@ fn parse_yaml_block_scalar(
 
     let folded = style == '>';
     let mut output = String::new();
-    for line_index in 0..block_lines.len() {
-        if line_index > 0 {
-            let previous = &block_lines[line_index - 1];
-            let current = &block_lines[line_index];
+    let mut previous_line: Option<&str> = None;
+    for current in &block_lines {
+        if let Some(previous) = previous_line {
             if !folded {
                 output.push('\n');
             } else if current.is_empty() {
@@ -323,7 +322,8 @@ fn parse_yaml_block_scalar(
                 output.push(' ');
             }
         }
-        output.push_str(&block_lines[line_index]);
+        output.push_str(current);
+        previous_line = Some(current);
     }
 
     match chomp {
