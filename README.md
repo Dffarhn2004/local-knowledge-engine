@@ -62,7 +62,7 @@ The importer validates the complete file and refuses canonical-key collisions; i
 Export an active, owner-approved skill into a new Agent Skills directory:
 
 ```powershell
-cargo run --locked -- master search "visual hierarchy"
+cargo run --locked -- skill list
 cargo run --locked -- skill export "<active-skill-key>" .\agent-skills
 ```
 
