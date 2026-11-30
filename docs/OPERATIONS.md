@@ -54,7 +54,7 @@ After an owner has activated and approved a skill, export it to a new directory 
 lke skill export "<active-skill-key>" .\\agent-skills
 ```
 
-Use the exact stable key from the Master skill inventory. The command creates a new, private output folder and does not overwrite an existing skill folder. It writes `SKILL.md` and hash-validated text resources only. It does not export or run scripts. Imported skills retain their reviewed license identifier; LKE does not assign a license to original skills whose license state is undecided.
+Use the exact stable key from the Master skill inventory. The command creates a new output folder and does not overwrite an existing skill folder. On Unix, it sets the folder to mode 0700 and each file to 0600. It writes `SKILL.md` and hash-validated text resources only. It does not export or run scripts. Imported skills retain their reviewed license identifier; LKE does not assign a license to original skills whose license state is undecided.
 
 ## Master Brain starter skills
 
