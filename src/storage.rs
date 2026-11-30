@@ -8662,11 +8662,19 @@ mod tests {
         ));
         {
             let connection = open(&paths.database()).expect("open fixture DB");
+            let changed_evidence_id = Uuid::new_v4().to_string();
+            connection
+                .execute(
+                    "INSERT INTO evidence(id,scope_id,source_ref,created_at)
+                     VALUES(?1,?2,'src/changed-edge.rs:1',?3)",
+                    rusqlite::params![changed_evidence_id, project.scope, now().expect("time")],
+                )
+                .expect("insert changed evidence");
             connection
                 .execute(
                     "INSERT INTO edge_evidence(scope_id,edge_id,evidence_id)
                      VALUES(?1,?2,?3)",
-                    rusqlite::params![project.scope, source_edge_id, Uuid::new_v4().to_string()],
+                    rusqlite::params![project.scope, source_edge_id, changed_evidence_id],
                 )
                 .expect("change evidence after preview");
         }
