@@ -87,6 +87,7 @@ struct CompactionDecisionInput {
 #[serde(deny_unknown_fields)]
 struct SkillQuery {
     limit: Option<usize>,
+    offset: Option<usize>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -563,7 +564,11 @@ async fn skills(State(s): State<StateData>, h: HeaderMap, Query(q): Query<SkillQ
     if let Err(v) = auth(&s, &h, false) {
         return status_error(v);
     }
-    match storage::master_skill_inventory(&s.paths, q.limit.unwrap_or(50)) {
+    match storage::master_skill_inventory_page(
+        &s.paths,
+        q.offset.unwrap_or(0),
+        q.limit.unwrap_or(50),
+    ) {
         Ok(inventory) => Json(json!({"data":inventory})).into_response(),
         Err(error) => store_error(error),
     }
