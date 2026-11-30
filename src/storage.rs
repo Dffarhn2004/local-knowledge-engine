@@ -4854,13 +4854,24 @@ fn safe_import_resource_path(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-/".contains(&byte))
         && matches!(
-            value.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(),
+            value
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str(),
             "md" | "txt" | "json" | "csv"
         )
 }
 
 fn expected_resource_media_type(path: &str) -> &'static str {
-    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+    match path
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "md" => "text/markdown",
         "txt" => "text/plain",
         "json" => "application/json",
@@ -4958,7 +4969,10 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
     let mut resource_ids = BTreeSet::new();
     let mut resource_paths = BTreeSet::new();
     for resource in &input.resources {
-        let path_key = (resource.skill_id.clone(), resource.path.to_ascii_lowercase());
+        let path_key = (
+            resource.skill_id.clone(),
+            resource.path.to_ascii_lowercase(),
+        );
         let identity = (resource.skill_id.clone(), resource.resource_id.clone());
         let unsafe_control = resource
             .content_text
@@ -7050,7 +7064,15 @@ pub fn get_active_skill_resource(
              WHERE r.skill_id=?1 AND r.version=?2 AND r.resource_id=?3
                AND s.active=1 AND p.active=1 AND s.trust_state='owner_approved'",
             rusqlite::params![stable_key, version, resource_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
     let (path, media_type, expected_hash, content, byte_len) =
