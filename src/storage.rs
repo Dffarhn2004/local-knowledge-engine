@@ -8255,7 +8255,10 @@ mod tests {
         assert_eq!(evaluation["feedback"][0]["useful"], 0);
         assert_eq!(evaluation["feedback"][0]["not_useful"], 1);
         assert_eq!(evaluation["exceptions"][0]["id"], exception_id);
-        assert_eq!(evaluation["exceptions"][0]["evidence_ref"], "src/config.rs:10");
+        assert_eq!(
+            evaluation["exceptions"][0]["evidence_ref"],
+            "src/config.rs:10"
+        );
         assert_eq!(evaluation["metadata_is_project_scoped"], true);
         assert_eq!(evaluation["feedback_is_not_truth_or_approval"], true);
 
