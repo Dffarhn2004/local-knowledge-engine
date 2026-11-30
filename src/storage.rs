@@ -8646,6 +8646,8 @@ mod tests {
             .as_str()
             .expect("confirmation phrase")
             .to_string();
+        pin_node_after_dashboard_auth(&paths,&project.scope,&source_id,"preserve source pin")
+            .expect("pin merge source");
 
         assert!(matches!(
             merge_exact_duplicate_after_dashboard_auth(
