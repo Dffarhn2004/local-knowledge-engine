@@ -38,7 +38,7 @@ The bundle does not contain the Master registry, agents or credentials, project 
 
 ## Import trust rule
 
-An import is treated as untrusted input even when it came from another LKE installation. Every imported revision is stored as `observed`; a current revision marked `active` in the bundle is stored as `draft`. Open conflict records remain disputed and can be resolved in the target Project scope. Review draft memories in the owner dashboard before relying on them as active knowledge.
+An import is treated as untrusted input even when it came from another LKE installation. Every imported revision is stored as `observed`; a current revision marked `active` in the bundle is stored as `draft`. Open conflict records remain disputed and can be resolved in the target Project scope. Database creation timestamps are rebased to the local import time so an untrusted bundle cannot move records outside the target's retention window. Review draft memories in the owner dashboard before relying on them as active knowledge.
 
 ## Validation and limits
 
