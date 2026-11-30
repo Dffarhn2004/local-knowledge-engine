@@ -49,3 +49,11 @@ jobs:
       - run: cargo test --all-targets --locked
       - run: cargo build --release --locked
       - run: cargo run --locked -- validate-seeds
+      - name: Upload Windows preview binary
+        if: matrix.os == 'windows-2025' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lke-windows-x64-${{ github.sha }}
+          path: target/release/lke.exe
+          if-no-files-found: error
+          retention-days: 7
