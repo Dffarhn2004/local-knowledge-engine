@@ -123,6 +123,94 @@ pub struct DashboardEdge {
     pub evidence_count: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortableGraphBundle {
+    format: String,
+    schema_version: u8,
+    exported_at: i64,
+    source_plane: String,
+    nodes: Vec<PortableGraphNode>,
+    edges: Vec<PortableGraphEdge>,
+    conflicts: Vec<PortableGraphConflict>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortableGraphNode {
+    id: String,
+    canonical_key: String,
+    node_type: String,
+    created_at: i64,
+    revisions: Vec<PortableGraphRevision>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortableGraphRevision {
+    revision: i64,
+    title: String,
+    content: String,
+    content_sha256: String,
+    verification: String,
+    state: String,
+    created_at: i64,
+    is_current: bool,
+    evidence: Vec<PortableGraphEvidence>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortableGraphEdge {
+    id: String,
+    source_id: String,
+    target_id: String,
+    relation: String,
+    created_at: i64,
+    evidence: Vec<PortableGraphEvidence>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortableGraphConflict {
+    node_id: String,
+    base_revision: i64,
+    candidate_title: String,
+    candidate_content: String,
+    evidence: PortableGraphEvidence,
+    reported_by: String,
+    created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortableGraphEvidence {
+    source_ref: String,
+    created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct GraphImportPlan {
+    pub target_scope: String,
+    pub target_plane: String,
+    pub source_plane: String,
+    pub schema_version: u8,
+    pub byte_count: usize,
+    pub nodes: usize,
+    pub revisions: usize,
+    pub edges: usize,
+    pub evidence_refs: usize,
+    pub open_conflicts: usize,
+    pub conflicts: Vec<String>,
+    pub can_apply: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct GraphImportResult {
+    pub plan: GraphImportPlan,
+    pub backup_path: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DashboardGraphPage {
     pub scope_id: String,
@@ -3227,6 +3315,676 @@ pub fn dashboard_stats(p: &DataPaths) -> Result<DashboardStats, LkeError> {
         pinned_nodes,
         pending_compactions,
         database_bytes,
+    })
+}
+
+const GRAPH_BUNDLE_FORMAT: &str = "lke.portable-graph";
+const GRAPH_BUNDLE_SCHEMA_VERSION: u8 = 1;
+pub const MAX_GRAPH_BUNDLE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_GRAPH_NODES: usize = 20_000;
+const MAX_GRAPH_EDGES: usize = 40_000;
+const MAX_GRAPH_REVISIONS: usize = 100_000;
+const MAX_GRAPH_EVIDENCE_REFS: usize = 200_000;
+const MAX_GRAPH_CONFLICTS: usize = 100_000;
+const GRAPH_RELATIONS: &[&str] = &[
+    "contains",
+    "uses",
+    "depends_on",
+    "implements",
+    "satisfies",
+    "violates",
+    "affects",
+    "caused_by",
+    "resolved_by",
+    "verified_by",
+    "relates_to",
+    "documents",
+    "supersedes",
+    "contradicts",
+    "derived_from",
+];
+
+fn validate_portable_graph(
+    bundle: &PortableGraphBundle,
+) -> Result<(usize, usize), LkeError> {
+    let invalid = |reason: &str| LkeError::Input(format!("invalid graph bundle: {reason}"));
+    if bundle.format != GRAPH_BUNDLE_FORMAT
+        || bundle.schema_version != GRAPH_BUNDLE_SCHEMA_VERSION
+        || bundle.exported_at < 0
+        || !matches!(bundle.source_plane.as_str(), "personal" | "project")
+    {
+        return Err(invalid("unsupported format, version, timestamp, or source scope"));
+    }
+    if bundle.nodes.len() > MAX_GRAPH_NODES
+        || bundle.edges.len() > MAX_GRAPH_EDGES
+        || bundle.conflicts.len() > MAX_GRAPH_CONFLICTS
+    {
+        return Err(invalid("graph exceeds the item limits"));
+    }
+
+    let mut node_ids = BTreeSet::new();
+    let mut canonical_keys = BTreeSet::new();
+    let mut revision_count = 0usize;
+    let mut evidence_count = 0usize;
+    let mut current_revision_by_node = BTreeMap::new();
+    for node in &bundle.nodes {
+        if node.id.trim().is_empty()
+            || node.id.len() > 128
+            || node.id.as_bytes().contains(&0)
+            || node.canonical_key.trim().is_empty()
+            || node.canonical_key.len() > 200
+            || node.node_type.trim().is_empty()
+            || node.node_type.len() > 64
+            || node.created_at < 0
+            || [node.id.as_str(), node.canonical_key.as_str(), node.node_type.as_str()]
+                .iter()
+                .any(|value| value.as_bytes().contains(&0) || sensitive(value))
+            || !node_ids.insert(node.id.clone())
+            || !canonical_keys.insert(node.canonical_key.clone())
+        {
+            return Err(invalid("invalid or duplicate node"));
+        }
+        if node.revisions.is_empty() {
+            return Err(invalid("every node must contain at least one revision"));
+        }
+        let mut revision_numbers = BTreeSet::new();
+        let mut current_count = 0usize;
+        let mut current_revision = 0i64;
+        for revision in &node.revisions {
+            if revision.revision < 1
+                || revision.created_at < 0
+                || revision.title.trim().is_empty()
+                || revision.title.len() > 512
+                || revision.content.is_empty()
+                || revision.content.len() > 16_384
+                || revision.title.as_bytes().contains(&0)
+                || revision.content.as_bytes().contains(&0)
+                || sensitive(&revision.title)
+                || sensitive(&revision.content)
+                || !matches!(revision.verification.as_str(), "observed" | "owner_confirmed")
+                || !matches!(
+                    revision.state.as_str(),
+                    "draft" | "active" | "disputed" | "superseded" | "archived"
+                )
+                || (revision.is_current && revision.state == "superseded")
+                || revision.content_sha256 != sha(revision.content.as_bytes())
+                || !revision_numbers.insert(revision.revision)
+            {
+                return Err(invalid("invalid or duplicate revision"));
+            }
+            if revision.is_current {
+                current_count += 1;
+                current_revision = revision.revision;
+            }
+            revision_count = revision_count.saturating_add(1);
+            for evidence in &revision.evidence {
+                validate_portable_evidence(evidence)?;
+                evidence_count = evidence_count.saturating_add(1);
+            }
+        }
+        if current_count != 1 {
+            return Err(invalid("each node must have exactly one current revision"));
+        }
+        current_revision_by_node.insert(node.id.clone(), current_revision);
+    }
+    if revision_count > MAX_GRAPH_REVISIONS {
+        return Err(invalid("graph exceeds the revision limit"));
+    }
+
+    let mut edge_ids = BTreeSet::new();
+    let mut edge_keys = BTreeSet::new();
+    for edge in &bundle.edges {
+        if edge.id.trim().is_empty()
+            || edge.id.len() > 128
+            || edge.id.as_bytes().contains(&0)
+            || edge.created_at < 0
+            || !node_ids.contains(&edge.source_id)
+            || !node_ids.contains(&edge.target_id)
+            || !GRAPH_RELATIONS.contains(&edge.relation.as_str())
+            || (edge.source_id == edge.target_id && edge.relation != "relates_to")
+            || !edge_ids.insert(edge.id.clone())
+        {
+            return Err(invalid("invalid or duplicate edge"));
+        }
+        let (source, target) = if edge.relation == "relates_to" && edge.source_id > edge.target_id {
+            (&edge.target_id, &edge.source_id)
+        } else {
+            (&edge.source_id, &edge.target_id)
+        };
+        if !edge_keys.insert((source.clone(), target.clone(), edge.relation.clone())) {
+            return Err(invalid("duplicate graph relation"));
+        }
+        for evidence in &edge.evidence {
+            validate_portable_evidence(evidence)?;
+            evidence_count = evidence_count.saturating_add(1);
+        }
+    }
+
+    if !bundle.conflicts.is_empty() && bundle.source_plane != "project" {
+        return Err(invalid("open conflicts are only valid for project graphs"));
+    }
+    for conflict in &bundle.conflicts {
+        if conflict.created_at < 0
+            || conflict.base_revision < 1
+            || conflict.candidate_title.trim().is_empty()
+            || conflict.candidate_title.len() > 512
+            || conflict.candidate_content.is_empty()
+            || conflict.candidate_content.len() > 16_384
+            || conflict.candidate_title.as_bytes().contains(&0)
+            || conflict.candidate_content.as_bytes().contains(&0)
+            || sensitive(&conflict.candidate_title)
+            || sensitive(&conflict.candidate_content)
+            || conflict.reported_by.trim().is_empty()
+            || conflict.reported_by.len() > 128
+            || conflict.reported_by.as_bytes().contains(&0)
+            || !current_revision_by_node
+                .get(&conflict.node_id)
+                .is_some_and(|revision| *revision >= conflict.base_revision)
+        {
+            return Err(invalid("invalid open conflict"));
+        }
+        validate_portable_evidence(&conflict.evidence)?;
+        evidence_count = evidence_count.saturating_add(1);
+    }
+    if evidence_count > MAX_GRAPH_EVIDENCE_REFS {
+        return Err(invalid("graph exceeds the evidence reference limit"));
+    }
+    Ok((revision_count, evidence_count))
+}
+
+fn validate_portable_evidence(evidence: &PortableGraphEvidence) -> Result<(), LkeError> {
+    if evidence.source_ref.trim().is_empty()
+        || evidence.source_ref.len() > 1024
+        || evidence.created_at < 0
+        || evidence.source_ref.as_bytes().contains(&0)
+        || !safe_evidence_ref(&evidence.source_ref)
+        || sensitive(&evidence.source_ref)
+    {
+        return Err(LkeError::Input(
+            "invalid graph bundle: invalid or secret-like evidence reference".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
+    if scope_id.trim().is_empty() || scope_id.len() > 128 {
+        return Err(LkeError::Input("invalid graph scope".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let source_plane: Option<String> = transaction
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    let source_plane = source_plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
+    if source_plane == "master" {
+        return Err(LkeError::Forbidden(
+            "the Master registry cannot be exported as a memory graph".into(),
+        ));
+    }
+
+    let mut nodes = Vec::new();
+    let mut node_indexes = BTreeMap::new();
+    {
+        let mut statement = transaction.prepare(
+            "SELECT id,canonical_key,node_type,created_at
+             FROM nodes WHERE scope_id=?1 ORDER BY canonical_key COLLATE NOCASE,id",
+        )?;
+        let rows = statement.query_map([scope_id], |row| {
+            Ok(PortableGraphNode {
+                id: row.get(0)?,
+                canonical_key: row.get(1)?,
+                node_type: row.get(2)?,
+                created_at: row.get(3)?,
+                revisions: Vec::new(),
+            })
+        })?;
+        for node in rows {
+            let node = node?;
+            node_indexes.insert(node.id.clone(), nodes.len());
+            nodes.push(node);
+        }
+    }
+    {
+        let mut statement = transaction.prepare(
+            "SELECT r.node_id,r.revision,r.title,r.content,r.content_sha256,
+                    r.verification,r.state,r.created_at,r.is_current,
+                    e.id,e.source_ref,e.created_at
+             FROM node_revisions r
+             LEFT JOIN revision_evidence re
+               ON re.scope_id=r.scope_id AND re.node_id=r.node_id AND re.revision=r.revision
+             LEFT JOIN evidence e
+               ON e.scope_id=re.scope_id AND e.id=re.evidence_id
+             WHERE r.scope_id=?1
+             ORDER BY r.node_id,r.revision,e.id",
+        )?;
+        let mut rows = statement.query([scope_id])?;
+        let mut previous: Option<(String, i64)> = None;
+        while let Some(row) = rows.next()? {
+            let node_id: String = row.get(0)?;
+            let revision_number: i64 = row.get(1)?;
+            let key = (node_id.clone(), revision_number);
+            if previous.as_ref() != Some(&key) {
+                let index = *node_indexes
+                    .get(&node_id)
+                    .ok_or_else(|| LkeError::Integrity("revision node is missing".into()))?;
+                nodes[index].revisions.push(PortableGraphRevision {
+                    revision: revision_number,
+                    title: row.get(2)?,
+                    content: row.get(3)?,
+                    content_sha256: row.get(4)?,
+                    verification: row.get(5)?,
+                    state: row.get(6)?,
+                    created_at: row.get(7)?,
+                    is_current: row.get::<_, i64>(8)? == 1,
+                    evidence: Vec::new(),
+                });
+                previous = Some(key);
+            }
+            if row.get::<_, Option<String>>(9)?.is_some() {
+                let evidence = PortableGraphEvidence {
+                    source_ref: row.get(10)?,
+                    created_at: row.get(11)?,
+                };
+                let index = *node_indexes
+                    .get(&node_id)
+                    .ok_or_else(|| LkeError::Integrity("revision node is missing".into()))?;
+                nodes[index]
+                    .revisions
+                    .last_mut()
+                    .ok_or_else(|| LkeError::Integrity("revision row is missing".into()))?
+                    .evidence
+                    .push(evidence);
+            }
+        }
+    }
+
+    let mut edges = Vec::new();
+    {
+        let mut statement = transaction.prepare(
+            "SELECT e.id,e.source_id,e.target_id,e.relation,e.created_at,
+                    ev.id,ev.source_ref,ev.created_at
+             FROM edges e
+             LEFT JOIN edge_evidence ee ON ee.scope_id=e.scope_id AND ee.edge_id=e.id
+             LEFT JOIN evidence ev ON ev.scope_id=ee.scope_id AND ev.id=ee.evidence_id
+             WHERE e.scope_id=?1
+             ORDER BY e.id,ev.id",
+        )?;
+        let mut rows = statement.query([scope_id])?;
+        let mut previous: Option<String> = None;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            if previous.as_deref() != Some(id.as_str()) {
+                edges.push(PortableGraphEdge {
+                    id: id.clone(),
+                    source_id: row.get(1)?,
+                    target_id: row.get(2)?,
+                    relation: row.get(3)?,
+                    created_at: row.get(4)?,
+                    evidence: Vec::new(),
+                });
+                previous = Some(id.clone());
+            }
+            if row.get::<_, Option<String>>(5)?.is_some() {
+                edges
+                    .last_mut()
+                    .ok_or_else(|| LkeError::Integrity("edge row is missing".into()))?
+                    .evidence
+                    .push(PortableGraphEvidence {
+                        source_ref: row.get(6)?,
+                        created_at: row.get(7)?,
+                    });
+            }
+        }
+    }
+
+    let mut conflicts = Vec::new();
+    if source_plane == "project" {
+        let mut statement = transaction.prepare(
+            "SELECT c.node_id,c.base_revision,c.candidate_title,c.candidate_content,
+                    e.source_ref,e.created_at,c.reported_by,c.created_at
+             FROM conflicts c JOIN evidence e
+               ON e.scope_id=c.scope_id AND e.id=c.evidence_id
+             WHERE c.scope_id=?1 AND c.state='open'
+             ORDER BY c.created_at,c.conflict_id",
+        )?;
+        let rows = statement.query_map([scope_id], |row| {
+            Ok(PortableGraphConflict {
+                node_id: row.get(0)?,
+                base_revision: row.get(1)?,
+                candidate_title: row.get(2)?,
+                candidate_content: row.get(3)?,
+                evidence: PortableGraphEvidence {
+                    source_ref: row.get(4)?,
+                    created_at: row.get(5)?,
+                },
+                reported_by: row.get(6)?,
+                created_at: row.get(7)?,
+            })
+        })?;
+        conflicts = rows.collect::<Result<Vec<_>, _>>()?;
+    }
+    transaction.commit()?;
+
+    let bundle = PortableGraphBundle {
+        format: GRAPH_BUNDLE_FORMAT.into(),
+        schema_version: GRAPH_BUNDLE_SCHEMA_VERSION,
+        exported_at: now()?,
+        source_plane,
+        nodes,
+        edges,
+        conflicts,
+    };
+    validate_portable_graph(&bundle)?;
+    let contents = serde_json::to_string_pretty(&bundle)?;
+    if contents.len() > MAX_GRAPH_BUNDLE_BYTES {
+        return Err(LkeError::Quota(format!(
+            "graph export exceeds the {} MiB portable bundle limit",
+            MAX_GRAPH_BUNDLE_BYTES / (1024 * 1024)
+        )));
+    }
+    Ok(contents)
+}
+
+fn graph_import_plan_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    target_scope: &str,
+    source_plane: &str,
+    schema_version: u8,
+    byte_count: usize,
+    bundle: &PortableGraphBundle,
+) -> Result<GraphImportPlan, LkeError> {
+    let (revisions, evidence_refs) = validate_portable_graph(bundle)?;
+    let target_plane: Option<String> = transaction
+        .query_row(
+            "SELECT plane FROM scopes WHERE id=?1",
+            [target_scope],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let target_plane = target_plane.ok_or_else(|| LkeError::NotFound("target scope not found".into()))?;
+    if target_plane == "master" {
+        return Err(LkeError::Forbidden(
+            "graph imports into the Master registry are not allowed".into(),
+        ));
+    }
+    let existing_node_count: i64 = transaction.query_row(
+        "SELECT count(*) FROM nodes WHERE scope_id=?1",
+        [target_scope],
+        |row| row.get(0),
+    )?;
+    let mut existing_keys = BTreeSet::new();
+    {
+        let mut statement =
+            transaction.prepare("SELECT canonical_key FROM nodes WHERE scope_id=?1")?;
+        let rows = statement.query_map([target_scope], |row| row.get::<_, String>(0))?;
+        existing_keys = rows.collect::<Result<BTreeSet<_>, _>>()?;
+    }
+    let mut conflicts = Vec::new();
+    for node in &bundle.nodes {
+        if existing_keys.contains(&node.canonical_key) && conflicts.len() < 100 {
+            conflicts.push(format!("canonical key already exists: {}", node.canonical_key));
+        }
+    }
+    if existing_node_count.saturating_add(bundle.nodes.len() as i64) > MAX_GRAPH_NODES as i64
+        && conflicts.len() < 100
+    {
+        conflicts.push("target scope would exceed the 20,000 node limit".into());
+    }
+    if bundle.nodes.is_empty() && conflicts.len() < 100 {
+        conflicts.push("empty graph bundles cannot be applied".into());
+    }
+    match check_quota(
+        transaction,
+        target_scope,
+        byte_count.saturating_add(bundle.nodes.len().saturating_mul(512)),
+        !bundle.nodes.is_empty(),
+    ) {
+        Ok(()) => {}
+        Err(LkeError::Quota(message)) if conflicts.len() < 100 => {
+            conflicts.push(message);
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(GraphImportPlan {
+        target_scope: target_scope.into(),
+        target_plane,
+        source_plane: source_plane.into(),
+        schema_version,
+        byte_count,
+        nodes: bundle.nodes.len(),
+        revisions,
+        edges: bundle.edges.len(),
+        evidence_refs,
+        open_conflicts: bundle.conflicts.len(),
+        can_apply: conflicts.is_empty(),
+        conflicts,
+    })
+}
+
+fn parse_graph_bundle(input: &[u8]) -> Result<PortableGraphBundle, LkeError> {
+    if input.is_empty() || input.len() > MAX_GRAPH_BUNDLE_BYTES {
+        return Err(LkeError::Input(format!(
+            "graph bundle must be between 1 byte and {} MiB",
+            MAX_GRAPH_BUNDLE_BYTES / (1024 * 1024)
+        )));
+    }
+    let bundle: PortableGraphBundle = serde_json::from_slice(input)?;
+    validate_portable_graph(&bundle)?;
+    Ok(bundle)
+}
+
+pub fn graph_import_plan(
+    p: &DataPaths,
+    target_scope: &str,
+    input: &[u8],
+) -> Result<GraphImportPlan, LkeError> {
+    if target_scope.trim().is_empty() || target_scope.len() > 128 {
+        return Err(LkeError::Input("invalid target graph scope".into()));
+    }
+    let bundle = parse_graph_bundle(input)?;
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let plan = graph_import_plan_in_transaction(
+        &transaction,
+        target_scope,
+        &bundle.source_plane,
+        bundle.schema_version,
+        input.len(),
+        &bundle,
+    )?;
+    transaction.commit()?;
+    Ok(plan)
+}
+
+pub fn graph_import_apply(
+    p: &DataPaths,
+    target_scope: &str,
+    input: &[u8],
+) -> Result<GraphImportResult, LkeError> {
+    if target_scope.trim().is_empty() || target_scope.len() > 128 {
+        return Err(LkeError::Input("invalid target graph scope".into()));
+    }
+    let bundle = parse_graph_bundle(input)?;
+    let mut connection = open(&p.database())?;
+    let preview = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let plan = graph_import_plan_in_transaction(
+        &preview,
+        target_scope,
+        &bundle.source_plane,
+        bundle.schema_version,
+        input.len(),
+        &bundle,
+    )?;
+    preview.commit()?;
+    if !plan.can_apply {
+        return Err(LkeError::Conflict(
+            "graph import has conflicts; run graph import --dry-run and resolve them first".into(),
+        ));
+    }
+
+    let backup_path = p
+        .backups
+        .join(format!("lke-before-graph-import-{}.sqlite3", Uuid::new_v4()));
+    let backup_path_text = backup_path
+        .to_str()
+        .ok_or_else(|| LkeError::Input("backup path is not valid Unicode".into()))?;
+    backup(p, Some(backup_path_text))?;
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current_plan = graph_import_plan_in_transaction(
+        &transaction,
+        target_scope,
+        &bundle.source_plane,
+        bundle.schema_version,
+        input.len(),
+        &bundle,
+    )?;
+    if !current_plan.can_apply {
+        return Err(LkeError::Conflict(
+            "target scope changed after preview or backup; run graph import --dry-run again".into(),
+        ));
+    }
+
+    let mut node_ids = BTreeMap::new();
+    for node in &bundle.nodes {
+        node_ids.insert(node.id.clone(), Uuid::new_v4().to_string());
+    }
+    let at = now()?;
+    for node in &bundle.nodes {
+        let new_id = node_ids
+            .get(&node.id)
+            .ok_or_else(|| LkeError::Integrity("graph node ID map is incomplete".into()))?;
+        transaction.execute(
+            "INSERT INTO nodes(id,scope_id,canonical_key,node_type,created_at)
+             VALUES(?1,?2,?3,?4,?5)",
+            rusqlite::params![new_id, target_scope, node.canonical_key, node.node_type, node.created_at],
+        )?;
+        for revision in &node.revisions {
+            transaction.execute(
+                "INSERT INTO node_revisions(
+                    scope_id,node_id,revision,title,content,content_sha256,
+                    verification,state,created_at,is_current
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                rusqlite::params![
+                    target_scope,
+                    new_id,
+                    revision.revision,
+                    revision.title,
+                    revision.content,
+                    revision.content_sha256,
+                    revision.verification,
+                    revision.state,
+                    revision.created_at,
+                    i64::from(revision.is_current)
+                ],
+            )?;
+            for evidence in &revision.evidence {
+                let evidence_id = Uuid::new_v4().to_string();
+                transaction.execute(
+                    "INSERT INTO evidence(id,scope_id,source_ref,created_at)
+                     VALUES(?1,?2,?3,?4)",
+                    rusqlite::params![evidence_id,target_scope,evidence.source_ref,evidence.created_at],
+                )?;
+                transaction.execute(
+                    "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
+                     VALUES(?1,?2,?3,?4)",
+                    rusqlite::params![target_scope,new_id,revision.revision,evidence_id],
+                )?;
+            }
+        }
+    }
+    for edge in &bundle.edges {
+        let mut source_id = node_ids
+            .get(&edge.source_id)
+            .ok_or_else(|| LkeError::Integrity("graph edge source map is incomplete".into()))?
+            .clone();
+        let mut target_id = node_ids
+            .get(&edge.target_id)
+            .ok_or_else(|| LkeError::Integrity("graph edge target map is incomplete".into()))?
+            .clone();
+        if edge.relation == "relates_to" && source_id > target_id {
+            std::mem::swap(&mut source_id, &mut target_id);
+        }
+        let edge_id = Uuid::new_v4().to_string();
+        transaction.execute(
+            "INSERT INTO edges(id,scope_id,source_id,target_id,relation,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6)",
+            rusqlite::params![edge_id,target_scope,source_id,target_id,edge.relation,edge.created_at],
+        )?;
+        for evidence in &edge.evidence {
+            let evidence_id = Uuid::new_v4().to_string();
+            transaction.execute(
+                "INSERT INTO evidence(id,scope_id,source_ref,created_at)
+                 VALUES(?1,?2,?3,?4)",
+                rusqlite::params![evidence_id,target_scope,evidence.source_ref,evidence.created_at],
+            )?;
+            transaction.execute(
+                "INSERT INTO edge_evidence(scope_id,edge_id,evidence_id)
+                 VALUES(?1,?2,?3)",
+                rusqlite::params![target_scope,edge_id,evidence_id],
+            )?;
+        }
+    }
+    for conflict in &bundle.conflicts {
+        let node_id = node_ids
+            .get(&conflict.node_id)
+            .ok_or_else(|| LkeError::Integrity("graph conflict node map is incomplete".into()))?;
+        let evidence_id = Uuid::new_v4().to_string();
+        transaction.execute(
+            "INSERT INTO evidence(id,scope_id,source_ref,created_at)
+             VALUES(?1,?2,?3,?4)",
+            rusqlite::params![
+                evidence_id,
+                target_scope,
+                conflict.evidence.source_ref,
+                conflict.evidence.created_at
+            ],
+        )?;
+        let conflict_id = Uuid::new_v4().to_string();
+        let candidate_hash = sha(&serde_json::to_vec(&(
+            &conflict.candidate_title,
+            &conflict.candidate_content,
+        ))?);
+        transaction.execute(
+            "INSERT INTO conflicts(
+                conflict_id,scope_id,node_id,base_revision,candidate_title,
+                candidate_content,candidate_sha256,evidence_id,reported_by,state,
+                resolution_revision,resolution_note,created_at,resolved_at
+             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'open',NULL,NULL,?10,NULL)",
+            rusqlite::params![
+                conflict_id,
+                target_scope,
+                node_id,
+                conflict.base_revision,
+                conflict.candidate_title,
+                conflict.candidate_content,
+                candidate_hash,
+                evidence_id,
+                conflict.reported_by,
+                conflict.created_at
+            ],
+        )?;
+    }
+    audit(
+        &transaction,
+        target_scope,
+        "graph.import",
+        target_scope,
+        at,
+        &serde_json::json!({
+            "nodes":bundle.nodes.len(),
+            "edges":bundle.edges.len(),
+            "open_conflicts":bundle.conflicts.len(),
+            "source_plane":bundle.source_plane,
+            "schema_version":bundle.schema_version
+        })
+        .to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(GraphImportResult {
+        plan,
+        backup_path: backup_path.to_string_lossy().to_string(),
     })
 }
 
