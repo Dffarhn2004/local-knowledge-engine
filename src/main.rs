@@ -882,6 +882,27 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 );
                 Ok(())
             }
+            Some("handovers") => {
+                let scope_id = arg(&mut a, "scope ID")?;
+                let token_env_name = arg(&mut a, "agent token environment variable name")?;
+                let limit = match a.next() {
+                    Some(value) => value.parse::<usize>().map_err(|_| {
+                        error::LkeError::Input("handover limit must be a positive integer".into())
+                    })?,
+                    None => 10,
+                };
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let data_paths = paths::DataPaths::resolve()?;
+                let auth = capture_agent_auth(&data_paths, &token_env_name)?;
+                let handovers =
+                    storage::list_handovers(&data_paths, &auth.agent_id, &scope_id, limit)?;
+                println!("{}", serde_json::to_string(&handovers)?);
+                Ok(())
+            }
             Some("handover") => {
                 let scope_id = arg(&mut a, "scope ID")?;
                 let session_id = arg(&mut a, "session ID")?;
@@ -1082,7 +1103,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke --version | init | serve | doctor | capture <template|start|checkpoint|end|handover> ... | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests-valid-only <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke --version | init | serve | doctor | capture <template|start|checkpoint|end|handover|handovers> ... | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests-valid-only <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
