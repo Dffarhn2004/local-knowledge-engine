@@ -8190,7 +8190,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v1_upgrades_to_v10_without_rewriting_migration_one() {
+    fn schema_v1_upgrades_to_latest_without_rewriting_migration_one() {
         let mut c = Connection::open_in_memory().expect("in-memory database");
         c.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);")
             .expect("migration table");
@@ -8270,6 +8270,14 @@ mod tests {
             )
             .expect("skill feedback schema");
         assert_eq!(skill_feedback, 1);
+        let skill_resources: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='master_skill_resources'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("skill resource schema");
+        assert_eq!(skill_resources, 1);
     }
 
     fn retention_fixture(label: &str) -> (DataPaths, Memory) {
@@ -9751,6 +9759,21 @@ mod tests {
                 content_text: "# Checklist\n\nCapture the failing command and expected result.".into(),
             }],
         }
+    }
+
+    #[test]
+    fn legacy_import_manifest_without_resources_still_deserializes_and_hashes() {
+        let mut legacy = sample_master_import();
+        legacy.resources.clear();
+
+        let serialized = serde_json::to_value(&legacy).expect("serialize legacy shape");
+        assert!(serialized.get("resources").is_none());
+
+        let deserialized: MasterImportInput =
+            serde_json::from_value(serialized).expect("deserialize old manifest without resources");
+        assert!(deserialized.resources.is_empty());
+        let canonical = validate_master_import(&deserialized).expect("validate old manifest");
+        assert!(!canonical.contains("\"resources\""));
     }
 
     #[test]

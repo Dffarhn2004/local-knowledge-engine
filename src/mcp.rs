@@ -1431,8 +1431,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn streamable_http_initializes_and_lists_skill_resource_tool() {
-        async fn send(state: McpState, token: &str, payload: serde_json::Value) -> Response {
+    async fn streamable_http_handshake_lists_and_reads_approved_resource() {
+        async fn send(
+            state: McpState,
+            token: &str,
+            payload: serde_json::Value,
+        ) -> Response {
             let request = Request::builder()
                 .method("POST")
                 .uri("/mcp")
@@ -1501,12 +1505,97 @@ mod tests {
         .await;
         assert_eq!(listed.status(), StatusCode::OK);
         let listed = json_body(listed).await;
-        let tools = listed["result"]["tools"].as_array().expect("tool listing");
-        assert!(
-            tools
-                .iter()
-                .any(|tool| tool["name"] == "get_skill_resource")
+        let tools = listed["result"]["tools"]
+            .as_array()
+            .expect("tool listing");
+        assert!(tools.iter().any(|tool| tool["name"] == "get_skill_resource"));
+
+        let grant_connection =
+            rusqlite::Connection::open(paths.database()).expect("open test grant database");
+        grant_connection
+            .execute(
+                "INSERT INTO agent_grants(agent_id,scope_id,can_read,can_write,created_at)
+                 VALUES(?1,'master',1,0,0)",
+                [&issued.agent_id],
+            )
+            .expect("add explicit Master read grant");
+        drop(grant_connection);
+
+        let manifest = storage::MasterImportInput {
+            schema_version: 1,
+            pack_id: "mcp-smoke".into(),
+            version: "1.0.0".into(),
+            source_url: "https://example.org/mcp-smoke".into(),
+            upstream_revision: "smoke-commit-001".into(),
+            source_path: "skills/debugging/SKILL.md".into(),
+            license_identifier: "MIT".into(),
+            license_text_sha256: None,
+            skills: vec![storage::MasterImportSkill {
+                id: "debugging.systematic".into(),
+                title: "Systematic debugging".into(),
+                description: "A short protocol smoke test skill.".into(),
+                content_markdown: "# Debugging smoke fixture.".into(),
+            }],
+            resources: vec![storage::MasterImportResource {
+                skill_id: "debugging.systematic".into(),
+                resource_id: "checklist".into(),
+                path: "resources/checklist.md".into(),
+                media_type: "text/markdown".into(),
+                content_text: "# Checklist resource read over Streamable HTTP.".into(),
+            }],
+        };
+        let staged = storage::stage_master_import_after_dashboard_auth(&paths, &manifest)
+            .expect("stage synthetic smoke pack");
+        let import_id = staged["import_id"].as_str().expect("import ID");
+        let manifest_hash = staged["manifest_sha256"]
+            .as_str()
+            .expect("manifest hash");
+        storage::review_master_import_after_dashboard_auth(
+            &paths,
+            import_id,
+            manifest_hash,
+            "approve",
+            true,
+            Some("Synthetic CI fixture"),
+        )
+        .expect("review synthetic fixture license");
+        storage::activate_master_import_after_dashboard_auth(&paths, import_id, manifest_hash)
+            .expect("activate synthetic fixture");
+
+        let resource_result = send(
+            state,
+            &issued.token,
+            json!({
+                "jsonrpc":"2.0",
+                "id":3,
+                "method":"tools/call",
+                "params":{
+                    "name":"get_skill_resource",
+                    "arguments":{
+                        "project_id":"personal",
+                        "stable_key":"mcp-smoke::debugging.systematic",
+                        "revision_id":"1.0.0",
+                        "resource_id":"checklist",
+                        "max_bytes":8192,
+                        "request_id":"mcp-resource-smoke"
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(resource_result.status(), StatusCode::OK);
+        let resource_result = json_body(resource_result).await;
+        assert!(!resource_result["result"]["isError"].as_bool().unwrap_or(false));
+        let text = resource_result["result"]["content"][0]["text"]
+            .as_str()
+            .expect("MCP tool text result");
+        let resource: serde_json::Value =
+            serde_json::from_str(text).expect("serialized bounded resource result");
+        assert_eq!(
+            resource["resource"]["content"],
+            "# Checklist resource read over Streamable HTTP."
         );
+        assert_eq!(resource["resource"]["execution"], "text_only");
 
         let _ = std::fs::remove_dir_all(root);
     }
