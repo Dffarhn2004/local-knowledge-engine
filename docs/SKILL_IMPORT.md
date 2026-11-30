@@ -20,7 +20,7 @@ Every mutating dashboard request requires the owner session and CSRF token. Revi
 Use the CLI to export one active, owner-approved skill:
 
 ```powershell
-lke skill export "<active-skill-key>" .\\agent-skills
+lke skill export "<active-skill-key>" .\agent-skills
 ```
 
 The output parent may be created if needed. LKE creates a new skill directory whose name matches the required frontmatter `name`, and refuses to overwrite an existing directory. The generated `SKILL.md` contains YAML frontmatter, the skill instructions, and LKE provenance in string-valued `metadata`. Stored text resources are included under their validated `resources/` paths after size and SHA-256 checks.
@@ -30,7 +30,7 @@ LKE only exports active, owner-approved skills. It exports text content and neve
 To prepare a local folder for the existing quarantine flow, use:
 
 ```powershell
-lke skill manifest .\\my-skill my-skill-pack 1.0.0 https://github.com/owner/repo/tree/<commit>/my-skill <commit> MIT .\\manifest.json
+lke skill manifest .\my-skill my-skill-pack 1.0.0 https://github.com/owner/repo/tree/<commit>/my-skill <commit> MIT .\manifest.json
 ```
 
 Arguments are the skill directory, pack ID, version, upstream HTTPS URL, pinned upstream revision, reviewed license identifier, and a new output JSON file. An optional final argument is the SHA-256 of a bundled license text for a `LicenseRef-...` identifier. If `SKILL.md` already declares `license`, it must match the supplied identifier. The source URL and revision are recorded only; LKE does not fetch them. The output file is not staged or activated: inspect it, then submit it in the owner dashboard quarantine flow.
