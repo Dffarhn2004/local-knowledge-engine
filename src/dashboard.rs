@@ -88,6 +88,7 @@ struct CompactionDecisionInput {
 struct SkillQuery {
     limit: Option<usize>,
     offset: Option<usize>,
+    query: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -477,6 +478,7 @@ async fn graph(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQu
         &q.scope_id,
         q.offset.unwrap_or(0),
         q.limit.unwrap_or(50),
+        q.query.as_deref(),
     ) {
         Ok(v) => Json(json!({"data":v})).into_response(),
         Err(e) => store_error(e),
