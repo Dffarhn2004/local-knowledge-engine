@@ -42,6 +42,7 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 - 2026-11-30: Added `scripts/benchmark-routing.ps1` to collect repeated Windows routing evaluation summaries, fixture/executable hashes, OS/CPU/RAM/disk/power metadata when available, route latency, and end-to-end process time without copying task text. It has not been run; no benchmark results exist.
 - 2026-11-30: Expanded text-only external skill resources to include `.yaml`, `.yml`, and `.toml` references as `text/plain`; no scripts, binaries, or active content are enabled. Build/tests were not run.
 - 2026-11-30: Added `lke --version` and included its output in routing benchmark reports alongside the binary hash. Build/tests were not run.
+- 2026-11-30: Updated the Windows preview packaging workflow to include the routing benchmark script and its guide. The package has not been rebuilt; no artifact from this change exists yet.
 - 2026-11-30: Raised Agent Skills export resource count from 32 to the same 100-resource cap accepted by import, while preserving the 220 KiB text limit and per-resource hash checks. Build/tests were not run.
 
 ## Next actions
