@@ -35,21 +35,28 @@ pub fn manifest_from_directory(
 ) -> Result<MasterImportInput, LkeError> {
     let root = fs::symlink_metadata(directory)?;
     if !root.file_type().is_dir() {
-        return Err(input_error("skill source must be a real directory, not a symlink"));
+        return Err(input_error(
+            "skill source must be a real directory, not a symlink",
+        ));
     }
     validate_directory_entries(directory)?;
     let skill_path = directory.join("SKILL.md");
     let skill_meta = fs::symlink_metadata(&skill_path)?;
     if !skill_meta.file_type().is_file() {
-        return Err(input_error("SKILL.md must be a regular file, not a symlink"));
+        return Err(input_error(
+            "SKILL.md must be a regular file, not a symlink",
+        ));
     }
     let file = read_bounded(&skill_path, MAX_SKILL_FILE_BYTES)?;
-    let text = String::from_utf8(file)
-        .map_err(|_| input_error("SKILL.md must contain UTF-8 text"))?;
-    if text.chars().any(|character| {
-        character.is_control() && !matches!(character, '\n' | '\r' | '\t')
-    }) {
-        return Err(input_error("SKILL.md contains unsupported control characters"));
+    let text =
+        String::from_utf8(file).map_err(|_| input_error("SKILL.md must contain UTF-8 text"))?;
+    if text
+        .chars()
+        .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+    {
+        return Err(input_error(
+            "SKILL.md contains unsupported control characters",
+        ));
     }
     let (frontmatter_text, body) = split_frontmatter(&text)?;
     let frontmatter = parse_frontmatter(frontmatter_text)?;
@@ -70,9 +77,7 @@ pub fn manifest_from_directory(
         ));
     }
     if description.trim().is_empty() || description.chars().count() > 1024 {
-        return Err(input_error(
-            "description must contain 1–1024 characters",
-        ));
+        return Err(input_error("description must contain 1–1024 characters"));
     }
     if frontmatter
         .compatibility
@@ -138,7 +143,9 @@ pub fn manifest_from_directory(
                 &mut resources,
             )?,
             Ok(_) => {
-                return Err(input_error("skill resource directories must be real directories"));
+                return Err(input_error(
+                    "skill resource directories must be real directories",
+                ));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -197,7 +204,9 @@ pub fn manifests_from_directory(
             .map_err(|_| input_error("skill directory names must be UTF-8"))?;
         skill_directories.push((name, entry.path()));
         if skill_directories.len() > 20 {
-            return Err(input_error("a batch may contain at most 20 skill directories"));
+            return Err(input_error(
+                "a batch may contain at most 20 skill directories",
+            ));
         }
     }
     skill_directories.sort_by(|left, right| left.0.cmp(&right.0));
@@ -222,7 +231,6 @@ pub fn manifests_from_directory(
     }
     Ok(manifests)
 }
-
 
 struct BatchFolderAudit {
     manifests: Vec<MasterImportInput>,
@@ -329,9 +337,10 @@ fn inspect_batch_directory_internal(
 
         match result {
             Ok(manifest) => {
-                let skill = manifest.skills.first().ok_or_else(|| {
-                    LkeError::Integrity("generated manifest has no skill".into())
-                })?;
+                let skill = manifest
+                    .skills
+                    .first()
+                    .ok_or_else(|| LkeError::Integrity("generated manifest has no skill".into()))?;
                 let resources: Vec<serde_json::Value> = manifest
                     .resources
                     .iter()
@@ -408,7 +417,9 @@ fn split_frontmatter(text: &str) -> Result<(&str, &str), LkeError> {
         }
         consumed += line.len();
     }
-    Err(input_error("SKILL.md frontmatter closing delimiter is missing"))
+    Err(input_error(
+        "SKILL.md frontmatter closing delimiter is missing",
+    ))
 }
 
 fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
@@ -421,7 +432,9 @@ fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
         let raw_line = lines[index];
         index += 1;
         if raw_line.contains('\t') {
-            return Err(input_error("tabs are not supported in Agent Skills frontmatter"));
+            return Err(input_error(
+                "tabs are not supported in Agent Skills frontmatter",
+            ));
         }
         let line = raw_line.trim_end();
         if line.trim().is_empty() || line.trim_start().starts_with('#') {
@@ -614,7 +627,9 @@ fn strip_yaml_comment(value: &str) -> &str {
 fn parse_scalar(raw: &str) -> Result<String, LkeError> {
     let value = strip_yaml_comment(raw).trim();
     if value.is_empty() {
-        return Err(input_error("Agent Skills frontmatter values cannot be empty"));
+        return Err(input_error(
+            "Agent Skills frontmatter values cannot be empty",
+        ));
     }
     if value.starts_with('"') {
         if !value.ends_with('"') || value.len() < 2 {
@@ -676,7 +691,9 @@ fn parse_scalar(raw: &str) -> Result<String, LkeError> {
                 continue;
             }
             if chars.peek() != Some(&'\'') {
-                return Err(input_error("single quotes inside YAML scalars must be doubled"));
+                return Err(input_error(
+                    "single quotes inside YAML scalars must be doubled",
+                ));
             }
             chars.next();
             output.push('\'');
@@ -701,9 +718,9 @@ fn parse_scalar(raw: &str) -> Result<String, LkeError> {
 fn validate_name(name: &str) -> Result<(), LkeError> {
     let bytes = name.as_bytes();
     if !(1..=64).contains(&bytes.len())
-        || bytes.iter().any(|byte| {
-            !byte.is_ascii_lowercase() && !byte.is_ascii_digit() && *byte != b'-'
-        })
+        || bytes
+            .iter()
+            .any(|byte| !byte.is_ascii_lowercase() && !byte.is_ascii_digit() && *byte != b'-')
         || bytes.first() == Some(&b'-')
         || bytes.last() == Some(&b'-')
         || name.contains("--")
@@ -785,7 +802,9 @@ fn collect_resources(
     output: &mut Vec<MasterImportResource>,
 ) -> Result<(), LkeError> {
     if depth > 8 {
-        return Err(input_error("resources directory nesting exceeds eight levels"));
+        return Err(input_error(
+            "resources directory nesting exceeds eight levels",
+        ));
     }
     let mut entries = Vec::new();
     for entry in fs::read_dir(directory)? {

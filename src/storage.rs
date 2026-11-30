@@ -1748,7 +1748,9 @@ pub fn list_handovers(
 ) -> Result<Vec<Handover>, LkeError> {
     validate_session_actor_scope(agent_id, scope_id)?;
     if !(1..=50).contains(&limit) {
-        return Err(LkeError::Input("handover list limit must be between 1 and 50".into()));
+        return Err(LkeError::Input(
+            "handover list limit must be between 1 and 50".into(),
+        ));
     }
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
@@ -1774,19 +1776,21 @@ pub fn list_handovers(
     };
     let handovers = raw_rows
         .into_iter()
-        .map(|(id, session_id, summary_json, branch, commit_sha, state, created_at)| {
-            let summary = serde_json::from_str(&summary_json)
-                .map_err(|_| LkeError::Integrity("stored handover is invalid".into()))?;
-            Ok(Handover {
-                id,
-                session_id,
-                summary,
-                branch,
-                commit_sha,
-                state,
-                created_at,
-            })
-        })
+        .map(
+            |(id, session_id, summary_json, branch, commit_sha, state, created_at)| {
+                let summary = serde_json::from_str(&summary_json)
+                    .map_err(|_| LkeError::Integrity("stored handover is invalid".into()))?;
+                Ok(Handover {
+                    id,
+                    session_id,
+                    summary,
+                    branch,
+                    commit_sha,
+                    state,
+                    created_at,
+                })
+            },
+        )
         .collect::<Result<Vec<_>, LkeError>>()?;
     transaction.commit()?;
     Ok(handovers)
@@ -6155,7 +6159,6 @@ pub fn master_import_diff_after_dashboard_auth(
     preview_master_import_diff(p, &manifest)
 }
 
-
 pub fn preview_master_import_diff(
     p: &DataPaths,
     input: &MasterImportInput,
@@ -6172,9 +6175,12 @@ pub fn preview_master_import_diff(
             |row| row.get(0),
         )
         .optional()?;
-    let current_metadata: Option<(String, String, String, String, Option<String>)> =
-        if let Some(version) = active_version.as_deref() {
-            connection
+    let current_metadata: Option<(String, String, String, String, Option<String>)> = if let Some(
+        version,
+    ) =
+        active_version.as_deref()
+    {
+        connection
                 .query_row(
                     "SELECT source_url,upstream_revision,source_path,license_identifier,license_text_sha256
                      FROM master_imports
@@ -6191,9 +6197,9 @@ pub fn preview_master_import_diff(
                     },
                 )
                 .optional()?
-        } else {
-            None
-        };
+    } else {
+        None
+    };
     let metadata_diff_available = current_metadata.is_some();
     let mut metadata_changes = Vec::new();
     if let Some((source_url, revision, source_path, license, license_hash)) =
@@ -6276,21 +6282,22 @@ pub fn preview_master_import_diff(
                  WHERE skill_id=?1 AND version=?2
                  ORDER BY normalized_rel_path",
             )?;
-            let rows = resource_statement.query_map(
-                rusqlite::params![stable_key, current.revision],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )?;
+            let rows = resource_statement
+                .query_map(rusqlite::params![stable_key, current.revision], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
             for row in rows {
                 let (path, content_hash) = row?;
                 old_resources.insert(path, content_hash);
             }
         }
         let mut new_resources = BTreeMap::new();
-        for resource in input.resources.iter().filter(|resource| resource.skill_id == skill.id) {
-            new_resources.insert(
-                resource.path.clone(),
-                sha(resource.content_text.as_bytes()),
-            );
+        for resource in input
+            .resources
+            .iter()
+            .filter(|resource| resource.skill_id == skill.id)
+        {
+            new_resources.insert(resource.path.clone(), sha(resource.content_text.as_bytes()));
         }
 
         let mut resource_added = Vec::new();
@@ -6376,7 +6383,6 @@ pub fn preview_master_import_diff(
         "executes_content": false
     }))
 }
-
 
 pub fn preview_master_import_batch(
     p: &DataPaths,
@@ -6479,7 +6485,6 @@ pub fn preview_master_import_batch(
         "note": "Each manifest must still be staged and reviewed separately. Re-run this preview if quarantine contents change."
     }))
 }
-
 
 pub fn stage_master_import_after_dashboard_auth(
     p: &DataPaths,
@@ -7816,16 +7821,14 @@ fn graph_merge_snapshot(
             "SELECT id,canonical_key,node_type FROM nodes
              WHERE scope_id=?1 AND id IN(?2,?3) ORDER BY id",
         )?;
-        let rows = statement.query_map(
-            rusqlite::params![scope_id, source_id, target_id],
-            |row| {
+        let rows =
+            statement.query_map(rusqlite::params![scope_id, source_id, target_id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                 ))
-            },
-        )?;
+            })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
     if node_rows.len() != 2 {
@@ -7889,9 +7892,8 @@ fn graph_merge_snapshot(
              WHERE scope_id=?1 AND (source_id IN(?2,?3) OR target_id IN(?2,?3))
              ORDER BY id LIMIT 10001",
         )?;
-        let rows = statement.query_map(
-            rusqlite::params![scope_id, source_id, target_id],
-            |row| {
+        let rows =
+            statement.query_map(rusqlite::params![scope_id, source_id, target_id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -7899,8 +7901,7 @@ fn graph_merge_snapshot(
                     row.get::<_, String>(3)?,
                     row.get::<_, i64>(4)?,
                 ))
-            },
-        )?;
+            })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
     if edge_rows.len() > 10_000 {
@@ -7916,10 +7917,10 @@ fn graph_merge_snapshot(
                AND (e.source_id IN(?2,?3) OR e.target_id IN(?2,?3))
              ORDER BY ee.edge_id,ee.evidence_id LIMIT 100001",
         )?;
-        let rows = statement.query_map(
-            rusqlite::params![scope_id, source_id, target_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )?;
+        let rows = statement
+            .query_map(rusqlite::params![scope_id, source_id, target_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
     if edge_evidence_rows.len() > 100_000 {
@@ -7929,18 +7930,23 @@ fn graph_merge_snapshot(
     }
     let mut evidence_by_edge = BTreeMap::<String, Vec<String>>::new();
     for (edge_id, evidence_id) in edge_evidence_rows {
-        evidence_by_edge.entry(edge_id).or_default().push(evidence_id);
+        evidence_by_edge
+            .entry(edge_id)
+            .or_default()
+            .push(evidence_id);
     }
     let edges = edge_rows
         .into_iter()
-        .map(|(id, source_id, target_id, relation, created_at)| GraphMergeEdgeSnapshot {
-            evidence_ids: evidence_by_edge.remove(&id).unwrap_or_default(),
-            id,
-            source_id,
-            target_id,
-            relation,
-            created_at,
-        })
+        .map(
+            |(id, source_id, target_id, relation, created_at)| GraphMergeEdgeSnapshot {
+                evidence_ids: evidence_by_edge.remove(&id).unwrap_or_default(),
+                id,
+                source_id,
+                target_id,
+                relation,
+                created_at,
+            },
+        )
         .collect();
     Ok(GraphMergeSnapshot { nodes, edges })
 }
@@ -8096,10 +8102,14 @@ pub fn list_graph_merge_undos(
     }
     let connection = open(&p.database())?;
     let plane: Option<String> = connection
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     if plane.as_deref() == Some("master") {
-        return Err(LkeError::Conflict("Master graph merge undo is unavailable".into()));
+        return Err(LkeError::Conflict(
+            "Master graph merge undo is unavailable".into(),
+        ));
     }
     if plane.is_none() {
         return Err(LkeError::NotFound("scope not found".into()));
@@ -8139,12 +8149,15 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
     }
     let (source_id, target_id, initial_snapshot, stored_hash): (String, String, String, String) = {
         let connection = open(&p.database())?;
-        connection.query_row(
-            "SELECT source_id,target_id,snapshot_json,post_hash
+        connection
+            .query_row(
+                "SELECT source_id,target_id,snapshot_json,post_hash
              FROM graph_merge_undo WHERE scope_id=?1 AND merge_id=?2 AND state='available'",
-            rusqlite::params![scope_id, merge_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        ).optional()?.ok_or_else(|| LkeError::NotFound("available graph merge undo was not found".into()))?
+                rusqlite::params![scope_id, merge_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?
+            .ok_or_else(|| LkeError::NotFound("available graph merge undo was not found".into()))?
     };
     if stored_hash != expected_hash {
         return Err(LkeError::Conflict(
@@ -8175,14 +8188,23 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
         .to_string();
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let current: (String, String, String, String) = transaction.query_row(
-        "SELECT source_id,target_id,snapshot_json,post_hash
+    let current: (String, String, String, String) = transaction
+        .query_row(
+            "SELECT source_id,target_id,snapshot_json,post_hash
          FROM graph_merge_undo WHERE scope_id=?1 AND merge_id=?2 AND state='available'",
-        rusqlite::params![scope_id, merge_id],
-        |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
-    ).optional()?.ok_or_else(|| LkeError::Conflict("graph merge undo was already used".into()))?;
-    if current.0 != source_id || current.1 != target_id || current.2 != initial_snapshot || current.3 != expected_hash {
-        return Err(LkeError::Conflict("graph merge undo record changed during backup".into()));
+            rusqlite::params![scope_id, merge_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?
+        .ok_or_else(|| LkeError::Conflict("graph merge undo was already used".into()))?;
+    if current.0 != source_id
+        || current.1 != target_id
+        || current.2 != initial_snapshot
+        || current.3 != expected_hash
+    {
+        return Err(LkeError::Conflict(
+            "graph merge undo record changed during backup".into(),
+        ));
     }
     let current_snapshot = graph_merge_snapshot(&transaction, scope_id, &source_id, &target_id)?;
     if graph_merge_snapshot_hash(&current_snapshot)? != expected_hash {
@@ -8190,11 +8212,13 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
             "graph changed while creating the undo backup; undo is no longer safe".into(),
         ));
     }
-    let redirect_target: Option<String> = transaction.query_row(
-        "SELECT target_id FROM node_redirects WHERE scope_id=?1 AND source_id=?2",
-        rusqlite::params![scope_id, source_id],
-        |row| row.get(0),
-    ).optional()?;
+    let redirect_target: Option<String> = transaction
+        .query_row(
+            "SELECT target_id FROM node_redirects WHERE scope_id=?1 AND source_id=?2",
+            rusqlite::params![scope_id, source_id],
+            |row| row.get(0),
+        )
+        .optional()?;
     if redirect_target.as_deref() != Some(target_id.as_str()) {
         return Err(LkeError::Conflict(
             "source redirect changed after the graph merge".into(),
@@ -8216,7 +8240,12 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
             "INSERT INTO edges(id,scope_id,source_id,target_id,relation,created_at)
              VALUES(?1,?2,?3,?4,?5,?6)",
             rusqlite::params![
-                edge.id,scope_id,edge.source_id,edge.target_id,edge.relation,edge.created_at
+                edge.id,
+                scope_id,
+                edge.source_id,
+                edge.target_id,
+                edge.relation,
+                edge.created_at
             ],
         )?;
         for evidence_id in &edge.evidence_ids {
@@ -8253,7 +8282,7 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
             transaction.execute(
                 "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
                  VALUES(?1,?2,?3,?4)",
-                rusqlite::params![scope_id,node.id,revision,evidence_id],
+                rusqlite::params![scope_id, node.id, revision, evidence_id],
             )?;
         }
     }
@@ -8266,7 +8295,7 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
             transaction.execute(
                 "INSERT INTO memory_pins(scope_id,node_id,pinned_at,reason,created_by)
                  VALUES(?1,?2,?3,?4,?5)",
-                rusqlite::params![scope_id,node.id,pin.pinned_at,pin.reason,pin.created_by],
+                rusqlite::params![scope_id, node.id, pin.pinned_at, pin.reason, pin.created_by],
             )?;
         }
     }
@@ -8275,7 +8304,9 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
         rusqlite::params![scope_id, source_id, target_id],
     )?;
     if deleted_redirect != 1 {
-        return Err(LkeError::Conflict("source redirect changed during undo".into()));
+        return Err(LkeError::Conflict(
+            "source redirect changed during undo".into(),
+        ));
     }
     let at = now()?;
     let changed = transaction.execute(
@@ -8284,7 +8315,9 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
         rusqlite::params![scope_id, merge_id, at, expected_hash],
     )?;
     if changed != 1 {
-        return Err(LkeError::Conflict("graph merge undo compare-and-swap failed".into()));
+        return Err(LkeError::Conflict(
+            "graph merge undo compare-and-swap failed".into(),
+        ));
     }
     audit(
         &transaction,
@@ -8295,7 +8328,8 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
         &serde_json::json!({
             "merge_id":merge_id,"source_id":source_id,"target_id":target_id,
             "backup":backup_name
-        }).to_string(),
+        })
+        .to_string(),
     )?;
     transaction.commit()?;
     Ok(serde_json::json!({
@@ -8320,11 +8354,16 @@ struct SimilarityCandidateNode {
 }
 fn similarity_tokens(text: &str) -> BTreeSet<String> {
     const STOP_WORDS: &[&str] = &[
-        "and", "are", "for", "from", "into", "the", "this", "that", "with",
-        "dan", "dari", "dengan", "untuk", "yang", "pada", "atau",
+        "and", "are", "for", "from", "into", "the", "this", "that", "with", "dan", "dari",
+        "dengan", "untuk", "yang", "pada", "atau",
     ];
     text.split(|character: char| !character.is_alphanumeric())
-        .map(|token| token.chars().flat_map(char::to_lowercase).collect::<String>())
+        .map(|token| {
+            token
+                .chars()
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
         .filter(|token| token.chars().count() >= 3 && !STOP_WORDS.contains(&token.as_str()))
         .take(128)
         .collect()
@@ -8350,7 +8389,9 @@ pub fn text_similarity_candidates(
     }
     let connection = open(&p.database())?;
     let plane: Option<String> = connection
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
     if plane == "master" {
@@ -8389,19 +8430,21 @@ pub fn text_similarity_candidates(
     let nodes = rows
         .into_iter()
         .take(250)
-        .map(|(id, key, node_type, title, content, content_sha256, verification)| {
-            SimilarityCandidateNode {
-                id,
-                key,
-                node_type,
-                title_tokens: similarity_tokens(&title),
-                content_tokens: similarity_tokens(&content),
-                title,
-                content,
-                content_sha256,
-                verification,
-            }
-        })
+        .map(
+            |(id, key, node_type, title, content, content_sha256, verification)| {
+                SimilarityCandidateNode {
+                    id,
+                    key,
+                    node_type,
+                    title_tokens: similarity_tokens(&title),
+                    content_tokens: similarity_tokens(&content),
+                    title,
+                    content,
+                    content_sha256,
+                    verification,
+                }
+            },
+        )
         .collect::<Vec<_>>();
     let mut candidates = Vec::<(f64, serde_json::Value)>::new();
     for left in 0..nodes.len() {
@@ -8434,15 +8477,20 @@ pub fn text_similarity_candidates(
                 "score_percent":(score * 100.0).round() as u8,
                 "basis":"bounded local token overlap; owner review required"
             });
-            candidates.push((score,candidate));
+            candidates.push((score, candidate));
         }
     }
-    candidates.sort_by(|(left_score,left),(right_score,right)| {
-        right_score.total_cmp(left_score)
+    candidates.sort_by(|(left_score, left), (right_score, right)| {
+        right_score
+            .total_cmp(left_score)
             .then_with(|| left["source_id"].as_str().cmp(&right["source_id"].as_str()))
             .then_with(|| left["target_id"].as_str().cmp(&right["target_id"].as_str()))
     });
-    let candidates = candidates.into_iter().take(limit).map(|(_,candidate)| candidate).collect::<Vec<_>>();
+    let candidates = candidates
+        .into_iter()
+        .take(limit)
+        .map(|(_, candidate)| candidate)
+        .collect::<Vec<_>>();
     Ok(serde_json::json!({
         "candidates":candidates,
         "scanned_nodes":nodes.len(),
@@ -8998,7 +9046,6 @@ pub fn list_active_skills(
         .collect())
 }
 
-
 #[derive(Debug, Clone)]
 pub struct AgentSkillExport {
     pub directory_name: String,
@@ -9012,10 +9059,7 @@ pub struct AgentSkillExportResource {
     pub content_text: String,
 }
 
-pub fn export_agent_skill(
-    p: &DataPaths,
-    stable_key: &str,
-) -> Result<AgentSkillExport, LkeError> {
+pub fn export_agent_skill(p: &DataPaths, stable_key: &str) -> Result<AgentSkillExport, LkeError> {
     if stable_key.trim().is_empty() || stable_key.len() > 128 {
         return Err(LkeError::Input("invalid skill key".into()));
     }
@@ -9031,7 +9075,9 @@ pub fn export_agent_skill(
     }
     let body = agent_skill_body(&skill)?;
     if body.trim().is_empty() {
-        return Err(LkeError::Integrity("active skill has no exportable instructions".into()));
+        return Err(LkeError::Integrity(
+            "active skill has no exportable instructions".into(),
+        ));
     }
     let license = skill
         .content
@@ -9057,13 +9103,14 @@ pub fn export_agent_skill(
         ("lke-version", skill.revision.as_str()),
         (
             "lke-origin",
-            skill.content.get("origin").and_then(serde_json::Value::as_str).unwrap_or("original"),
+            skill
+                .content
+                .get("origin")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("original"),
         ),
     ] {
-        skill_md.push_str(&format!(
-            "  {key}: {}\n",
-            yaml_double_quoted(value)
-        ));
+        skill_md.push_str(&format!("  {key}: {}\n", yaml_double_quoted(value)));
     }
     skill_md.push_str("---\n\n");
     skill_md.push_str(&body);
@@ -9102,9 +9149,9 @@ pub fn export_agent_skill(
             || content_text.len() as i64 != byte_len
             || content_text.len() > MAX_SKILL_RESOURCE_BYTES
             || sha(content_text.as_bytes()) != expected_hash
-            || content_text.chars().any(|character| {
-                character.is_control() && !matches!(character, '\n' | '\r' | '\t')
-            })
+            || content_text
+                .chars()
+                .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
         {
             return Err(LkeError::Integrity(
                 "stored skill resource failed export validation".into(),

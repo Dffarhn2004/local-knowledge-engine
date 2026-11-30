@@ -23,10 +23,7 @@ struct RoutingCase {
     expected_skills: Vec<String>,
 }
 
-pub fn evaluate(
-    paths: &DataPaths,
-    fixture: &RoutingFixture,
-) -> Result<Value, LkeError> {
+pub fn evaluate(paths: &DataPaths, fixture: &RoutingFixture) -> Result<Value, LkeError> {
     if fixture.schema_version != 1
         || fixture.scope_id.trim().is_empty()
         || fixture.scope_id.len() > 128
@@ -56,9 +53,9 @@ pub fn evaluate(
             let key = skill
                 .get("stable_key")
                 .and_then(Value::as_str)
-                .ok_or_else(|| LkeError::Integrity(
-                    "active skill inventory is missing stable_key".into(),
-                ))?;
+                .ok_or_else(|| {
+                    LkeError::Integrity("active skill inventory is missing stable_key".into())
+                })?;
             known_skills.insert(key.to_string());
             if known_skills.len() > 500 {
                 return Err(LkeError::Quota(
@@ -128,17 +125,14 @@ pub fn evaluate(
         let selected = route
             .get("selected")
             .and_then(Value::as_array)
-            .ok_or_else(|| LkeError::Integrity(
-                "skill router response is missing selected skills".into(),
-            ))?;
+            .ok_or_else(|| {
+                LkeError::Integrity("skill router response is missing selected skills".into())
+            })?;
         let mut actual = BTreeSet::new();
         for entry in selected {
-            let key = entry
-                .get("key")
-                .and_then(Value::as_str)
-                .ok_or_else(|| LkeError::Integrity(
-                    "skill router returned an entry without a key".into(),
-                ))?;
+            let key = entry.get("key").and_then(Value::as_str).ok_or_else(|| {
+                LkeError::Integrity("skill router returned an entry without a key".into())
+            })?;
             actual.insert(key.to_string());
             *usage.entry(key.to_string()).or_default() += 1;
         }
@@ -216,9 +210,11 @@ pub fn evaluate(
             .div_ceil(100)
             .saturating_sub(1)
     };
-    let average_routing_time_us =
-        route_latencies_us.iter().map(|value| u128::from(*value)).sum::<u128>() as f64
-            / route_latencies_us.len() as f64;
+    let average_routing_time_us = route_latencies_us
+        .iter()
+        .map(|value| u128::from(*value))
+        .sum::<u128>() as f64
+        / route_latencies_us.len() as f64;
     let mut usage_rows: Vec<_> = usage.into_iter().collect();
     usage_rows.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
 

@@ -1109,10 +1109,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
     }
 }
-fn write_new_export_file(
-    path: &std::path::Path,
-    content: &str,
-) -> Result<(), error::LkeError> {
+fn write_new_export_file(path: &std::path::Path, content: &str) -> Result<(), error::LkeError> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
