@@ -4058,13 +4058,7 @@ pub fn graph_import_apply(
         transaction.execute(
             "INSERT INTO nodes(id,scope_id,canonical_key,node_type,created_at)
              VALUES(?1,?2,?3,?4,?5)",
-            rusqlite::params![
-                new_id,
-                target_scope,
-                node.canonical_key,
-                node.node_type,
-                at
-            ],
+            rusqlite::params![new_id, target_scope, node.canonical_key, node.node_type, at],
         )?;
         for revision in &node.revisions {
             let imported_state = if revision.is_current && revision.state == "active" {
@@ -4095,12 +4089,7 @@ pub fn graph_import_apply(
                 transaction.execute(
                     "INSERT INTO evidence(id,scope_id,source_ref,created_at)
                      VALUES(?1,?2,?3,?4)",
-                    rusqlite::params![
-                        evidence_id,
-                        target_scope,
-                        evidence.source_ref,
-                        at
-                    ],
+                    rusqlite::params![evidence_id, target_scope, evidence.source_ref, at],
                 )?;
                 transaction.execute(
                     "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
@@ -4140,12 +4129,7 @@ pub fn graph_import_apply(
             transaction.execute(
                 "INSERT INTO evidence(id,scope_id,source_ref,created_at)
                  VALUES(?1,?2,?3,?4)",
-                rusqlite::params![
-                    evidence_id,
-                    target_scope,
-                    evidence.source_ref,
-                    at
-                ],
+                rusqlite::params![evidence_id, target_scope, evidence.source_ref, at],
             )?;
             transaction.execute(
                 "INSERT INTO edge_evidence(scope_id,edge_id,evidence_id)
@@ -4162,12 +4146,7 @@ pub fn graph_import_apply(
         transaction.execute(
             "INSERT INTO evidence(id,scope_id,source_ref,created_at)
              VALUES(?1,?2,?3,?4)",
-            rusqlite::params![
-                evidence_id,
-                target_scope,
-                conflict.evidence.source_ref,
-                at
-            ],
+            rusqlite::params![evidence_id, target_scope, conflict.evidence.source_ref, at],
         )?;
         let conflict_id = Uuid::new_v4().to_string();
         let candidate_hash = sha(&serde_json::to_vec(&(
