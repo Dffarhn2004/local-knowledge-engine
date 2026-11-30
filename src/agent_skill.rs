@@ -1,0 +1,455 @@
+use crate::{
+    error::LkeError,
+    storage::{MasterImportInput, MasterImportResource, MasterImportSkill},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Read,
+    path::Path,
+};
+
+const MAX_SKILL_FILE_BYTES: usize = 40 * 1024;
+const MAX_RESOURCE_BYTES: usize = 12 * 1024;
+const MAX_TOTAL_BYTES: usize = 220 * 1024;
+const MAX_RESOURCES: usize = 100;
+
+#[derive(Default)]
+struct Frontmatter {
+    name: Option<String>,
+    description: Option<String>,
+    license: Option<String>,
+    compatibility: Option<String>,
+    allowed_tools: Option<String>,
+    metadata: BTreeMap<String, String>,
+}
+
+pub fn manifest_from_directory(
+    directory: &Path,
+    pack_id: String,
+    version: String,
+    source_url: String,
+    upstream_revision: String,
+    license_identifier: String,
+    license_text_sha256: Option<String>,
+) -> Result<MasterImportInput, LkeError> {
+    let root = fs::symlink_metadata(directory)?;
+    if !root.file_type().is_dir() {
+        return Err(input_error("skill source must be a real directory, not a symlink"));
+    }
+    let skill_path = directory.join("SKILL.md");
+    let skill_meta = fs::symlink_metadata(&skill_path)?;
+    if !skill_meta.file_type().is_file() {
+        return Err(input_error("SKILL.md must be a regular file, not a symlink"));
+    }
+    let file = read_bounded(&skill_path, MAX_SKILL_FILE_BYTES)?;
+    let text = String::from_utf8(file)
+        .map_err(|_| input_error("SKILL.md must contain UTF-8 text"))?;
+    let (frontmatter_text, body) = split_frontmatter(&text)?;
+    let frontmatter = parse_frontmatter(frontmatter_text)?;
+    let name = frontmatter
+        .name
+        .ok_or_else(|| input_error("SKILL.md frontmatter is missing name"))?;
+    let description = frontmatter
+        .description
+        .ok_or_else(|| input_error("SKILL.md frontmatter is missing description"))?;
+    validate_name(&name)?;
+    let folder_name = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| input_error("skill directory name must be UTF-8"))?;
+    if folder_name != name {
+        return Err(input_error(
+            "Agent Skills name must match the skill directory name",
+        ));
+    }
+    if description.trim().is_empty() || description.chars().count() > 1024 {
+        return Err(input_error(
+            "description must contain 1–1024 characters",
+        ));
+    }
+    if frontmatter
+        .compatibility
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 500)
+    {
+        return Err(input_error("compatibility must be at most 500 characters"));
+    }
+    let license_identifier = license_identifier.trim().to_string();
+    if let Some(frontmatter_license) = frontmatter.license.as_deref() {
+        if frontmatter_license != license_identifier {
+            return Err(input_error(
+                "provided license must exactly match the SKILL.md license field",
+            ));
+        }
+    }
+
+    let mut content_markdown = body.trim().to_string();
+    if let Some(compatibility) = frontmatter.compatibility {
+        if !compatibility.trim().is_empty() {
+            content_markdown.push_str("\n\n## Compatibility\n\n");
+            content_markdown.push_str(compatibility.trim());
+        }
+    }
+    if let Some(allowed_tools) = frontmatter.allowed_tools {
+        if !allowed_tools.trim().is_empty() {
+            content_markdown.push_str("\n\n## Declared allowed tools\n\n");
+            content_markdown.push_str(allowed_tools.trim());
+            content_markdown.push_str(
+                "\n\nThis declaration is informational; LKE does not grant or execute tools.",
+            );
+        }
+    }
+    if !frontmatter.metadata.is_empty() {
+        content_markdown.push_str("\n\n## Agent Skills metadata\n\n");
+        for (key, value) in frontmatter.metadata {
+            content_markdown.push_str("- ");
+            content_markdown.push_str(&key);
+            content_markdown.push_str(": ");
+            content_markdown.push_str(&single_line(&value));
+            content_markdown.push('\n');
+        }
+    }
+    if content_markdown.trim().is_empty() {
+        return Err(input_error("SKILL.md body must contain instructions"));
+    }
+    if content_markdown.len() > 32 * 1024 {
+        return Err(input_error("skill Markdown body exceeds 32 KiB"));
+    }
+
+    let mut resources = Vec::new();
+    let resources_directory = directory.join("resources");
+    match fs::symlink_metadata(&resources_directory) {
+        Ok(metadata) if metadata.file_type().is_dir() => {
+            collect_resources(
+                &resources_directory,
+                &resources_directory,
+                "",
+                0,
+                &mut resources,
+            )?;
+        }
+        Ok(_) => return Err(input_error("resources must be a real directory")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    let manifest = MasterImportInput {
+        schema_version: 1,
+        pack_id,
+        version,
+        source_url,
+        upstream_revision,
+        source_path: format!("skills/{name}/SKILL.md"),
+        license_identifier,
+        license_text_sha256,
+        skills: vec![MasterImportSkill {
+            id: name.clone(),
+            title: title_from_name(&name),
+            description,
+            content_markdown,
+        }],
+        resources,
+    };
+    crate::storage::validate_master_import_input(&manifest)?;
+    Ok(manifest)
+}
+
+fn input_error(message: &str) -> LkeError {
+    LkeError::Input(message.into())
+}
+
+fn split_frontmatter(text: &str) -> Result<(&str, &str), LkeError> {
+    let after_open = text
+        .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
+        .ok_or_else(|| input_error("SKILL.md must start with YAML frontmatter"))?;
+    let mut consumed = 0usize;
+    for line in after_open.split_inclusive('\n') {
+        let line_text = line.trim_end_matches(|character| character == '\r' || character == '\n');
+        if line_text == "---" {
+            let body_start = consumed + line.len();
+            return Ok((&after_open[..consumed], &after_open[body_start..]));
+        }
+        consumed += line.len();
+    }
+    Err(input_error("SKILL.md frontmatter closing delimiter is missing"))
+}
+
+fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
+    let mut result = Frontmatter::default();
+    let mut seen = BTreeSet::new();
+    let mut metadata_mode = false;
+    for raw_line in text.lines() {
+        if raw_line.contains('\t') {
+            return Err(input_error("tabs are not supported in Agent Skills frontmatter"));
+        }
+        let line = raw_line.trim_end();
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if line.starts_with("  ") {
+            if !metadata_mode || line.starts_with("   ") {
+                return Err(input_error(
+                    "only a simple two-space metadata mapping is supported",
+                ));
+            }
+            let entry = &line[2..];
+            let (key, value) = entry
+                .split_once(':')
+                .ok_or_else(|| input_error("invalid metadata mapping"))?;
+            let key = key.trim();
+            if !valid_metadata_key(key) || result.metadata.contains_key(key) {
+                return Err(input_error("metadata keys must be unique simple strings"));
+            }
+            result
+                .metadata
+                .insert(key.to_string(), parse_scalar(value)?);
+            continue;
+        }
+        metadata_mode = false;
+        let (key, value) = line
+            .split_once(':')
+            .ok_or_else(|| input_error("invalid Agent Skills frontmatter field"))?;
+        let key = key.trim();
+        let raw_value = value.trim_start();
+        if !seen.insert(key.to_string()) {
+            return Err(input_error("duplicate Agent Skills frontmatter field"));
+        }
+        if key == "metadata" {
+            if !raw_value.is_empty() {
+                return Err(input_error(
+                    "metadata must use a simple indented key-value mapping",
+                ));
+            }
+            metadata_mode = true;
+            continue;
+        }
+        let parsed = parse_scalar(raw_value)?;
+        match key {
+            "name" => result.name = Some(parsed),
+            "description" => result.description = Some(parsed),
+            "license" => result.license = Some(parsed),
+            "compatibility" => result.compatibility = Some(parsed),
+            "allowed-tools" => result.allowed_tools = Some(parsed),
+            _ => return Err(input_error("unsupported Agent Skills frontmatter field")),
+        }
+    }
+    Ok(result)
+}
+
+fn parse_scalar(raw: &str) -> Result<String, LkeError> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return Err(input_error("Agent Skills frontmatter values cannot be empty"));
+    }
+    if value.starts_with('"') {
+        if !value.ends_with('"') || value.len() < 2 {
+            return Err(input_error("invalid quoted YAML scalar"));
+        }
+        let inner = &value[1..value.len() - 1];
+        let mut chars = inner.chars().peekable();
+        let mut output = String::new();
+        while let Some(character) = chars.next() {
+            if character == '"' {
+                return Err(input_error("unescaped quote in YAML scalar"));
+            }
+            if character != '\\' {
+                output.push(character);
+                continue;
+            }
+            let escaped = chars
+                .next()
+                .ok_or_else(|| input_error("incomplete YAML escape"))?;
+            match escaped {
+                '"' => output.push('"'),
+                '\\' => output.push('\\'),
+                '/' => output.push('/'),
+                'n' => output.push('\n'),
+                'r' => output.push('\r'),
+                't' => output.push('\t'),
+                'u' | 'U' => {
+                    let digits = if escaped == 'u' { 4 } else { 8 };
+                    let mut hex = String::with_capacity(digits);
+                    for _ in 0..digits {
+                        hex.push(
+                            chars
+                                .next()
+                                .ok_or_else(|| input_error("incomplete Unicode YAML escape"))?,
+                        );
+                    }
+                    let code = u32::from_str_radix(&hex, 16)
+                        .map_err(|_| input_error("invalid Unicode YAML escape"))?;
+                    output.push(
+                        char::from_u32(code)
+                            .ok_or_else(|| input_error("invalid Unicode YAML code point"))?,
+                    );
+                }
+                _ => return Err(input_error("unsupported YAML escape sequence")),
+            }
+        }
+        return Ok(output);
+    }
+    if value.starts_with('\'') {
+        if !value.ends_with('\'') || value.len() < 2 {
+            return Err(input_error("invalid single-quoted YAML scalar"));
+        }
+        return Ok(value[1..value.len() - 1].replace("''", "'"));
+    }
+    let plain = value
+        .split_once(" #")
+        .map_or(value, |(prefix, _)| prefix)
+        .trim_end();
+    if plain.is_empty()
+        || plain.starts_with(['|', '>', '[', ']', '{', '}', '&', '*', '!', '@', '`'])
+    {
+        return Err(input_error("unsupported plain YAML scalar form"));
+    }
+    Ok(plain.to_string())
+}
+
+fn validate_name(name: &str) -> Result<(), LkeError> {
+    let bytes = name.as_bytes();
+    if !(1..=64).contains(&bytes.len())
+        || bytes.iter().any(|byte| {
+            !byte.is_ascii_lowercase() && !byte.is_ascii_digit() && *byte != b'-'
+        })
+        || bytes.first() == Some(&b'-')
+        || bytes.last() == Some(&b'-')
+        || name.contains("--")
+    {
+        return Err(input_error("Agent Skills name must be 1–64 lowercase letters, digits, and single hyphens"));
+    }
+    Ok(())
+}
+
+fn valid_metadata_key(key: &str) -> bool {
+    (1..=128).contains(&key.len())
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+fn title_from_name(name: &str) -> String {
+    name.split('-')
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn single_line(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn read_bounded(path: &Path, max: usize) -> Result<Vec<u8>, LkeError> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take((max + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > max {
+        return Err(input_error("skill file exceeds its size limit"));
+    }
+    Ok(bytes)
+}
+
+fn collect_resources(
+    root: &Path,
+    directory: &Path,
+    relative: &str,
+    depth: usize,
+    output: &mut Vec<MasterImportResource>,
+) -> Result<(), LkeError> {
+    if depth > 8 {
+        return Err(input_error("resources directory nesting exceeds eight levels"));
+    }
+    let mut entries = fs::read_dir(directory)?
+        .collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let component = entry
+            .file_name()
+            .to_str()
+            .ok_or_else(|| input_error("resource path must be UTF-8"))?
+            .to_string();
+        if !valid_resource_component(&component) {
+            return Err(input_error("resource path contains an unsafe component"));
+        }
+        let relative_path = if relative.is_empty() {
+            component
+        } else {
+            format!("{relative}/{component}")
+        };
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(input_error("resource symlinks are not accepted"));
+        }
+        if metadata.file_type().is_dir() {
+            collect_resources(root, &path, &relative_path, depth + 1, output)?;
+            continue;
+        }
+        if !metadata.file_type().is_file() {
+            return Err(input_error("resources may contain regular text files only"));
+        }
+        if output.len() >= MAX_RESOURCES {
+            return Err(input_error("skill directory exceeds 100 text resources"));
+        }
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let media_type = match extension.as_str() {
+            "md" => "text/markdown",
+            "txt" => "text/plain",
+            "json" => "application/json",
+            "csv" => "text/csv",
+            _ => {
+                return Err(input_error(
+                    "only Markdown, TXT, JSON, and CSV resource files are supported",
+                ));
+            }
+        };
+        let resource_path = format!("resources/{relative_path}");
+        if resource_path.len() > 256 {
+            return Err(input_error("resource path exceeds 256 bytes"));
+        }
+        let bytes = read_bounded(&path, MAX_RESOURCE_BYTES)?;
+        let content_text = String::from_utf8(bytes)
+            .map_err(|_| input_error("resource files must contain UTF-8 text"))?;
+        if content_text.trim().is_empty() {
+            return Err(input_error("resource files cannot be empty"));
+        }
+        let resource_id = format!("resource-{:03}", output.len() + 1);
+        output.push(MasterImportResource {
+            skill_id: root
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| input_error("skill directory name must be UTF-8"))?
+                .to_string(),
+            resource_id,
+            path: resource_path,
+            media_type: media_type.to_string(),
+            content_text,
+        });
+    }
+    Ok(())
+}
+
+fn valid_resource_component(component: &str) -> bool {
+    !component.is_empty()
+        && component != "."
+        && component != ".."
+        && !component.ends_with('.')
+        && !component.starts_with(' ')
+        && !component.ends_with(' ')
+        && component
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
