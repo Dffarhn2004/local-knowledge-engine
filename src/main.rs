@@ -351,6 +351,124 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 );
                 Ok(())
             }
+            Some("export-all") => {
+                let destination = arg(&mut a, "output parent directory")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let data_paths = paths::DataPaths::resolve()?;
+                let mut skill_rows = Vec::new();
+                let mut offset = 0usize;
+                loop {
+                    let page = storage::list_active_skills(&data_paths, None, None, offset, 50)?;
+                    let count = page.len();
+                    if skill_rows.len().saturating_add(count) > 500 {
+                        return Err(error::LkeError::Quota(
+                            "bulk skill export is limited to 500 active skills".into(),
+                        ));
+                    }
+                    skill_rows.extend(page);
+                    if count < 50 {
+                        break;
+                    }
+                    offset += count;
+                }
+                if skill_rows.is_empty() {
+                    println!("no active owner-approved skills to export");
+                    return Ok(());
+                }
+
+                let mut exports: Vec<(String, storage::AgentSkillExport)> =
+                    Vec::with_capacity(skill_rows.len());
+                let mut total_bytes = 0usize;
+                for row in skill_rows {
+                    let stable_key = row
+                        .get("stable_key")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or_else(|| error::LkeError::Integrity(
+                            "active skill inventory is missing stable_key".into(),
+                        ))?
+                        .to_string();
+                    let export = storage::export_agent_skill(&data_paths, &stable_key)?;
+                    if exports
+                        .iter()
+                        .any(|(_, previous)| previous.directory_name == export.directory_name)
+                    {
+                        return Err(error::LkeError::Integrity(
+                            "active skill export directory names are not unique".into(),
+                        ));
+                    }
+                    total_bytes = total_bytes.saturating_add(export.skill_md.len());
+                    for resource in &export.resources {
+                        total_bytes = total_bytes.saturating_add(resource.content_text.len());
+                    }
+                    if total_bytes > 25 * 1024 * 1024 {
+                        return Err(error::LkeError::Quota(
+                            "bulk Agent Skills export exceeds 25 MiB".into(),
+                        ));
+                    }
+                    exports.push((stable_key, export));
+                }
+
+                let parent = std::path::PathBuf::from(destination);
+                std::fs::create_dir_all(&parent)?;
+                for (_, export) in &exports {
+                    let target = parent.join(&export.directory_name);
+                    match std::fs::symlink_metadata(&target) {
+                        Ok(_) => {
+                            return Err(error::LkeError::Conflict(format!(
+                                "export target already exists: {}",
+                                target.display()
+                            )));
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+
+                let mut created_targets = Vec::with_capacity(exports.len());
+                let write_result = (|| -> Result<(), error::LkeError> {
+                    for (_, export) in &exports {
+                        let target = parent.join(&export.directory_name);
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::DirBuilderExt;
+                            let mut builder = std::fs::DirBuilder::new();
+                            builder.mode(0o700);
+                            builder.create(&target)?;
+                        }
+                        #[cfg(not(unix))]
+                        std::fs::DirBuilder::new().create(&target)?;
+                        created_targets.push(target.clone());
+
+                        write_new_export_file(&target.join("SKILL.md"), &export.skill_md)?;
+                        for resource in &export.resources {
+                            let path = target.join(&resource.path);
+                            if let Some(resource_parent) = path.parent() {
+                                std::fs::create_dir_all(resource_parent)?;
+                            }
+                            write_new_export_file(&path, &resource.content_text)?;
+                        }
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = write_result {
+                    for target in created_targets.iter().rev() {
+                        let _ = std::fs::remove_dir_all(target);
+                    }
+                    return Err(error);
+                }
+                println!(
+                    "exported_skills={} bytes={} parent={}",
+                    exports.len(),
+                    total_bytes,
+                    parent.display()
+                );
+                Ok(())
+            }
+
             Some("export") => {
                 let stable_key = arg(&mut a, "active skill key")?;
                 let destination = arg(&mut a, "output parent directory")?;
@@ -397,7 +515,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke skill <list|export|manifest|manifests|preview|preview-batch> ...".into(),
+                "usage: lke skill <list|export|export-all|manifest|manifests|preview|preview-batch> ...".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
@@ -595,7 +713,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
