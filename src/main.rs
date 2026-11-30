@@ -210,7 +210,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                concat!(\n                    "usage: lke skill export <active-skill-key> <output-parent-directory> | ",\n                    "skill manifest <directory> <pack-id> <version> <source-url> <revision> ",\n                    "<license> <output-json> [license-text-sha256]",\n                ).into(),
+                "usage: lke skill <export|manifest> ...".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
