@@ -166,6 +166,64 @@ pub fn manifest_from_directory(
     Ok(manifest)
 }
 
+pub fn manifests_from_directory(
+    directory: &Path,
+    pack_id_prefix: &str,
+    version: &str,
+    source_url: &str,
+    upstream_revision: &str,
+    license_identifier: &str,
+    license_text_sha256: Option<&str>,
+) -> Result<Vec<MasterImportInput>, LkeError> {
+    let root = fs::symlink_metadata(directory)?;
+    if !root.file_type().is_dir() {
+        return Err(input_error(
+            "batch source must be a real directory, not a symlink",
+        ));
+    }
+
+    let mut skill_directories = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        if !file_type.is_dir() {
+            return Err(input_error(
+                "batch source may contain only direct skill directories",
+            ));
+        }
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| input_error("skill directory names must be UTF-8"))?;
+        skill_directories.push((name, entry.path()));
+        if skill_directories.len() > 20 {
+            return Err(input_error("a batch may contain at most 20 skill directories"));
+        }
+    }
+    skill_directories.sort_by(|left, right| left.0.cmp(&right.0));
+    if skill_directories.is_empty() {
+        return Err(input_error("batch source contains no skill directories"));
+    }
+
+    let mut manifests = Vec::with_capacity(skill_directories.len());
+    for (name, path) in skill_directories {
+        validate_name(&name)?;
+        let pack_id = format!("{pack_id_prefix}-{name}");
+        let manifest = manifest_from_directory(
+            &path,
+            pack_id,
+            version.to_string(),
+            source_url.to_string(),
+            upstream_revision.to_string(),
+            license_identifier.to_string(),
+            license_text_sha256.map(str::to_string),
+        )?;
+        manifests.push(manifest);
+    }
+    Ok(manifests)
+}
+
+
 fn input_error(message: &str) -> LkeError {
     LkeError::Input(message.into())
 }
