@@ -38,6 +38,7 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 - 2026-11-30: Added the same hash-checked, read-only version comparison to each dashboard quarantine card. Build/tests were not run.
 - 2026-11-30: Added a read-only labeled routing evaluation CLI for precision@4, recall, exact match, active label coverage, response bytes, and selected skill counts. It does not store fixture text or results; no fixture run or benchmark report exists yet.
 - 2026-11-30: Added `lke skill inspect-folder`, a bounded read-only audit that reports every valid or invalid skill in a batch source folder, resource paths and byte counts, without writing manifests or printing skill contents. Build/tests were not run.
+- 2026-11-30: Added `lke skill manifests-valid-only` to write valid per-skill manifests and a `REPORT.json` for skipped folders, with pre-write manifest/report size caps and rollback of partial output. Build/tests were not run.
 
 ## Next actions
 
