@@ -5830,6 +5830,11 @@ pub fn master_skill_inventory_page(
         .collect::<Result<Vec<_>, _>>()?;
     let planned_topics: i64 =
         connection.query_row("SELECT count(*) FROM master_catalog", [], |row| row.get(0))?;
+    let next_offset = offset
+        .saturating_add(skills.len())
+        .lt(&(skill_count as usize))
+        .then_some(offset.saturating_add(skills.len()));
+    let truncated = next_offset.is_some();
     Ok(serde_json::json!({
         "pack":pack,
         "packs":packs,
@@ -5839,12 +5844,8 @@ pub fn master_skill_inventory_page(
         "skills":skills,
         "skill_count":skill_count,
         "offset":offset,
-        "next_offset":if offset.saturating_add(skills.len()) < skill_count as usize {
-            Some(offset.saturating_add(skills.len()))
-        } else {
-            None
-        },
-        "truncated":offset.saturating_add(skills.len()) < skill_count as usize,
+        "next_offset":next_offset,
+        "truncated":truncated,
         "planned_topics":planned_topics
     }))
 }
