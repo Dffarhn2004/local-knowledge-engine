@@ -129,6 +129,54 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 "usage: lke agent <add|revoke|verify>".into(),
             )),
         },
+        Some("skill") => match a.next().as_deref() {
+            Some("export") => {
+                let stable_key = arg(&mut a, "active skill key")?;
+                let destination = arg(&mut a, "output parent directory")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let export =
+                    storage::export_agent_skill(&paths::DataPaths::resolve()?, &stable_key)?;
+                let parent = std::path::PathBuf::from(destination);
+                std::fs::create_dir_all(&parent)?;
+                let target = parent.join(&export.directory_name);
+                let mut builder = std::fs::DirBuilder::new();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    builder.mode(0o700);
+                }
+                builder.create(&target)?;
+                let write_result = (|| -> Result<(), error::LkeError> {
+                    write_new_export_file(&target.join("SKILL.md"), &export.skill_md)?;
+                    for resource in &export.resources {
+                        let path = target.join(&resource.path);
+                        if let Some(resource_parent) = path.parent() {
+                            std::fs::create_dir_all(resource_parent)?;
+                        }
+                        write_new_export_file(&path, &resource.content_text)?;
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = write_result {
+                    let _ = std::fs::remove_dir_all(&target);
+                    return Err(error);
+                }
+                println!(
+                    "exported skill={} resources={} directory={}",
+                    stable_key,
+                    export.resources.len(),
+                    target.display()
+                );
+                Ok(())
+            }
+            _ => Err(error::LkeError::Input(
+                "usage: lke skill export <active-skill-key> <output-parent-directory>".into(),
+            )),
+        },
         Some("master") => match a.next().as_deref() {
             Some("status") => {
                 let c = storage::master_counts(&paths::DataPaths::resolve()?)?;
@@ -324,11 +372,27 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill export <active-skill-key> <output-parent-directory> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
     }
+}
+fn write_new_export_file(
+    path: &std::path::Path,
+    content: &str,
+) -> Result<(), error::LkeError> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(content.as_bytes())?;
+    file.sync_all()?;
+    Ok(())
 }
 fn arg(a: &mut impl Iterator<Item = String>, n: &str) -> Result<String, error::LkeError> {
     a.next()
