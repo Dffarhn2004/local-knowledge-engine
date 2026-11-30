@@ -54,7 +54,7 @@ Use `lke skill list` to print active skills and their stable keys. After an owne
 lke skill export "<active-skill-key>" .\\agent-skills
 ```
 
-Use the exact stable key from the Master skill inventory. The command creates a new output folder and does not overwrite an existing skill folder. On Unix, it sets the folder to mode 0700 and each file to 0600. It writes `SKILL.md` and hash-validated text resources only. It does not export or run scripts. Imported skills retain their reviewed license identifier; LKE does not assign a license to original skills whose license state is undecided.
+Use the exact stable key from the Master skill inventory. The command creates a new output folder and does not overwrite an existing skill folder. `lke skill export-all <output-parent>` applies the same rule to the complete active owner-approved inventory, with a 500-skill and 25 MiB cap. On Unix, it sets the folder to mode 0700 and each file to 0600. It writes `SKILL.md` and hash-validated text resources only. It does not export or run scripts. Imported skills retain their reviewed license identifier; LKE does not assign a license to original skills whose license state is undecided.
 
 Local Agent Skills directories can be prepared for quarantine with `lke skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <new-output-json> [license-text-sha256]`. The command reads only `SKILL.md` and supported text files under `resources/`, `references/`, or `assets/`, validates bounds and provenance fields, and writes a new JSON manifest without staging it. Review the upstream revision and license, then submit the manifest through the dashboard's **External skill quarantine** panel. It does not fetch, activate, or execute the skill.
 
