@@ -13,13 +13,14 @@ cargo run --locked -- graph export personal .\personal.lke-graph.json
 Review an import against an existing Personal or Project scope:
 
 ```powershell
-cargo run --locked -- graph import <target-scope-id> .\personal.lke-graph.json --dry-run
+$targetScopeId = "paste-target-scope-id-from-project-list"
+cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --dry-run
 ```
 
 The preview reports node, revision, edge, evidence, and open-conflict counts. It also lists canonical-key collisions and capacity problems. The plan must report `"can_apply": true` before applying:
 
 ```powershell
-cargo run --locked -- graph import <target-scope-id> .\personal.lke-graph.json --apply
+cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --apply
 ```
 
 The apply step repeats validation and collision checks inside a write transaction, creates and verifies a full database backup, then imports all records atomically. If the target changed since the preview, the transaction aborts. Node, edge, and evidence IDs are regenerated; graph links and revision histories are retained.
