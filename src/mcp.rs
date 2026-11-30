@@ -1431,8 +1431,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stateless_streamable_http_initializes_and_lists_skill_resource_tool() {
-        async fn send(state: McpState, token: &str, payload: serde_json::Value) -> Response {
+    async fn streamable_http_initializes_and_lists_skill_resource_tool() {
+        async fn send(
+            state: McpState,
+            token: &str,
+            payload: serde_json::Value,
+        ) -> Response {
             let request = Request::builder()
                 .method("POST")
                 .uri("/mcp")
@@ -1470,7 +1474,7 @@ mod tests {
                 "id":1,
                 "method":"initialize",
                 "params":{
-                    "protocolVersion":"2026-07-28",
+                    "protocolVersion":"2025-11-25",
                     "capabilities":{},
                     "clientInfo":{"name":"lke-protocol-smoke","version":"0.1.0"}
                 }
@@ -1480,7 +1484,7 @@ mod tests {
         assert_eq!(initialized.status(), StatusCode::OK);
         assert!(initialized.headers().get("mcp-session-id").is_none());
         let initialized = json_body(initialized).await;
-        assert_eq!(initialized["result"]["protocolVersion"], "2026-07-28");
+        assert_eq!(initialized["result"]["protocolVersion"], "2025-11-25");
 
         let notification = send(
             state.clone(),
@@ -1501,12 +1505,10 @@ mod tests {
         .await;
         assert_eq!(listed.status(), StatusCode::OK);
         let listed = json_body(listed).await;
-        let tools = listed["result"]["tools"].as_array().expect("tool listing");
-        assert!(
-            tools
-                .iter()
-                .any(|tool| tool["name"] == "get_skill_resource")
-        );
+        let tools = listed["result"]["tools"]
+            .as_array()
+            .expect("tool listing");
+        assert!(tools.iter().any(|tool| tool["name"] == "get_skill_resource"));
 
         let _ = std::fs::remove_dir_all(root);
     }
