@@ -48,9 +48,9 @@ The agent credential is shown once. LKE does not edit client configuration autom
 Export a non-Master scope to a new JSON file. Import it into an existing Personal or Project scope only after reviewing the dry-run:
 
 ```powershell
-cargo run --locked -- graph export personal .\\personal.lke-graph.json
-cargo run --locked -- graph import <target-scope-id> .\\personal.lke-graph.json --dry-run
-cargo run --locked -- graph import <target-scope-id> .\\personal.lke-graph.json --apply
+cargo run --locked -- graph export personal .\personal.lke-graph.json
+cargo run --locked -- graph import <target-scope-id> .\personal.lke-graph.json --dry-run
+cargo run --locked -- graph import <target-scope-id> .\personal.lke-graph.json --apply
 ```
 
 The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
