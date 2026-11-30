@@ -3394,6 +3394,7 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
         let mut revision_numbers = BTreeSet::new();
         let mut current_count = 0usize;
         let mut current_revision = 0i64;
+        let mut current_state = String::new();
         for revision in &node.revisions {
             if revision.revision < 1
                 || revision.created_at < 0
@@ -3422,6 +3423,7 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
             if revision.is_current {
                 current_count += 1;
                 current_revision = revision.revision;
+                current_state.clone_from(&revision.state);
             }
             revision_count = revision_count.saturating_add(1);
             for evidence in &revision.evidence {
@@ -3432,7 +3434,7 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
         if current_count != 1 {
             return Err(invalid("each node must have exactly one current revision"));
         }
-        current_revision_by_node.insert(node.id.clone(), current_revision);
+        current_revision_by_node.insert(node.id.clone(), (current_revision, current_state));
     }
     if revision_count > MAX_GRAPH_REVISIONS {
         return Err(invalid("graph exceeds the revision limit"));
@@ -3486,12 +3488,21 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
             || conflict.reported_by.as_bytes().contains(&0)
             || !current_revision_by_node
                 .get(&conflict.node_id)
-                .is_some_and(|revision| *revision >= conflict.base_revision)
+                .is_some_and(|(revision, state)| {
+                    *revision == conflict.base_revision && state == "disputed"
+                })
         {
             return Err(invalid("invalid open conflict"));
         }
         validate_portable_evidence(&conflict.evidence)?;
         evidence_count = evidence_count.saturating_add(1);
+    }
+    let conflicts_by_node: BTreeSet<&str> =
+        bundle.conflicts.iter().map(|conflict| conflict.node_id.as_str()).collect();
+    if current_revision_by_node.iter().any(|(node_id, (_, state))| {
+        state == "disputed" && !conflicts_by_node.contains(node_id.as_str())
+    }) {
+        return Err(invalid("every disputed node must include its open conflict"));
     }
     if evidence_count > MAX_GRAPH_EVIDENCE_REFS {
         return Err(invalid("graph exceeds the evidence reference limit"));
@@ -3723,13 +3734,12 @@ fn graph_import_plan_in_transaction(
         [target_scope],
         |row| row.get(0),
     )?;
-    let mut existing_keys = BTreeSet::new();
-    {
+    let existing_keys = {
         let mut statement =
             transaction.prepare("SELECT canonical_key FROM nodes WHERE scope_id=?1")?;
         let rows = statement.query_map([target_scope], |row| row.get::<_, String>(0))?;
-        existing_keys = rows.collect::<Result<BTreeSet<_>, _>>()?;
-    }
+        rows.collect::<Result<BTreeSet<_>, _>>()?
+    };
     let mut conflicts = Vec::new();
     for node in &bundle.nodes {
         if existing_keys.contains(&node.canonical_key) && conflicts.len() < 100 {
@@ -3896,7 +3906,7 @@ pub fn graph_import_apply(
                     revision.verification,
                     revision.state,
                     revision.created_at,
-                    i64::from(revision.is_current)
+                    if revision.is_current { 1_i64 } else { 0_i64 }
                 ],
             )?;
             for evidence in &revision.evidence {
