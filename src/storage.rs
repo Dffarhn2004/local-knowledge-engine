@@ -18,7 +18,8 @@ const MIGRATION_7: &str = include_str!("../migrations/0007_skill_feedback.sql");
 const MIGRATION_8: &str = include_str!("../migrations/0008_master_import_quarantine.sql");
 const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle.sql");
 const MIGRATION_10: &str = include_str!("../migrations/0010_master_pack_activation_history.sql");
-const MIGRATIONS: [(i64, &str); 10] = [
+const MIGRATION_11: &str = include_str!("../migrations/0011_node_redirects.sql");
+const MIGRATIONS: [(i64, &str); 11] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -29,8 +30,9 @@ const MIGRATIONS: [(i64, &str); 10] = [
     (8, MIGRATION_8),
     (9, MIGRATION_9),
     (10, MIGRATION_10),
+    (11, MIGRATION_11),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 10;
+const LATEST_SCHEMA_VERSION: i64 = 11;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -3610,9 +3612,29 @@ fn insert(
         state: "draft".into(),
     })
 }
+fn resolve_node_redirect(connection: &Connection, scope_id: &str, node_id: &str) -> Result<String, LkeError> {
+    let mut current = node_id.to_string();
+    let mut seen = HashSet::new();
+    for _ in 0..16 {
+        if !seen.insert(current.clone()) {
+            return Err(LkeError::Integrity("node redirect cycle detected".into()));
+        }
+        let next: Option<String> = connection.query_row(
+            "SELECT target_id FROM node_redirects WHERE scope_id=?1 AND source_id=?2",
+            rusqlite::params![scope_id,current],
+            |row| row.get(0),
+        ).optional()?;
+        match next {
+            Some(target) => current = target,
+            None => return Ok(current),
+        }
+    }
+    Err(LkeError::Integrity("node redirect chain exceeds 16 links".into()))
+}
 pub fn get(p: &DataPaths, s: &str, id: &str) -> Result<Memory, LkeError> {
     let c = open(&p.database())?;
-    c.query_row("SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",rusqlite::params![s,id],|r|Ok(Memory{id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,content:r.get(5)?,state:r.get(6)?})).optional()?.ok_or_else(||LkeError::NotFound("memory not found".into()))
+    let resolved_id = resolve_node_redirect(&c, s, id)?;
+    c.query_row("SELECT n.id,n.scope_id,n.canonical_key,r.revision,r.title,r.content,r.state FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id WHERE n.scope_id=?1 AND n.id=?2 AND r.is_current=1",rusqlite::params![s,resolved_id],|r|Ok(Memory{id:r.get(0)?,scope:r.get(1)?,key:r.get(2)?,revision:r.get(3)?,title:r.get(4)?,content:r.get(5)?,state:r.get(6)?})).optional()?.ok_or_else(||LkeError::NotFound("memory not found".into()))
 }
 pub fn memory_details(
     p: &DataPaths,
@@ -3677,6 +3699,7 @@ pub fn neighbors(
         ));
     }
     let connection = open(&p.database())?;
+    let root_id = resolve_node_redirect(&connection, scope_id, root_id)?;
     let root_exists: i64 = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM nodes WHERE scope_id=?1 AND id=?2)",
         rusqlite::params![scope_id, root_id],
@@ -3685,8 +3708,8 @@ pub fn neighbors(
     if root_exists != 1 {
         return Err(LkeError::NotFound("graph root not found".into()));
     }
-    let mut queue = VecDeque::from([(root_id.to_string(), 0_usize)]);
-    let mut seen_nodes = HashSet::from([root_id.to_string()]);
+    let mut queue = VecDeque::from([(root_id.clone(), 0_usize)]);
+    let mut seen_nodes = HashSet::from([root_id.clone()]);
     let mut seen_edges = HashSet::new();
     let mut output = Vec::new();
     while let Some((current_id, current_depth)) = queue.pop_front() {
@@ -6017,6 +6040,8 @@ fn scope_purge_snapshot(
                 FROM nodes WHERE scope_id=?1
             UNION ALL SELECT 'revisions',json_array(node_id,revision,title,content_sha256,verification,state,created_at,is_current)
                 FROM node_revisions WHERE scope_id=?1
+            UNION ALL SELECT 'node_redirects',json_array(source_id,target_id,created_at)
+                FROM node_redirects WHERE scope_id=?1
             UNION ALL SELECT 'evidence',json_array(id,source_ref,created_at)
                 FROM evidence WHERE scope_id=?1
             UNION ALL SELECT 'revision_evidence',json_array(node_id,revision,evidence_id)
@@ -6153,6 +6178,7 @@ pub fn purge_scope_after_dashboard_auth(
         "revision_evidence",
         "edge_evidence",
         "edges",
+        "node_redirects",
         "node_revisions",
         "evidence",
         "nodes",
@@ -6190,6 +6216,311 @@ pub fn purge_scope_after_dashboard_auth(
         "backup_file":backup_file.to_string_lossy(),
         "backup_contains_pre_purge_data":true,
         "backup_notice":"The verified backup still contains the purged data. Remove it separately when its retention period ends."
+    }))
+}
+
+
+fn exact_duplicate_hash(
+    connection: &Connection,
+    scope_id: &str,
+    source_id: &str,
+    target_id: &str,
+) -> Result<String, LkeError> {
+    if source_id.trim().is_empty() || target_id.trim().is_empty() || source_id == target_id {
+        return Err(LkeError::Input("invalid exact-duplicate merge pair".into()));
+    }
+    let plane: Option<String> = connection
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
+    if plane == "master" {
+        return Err(LkeError::Conflict("memory graph merge is unavailable for Master".into()));
+    }
+    let nodes = {
+        let mut statement = connection.prepare(
+            "SELECT n.id,n.canonical_key,n.node_type,r.revision,r.title,r.content_sha256,r.state
+             FROM nodes n JOIN node_revisions r
+               ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+             WHERE n.scope_id=?1 AND n.id IN(?2,?3) ORDER BY n.id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id,source_id,target_id], |row| {
+            Ok((
+                row.get::<_,String>(0)?, row.get::<_,String>(1)?, row.get::<_,String>(2)?,
+                row.get::<_,i64>(3)?, row.get::<_,String>(4)?, row.get::<_,String>(5)?,
+                row.get::<_,String>(6)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>,_>>()?
+    };
+    if nodes.len()!=2 {
+        return Err(LkeError::NotFound("merge candidate not found".into()));
+    }
+    if nodes[0].2!=nodes[1].2 || nodes[0].4!=nodes[1].4 || nodes[0].5!=nodes[1].5
+        || nodes.iter().any(|node| node.6!="active")
+    {
+        return Err(LkeError::Conflict("nodes are no longer exact active duplicates".into()));
+    }
+    let blocked: i64 = connection.query_row(
+        "SELECT
+          EXISTS(SELECT 1 FROM node_redirects WHERE scope_id=?1 AND
+                 (source_id IN(?2,?3) OR target_id IN(?2,?3)))
+          OR EXISTS(SELECT 1 FROM conflicts WHERE scope_id=?1 AND node_id IN(?2,?3) AND state='open')
+          OR EXISTS(SELECT 1 FROM compaction_plans WHERE scope_id=?1 AND node_id IN(?2,?3) AND state='proposed')",
+        rusqlite::params![scope_id,source_id,target_id],
+        |row| row.get(0),
+    )?;
+    if blocked!=0 {
+        return Err(LkeError::Conflict("merge candidate has an active redirect, open conflict, or pending compaction".into()));
+    }
+    let edges = {
+        let mut statement = connection.prepare(
+            "SELECT id,source_id,target_id,relation FROM edges
+             WHERE scope_id=?1 AND (source_id IN(?2,?3) OR target_id IN(?2,?3))
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id,source_id,target_id], |row| {
+            Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?))
+        })?;
+        rows.collect::<Result<Vec<_>,_>>()?
+    };
+    let edge_evidence = {
+        let mut statement = connection.prepare(
+            "SELECT edge_id,evidence_id FROM edge_evidence
+             WHERE scope_id=?1 AND edge_id IN(
+               SELECT id FROM edges WHERE scope_id=?1 AND
+                 (source_id IN(?2,?3) OR target_id IN(?2,?3)))
+             ORDER BY edge_id,evidence_id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id,source_id,target_id], |row| {
+            Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?))
+        })?;
+        rows.collect::<Result<Vec<_>,_>>()?
+    };
+    let revision_evidence = {
+        let mut statement = connection.prepare(
+            "SELECT node_id,revision,evidence_id FROM revision_evidence
+             WHERE scope_id=?1 AND node_id IN(?2,?3) ORDER BY node_id,revision,evidence_id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id,source_id,target_id], |row| {
+            Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?,row.get::<_,String>(2)?))
+        })?;
+        rows.collect::<Result<Vec<_>,_>>()?
+    };
+    let pins = {
+        let mut statement = connection.prepare(
+            "SELECT node_id,pinned_at,reason,created_by FROM memory_pins
+             WHERE scope_id=?1 AND node_id IN(?2,?3) ORDER BY node_id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id,source_id,target_id], |row| {
+            Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?))
+        })?;
+        rows.collect::<Result<Vec<_>,_>>()?
+    };
+    let payload = serde_json::json!({
+        "scope_id":scope_id,"nodes":nodes,"edges":edges,
+        "edge_evidence":edge_evidence,"revision_evidence":revision_evidence,"pins":pins
+    });
+    Ok(sha(&serde_json::to_vec(&payload)?))
+}
+
+pub fn exact_duplicate_merge_candidates(
+    p: &DataPaths,
+    scope_id: &str,
+    limit: usize,
+) -> Result<Vec<serde_json::Value>, LkeError> {
+    if scope_id.trim().is_empty() || !(1..=50).contains(&limit) {
+        return Err(LkeError::Input("invalid exact-duplicate merge query".into()));
+    }
+    let connection = open(&p.database())?;
+    let plane: Option<String> = connection
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
+    if plane == "master" {
+        return Err(LkeError::Conflict("memory graph merge is unavailable for Master".into()));
+    }
+    let candidates = {
+        let mut statement = connection.prepare(
+            "WITH current_nodes AS (
+               SELECT n.id,n.canonical_key,n.node_type,r.title,r.content_sha256,
+                 min(n.id) OVER(PARTITION BY n.node_type,r.title,r.content_sha256) AS target_id,
+                 count(*) OVER(PARTITION BY n.node_type,r.title,r.content_sha256) AS duplicate_count
+               FROM nodes n JOIN node_revisions r
+                 ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+               WHERE n.scope_id=?1 AND r.state='active'
+                 AND NOT EXISTS(SELECT 1 FROM node_redirects d
+                   WHERE d.scope_id=n.scope_id AND (d.source_id=n.id OR d.target_id=n.id))
+                 AND NOT EXISTS(SELECT 1 FROM conflicts c
+                   WHERE c.scope_id=n.scope_id AND c.node_id=n.id AND c.state='open')
+                 AND NOT EXISTS(SELECT 1 FROM compaction_plans p
+                   WHERE p.scope_id=n.scope_id AND p.node_id=n.id AND p.state='proposed')
+             )
+             SELECT source.id,source.canonical_key,target.id,target.canonical_key,
+                    source.node_type,source.title,source.content_sha256
+             FROM current_nodes source
+             JOIN current_nodes target ON target.id=source.target_id
+             WHERE source.duplicate_count>1 AND source.id<>target.id
+             ORDER BY source.title,source.id LIMIT ?2",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id,limit as i64], |row| {
+            Ok((
+                row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,
+                row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,
+                row.get::<_,String>(6)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>,_>>()?
+    };
+    candidates
+        .into_iter()
+        .map(|(source_id,source_key,target_id,target_key,node_type,title,content_sha256)| {
+            let expected_hash = exact_duplicate_hash(&connection,scope_id,&source_id,&target_id)?;
+            Ok(serde_json::json!({
+                "source_id":source_id,"source_key":source_key,
+                "target_id":target_id,"target_key":target_key,
+                "node_type":node_type,"title":title,"content_sha256":content_sha256,
+                "expected_hash":expected_hash,
+                "confirmation_phrase":format!("MERGE {source_id} INTO {target_id}")
+            }))
+        })
+        .collect()
+}
+
+pub fn merge_exact_duplicate_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    source_id: &str,
+    target_id: &str,
+    expected_hash: &str,
+    confirmation: &str,
+) -> Result<serde_json::Value, LkeError> {
+    if expected_hash.len()!=64 || !expected_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(LkeError::Input("invalid graph merge hash".into()));
+    }
+    if confirmation!=format!("MERGE {source_id} INTO {target_id}") {
+        return Err(LkeError::Input("graph merge confirmation phrase does not match".into()));
+    }
+    let connection = open(&p.database())?;
+    let initial_hash = exact_duplicate_hash(&connection,scope_id,source_id,target_id)?;
+    if initial_hash!=expected_hash {
+        return Err(LkeError::Conflict("graph changed after the merge preview; refresh candidates".into()));
+    }
+    drop(connection);
+    let backup_path = p.backups.join(format!("lke-before-merge-{}.sqlite3",Uuid::new_v4()));
+    let backup_path_text = backup_path.to_str()
+        .ok_or_else(||LkeError::Input("backup path is not valid Unicode".into()))?;
+    let backup_file = backup(p,Some(backup_path_text))?;
+    let backup_name = backup_file.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current_hash = exact_duplicate_hash(&transaction,scope_id,source_id,target_id)?;
+    if current_hash!=expected_hash {
+        return Err(LkeError::Conflict("graph changed while creating the backup; refresh candidates".into()));
+    }
+    let (source_revision,target_revision): (i64,i64) = transaction.query_row(
+        "SELECT max(CASE WHEN node_id=?2 THEN revision END),
+                max(CASE WHEN node_id=?3 THEN revision END)
+         FROM node_revisions WHERE scope_id=?1 AND is_current=1 AND node_id IN(?2,?3)",
+        rusqlite::params![scope_id,source_id,target_id],
+        |row| Ok((row.get(0)?,row.get(1)?)),
+    )?;
+    transaction.execute(
+        "INSERT OR IGNORE INTO revision_evidence(scope_id,node_id,revision,evidence_id)
+         SELECT scope_id,?3,?4,evidence_id FROM revision_evidence
+         WHERE scope_id=?1 AND node_id=?2 AND revision=?5",
+        rusqlite::params![scope_id,source_id,target_id,target_revision,source_revision],
+    )?;
+    let edge_rows = {
+        let mut statement = transaction.prepare(
+            "SELECT id,source_id,target_id,relation FROM edges
+             WHERE scope_id=?1 AND (source_id=?2 OR target_id=?2) ORDER BY id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id,source_id], |row| {
+            Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?))
+        })?;
+        rows.collect::<Result<Vec<_>,_>>()?
+    };
+    let mut moved_edges=0_i64;
+    let mut removed_self_edges=0_i64;
+    for (edge_id,old_source,old_target,relation) in edge_rows {
+        let new_source = if old_source==source_id { target_id } else { &old_source };
+        let new_target = if old_target==source_id { target_id } else { &old_target };
+        if new_source==new_target && relation!="relates_to" {
+            transaction.execute(
+                "INSERT OR IGNORE INTO revision_evidence(scope_id,node_id,revision,evidence_id)
+                 SELECT scope_id,?3,?4,evidence_id FROM edge_evidence
+                 WHERE scope_id=?1 AND edge_id=?2",
+                rusqlite::params![scope_id,edge_id,target_id,target_revision],
+            )?;
+            transaction.execute("DELETE FROM edge_evidence WHERE scope_id=?1 AND edge_id=?2",
+                rusqlite::params![scope_id,edge_id])?;
+            transaction.execute("DELETE FROM edges WHERE scope_id=?1 AND id=?2",
+                rusqlite::params![scope_id,edge_id])?;
+            removed_self_edges+=1;
+            continue;
+        }
+        let duplicate: Option<String> = transaction.query_row(
+            "SELECT id FROM edges WHERE scope_id=?1 AND source_id=?2 AND target_id=?3
+             AND relation=?4 AND id<>?5",
+            rusqlite::params![scope_id,new_source,new_target,relation,edge_id],
+            |row| row.get(0),
+        ).optional()?;
+        if let Some(existing_edge) = duplicate {
+            transaction.execute(
+                "INSERT OR IGNORE INTO edge_evidence(scope_id,edge_id,evidence_id)
+                 SELECT scope_id,?3,evidence_id FROM edge_evidence
+                 WHERE scope_id=?1 AND edge_id=?2",
+                rusqlite::params![scope_id,edge_id,existing_edge],
+            )?;
+            transaction.execute("DELETE FROM edge_evidence WHERE scope_id=?1 AND edge_id=?2",
+                rusqlite::params![scope_id,edge_id])?;
+            transaction.execute("DELETE FROM edges WHERE scope_id=?1 AND id=?2",
+                rusqlite::params![scope_id,edge_id])?;
+        } else {
+            transaction.execute(
+                "UPDATE edges SET source_id=?3,target_id=?4 WHERE scope_id=?1 AND id=?2",
+                rusqlite::params![scope_id,edge_id,new_source,new_target],
+            )?;
+        }
+        moved_edges+=1;
+    }
+    transaction.execute(
+        "INSERT INTO memory_pins(scope_id,node_id,pinned_at,reason,created_by)
+         SELECT scope_id,?3,pinned_at,reason,created_by FROM memory_pins
+         WHERE scope_id=?1 AND node_id=?2
+         ON CONFLICT(scope_id,node_id) DO UPDATE SET
+           reason=substr(memory_pins.reason || '; merged pin: ' || excluded.reason,1,512)",
+        rusqlite::params![scope_id,source_id,target_id],
+    )?;
+    transaction.execute("DELETE FROM memory_pins WHERE scope_id=?1 AND node_id=?2",
+        rusqlite::params![scope_id,source_id])?;
+    let archived=transaction.execute(
+        "UPDATE node_revisions SET state='archived',is_current=0
+         WHERE scope_id=?1 AND node_id=?2 AND is_current=1 AND state='active'",
+        rusqlite::params![scope_id,source_id],
+    )?;
+    if archived!=1 {
+        return Err(LkeError::Conflict("source node changed during graph merge".into()));
+    }
+    let at=now()?;
+    transaction.execute(
+        "INSERT INTO node_redirects(scope_id,source_id,target_id,created_at)
+         VALUES(?1,?2,?3,?4)",
+        rusqlite::params![scope_id,source_id,target_id,at],
+    )?;
+    audit(&transaction,scope_id,"graph.merge_exact",source_id,at,
+        &serde_json::json!({
+            "source_id":source_id,"target_id":target_id,
+            "moved_edges":moved_edges,"removed_self_edges":removed_self_edges,
+            "backup":backup_name
+        }).to_string()
+    )?;
+    transaction.commit()?;
+    Ok(serde_json::json!({
+        "scope_id":scope_id,"source_id":source_id,"target_id":target_id,
+        "moved_edges":moved_edges,"removed_self_edges":removed_self_edges,
+        "backup_file":backup_file.to_string_lossy(),
+        "backup_contains_pre_merge_data":true,"created_at":at
     }))
 }
 
