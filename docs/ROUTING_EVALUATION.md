@@ -37,6 +37,6 @@ Use `lke skill list` to copy active stable keys into `expected_skills`. Inactive
 
 ## Report
 
-The JSON output includes macro precision@4, macro recall for cases with positive labels, exact-match rate, label availability, selected-skill counts, response size, truncation, and conflict counts per case. It does not print task text.
+The JSON output includes macro precision@4, macro recall for cases with positive labels, exact-match rate, label availability, selected-skill counts, response size, truncation, conflict counts, and in-process routing time per case. Aggregate timing includes average, p50, p95, and maximum microseconds. The timer covers only each routing call; it excludes process startup, fixture loading, disk warm-up, and client transport. The report does not print task text.
 
 This is a retrieval evaluation only. It does not measure whether a downstream agent solved the task, real Cursor/Codex/Claude compatibility, semantic-model quality, or latency on a target Windows machine. Use a reviewed labeled set across catalog domains and record the fixture revision with any benchmark report.
