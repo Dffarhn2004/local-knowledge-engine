@@ -33,7 +33,7 @@ To convert a repository folder containing several skill directories, use the bat
 lke skill manifests .\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<commit>/skills" "<commit>" MIT .\manifests
 ```
 
-The batch folder must contain only direct skill directories, each named to match its `SKILL.md` frontmatter. A batch is capped at 20 skills. LKE validates and converts every directory before writing any output, then creates a new `<pack-id-prefix>-<version>-manifests` directory containing one JSON manifest per skill. The generated pack IDs are `<pack-id-prefix>-<skill-name>`, preserving a separate source path and review decision per skill. Existing output directories are never overwritten. Run `lke skill preview` on each JSON file and review/stage each one through the owner dashboard; batch generation does not stage or activate anything.
+The batch folder must contain only direct skill directories, each named to match its `SKILL.md` frontmatter. A batch is capped at 20 skills. LKE validates and converts every directory before writing any output, then creates a new `<pack-id-prefix>-<version>-manifests` directory containing one JSON manifest per skill. The generated pack IDs are `<pack-id-prefix>-<skill-name>`, preserving a separate source path and review decision per skill. Existing output directories are never overwritten. Run `lke skill preview-batch .\manifests\my-repo-1.0.0-manifests` to validate the complete set against current duplicate checks and aggregate quarantine capacity. This is read-only. Stage and review each manifest separately through the owner dashboard; batch generation and preview do not stage or activate anything.
 
 To prepare a local folder for the existing quarantine flow, use:
 
