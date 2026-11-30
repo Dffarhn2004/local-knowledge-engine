@@ -183,10 +183,14 @@ fn split_frontmatter(text: &str) -> Result<(&str, &str), LkeError> {
 }
 
 fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
+    let lines: Vec<&str> = text.lines().collect();
     let mut result = Frontmatter::default();
     let mut seen = BTreeSet::new();
     let mut metadata_mode = false;
-    for raw_line in text.lines() {
+    let mut index = 0usize;
+    while index < lines.len() {
+        let raw_line = lines[index];
+        index += 1;
         if raw_line.contains('\t') {
             return Err(input_error("tabs are not supported in Agent Skills frontmatter"));
         }
@@ -231,7 +235,11 @@ fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
             metadata_mode = true;
             continue;
         }
-        let parsed = parse_scalar(raw_value)?;
+        let parsed = if raw_value.trim_start().starts_with(['|', '>']) {
+            parse_yaml_block_scalar(&lines, &mut index, raw_value)?
+        } else {
+            parse_scalar(raw_value)?
+        };
         match key {
             "name" => result.name = Some(parsed),
             "description" => result.description = Some(parsed),
@@ -242,6 +250,104 @@ fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
         }
     }
     Ok(result)
+}
+
+fn parse_yaml_block_scalar(
+    lines: &[&str],
+    index: &mut usize,
+    raw_indicator: &str,
+) -> Result<String, LkeError> {
+    let indicator = strip_yaml_comment(raw_indicator).trim();
+    let mut modifiers = indicator.chars();
+    let style = modifiers
+        .next()
+        .ok_or_else(|| input_error("empty YAML block scalar indicator"))?;
+    if style != '|' && style != '>' {
+        return Err(input_error("unsupported YAML block scalar style"));
+    }
+    let mut chomp = None;
+    let mut explicit_indent = None;
+    for modifier in modifiers {
+        match modifier {
+            '+' | '-' if chomp.is_none() => chomp = Some(modifier),
+            '1'..='9' if explicit_indent.is_none() => {
+                explicit_indent = Some(modifier.to_digit(10).unwrap_or(0) as usize)
+            }
+            _ => return Err(input_error("invalid YAML block scalar modifier")),
+        }
+    }
+
+    let mut base_indent = explicit_indent.unwrap_or(0);
+    let mut indent_known = explicit_indent.is_some();
+    let mut block_lines = Vec::new();
+    while *index < lines.len() {
+        let line = lines[*index];
+        if line.contains('\t') {
+            return Err(input_error("tabs are not supported in YAML block scalars"));
+        }
+        if line.trim().is_empty() {
+            block_lines.push(String::new());
+            *index += 1;
+            continue;
+        }
+        let indentation = line.bytes().take_while(|byte| *byte == b' ').count();
+        if !indent_known {
+            if indentation == 0 {
+                break;
+            }
+            base_indent = indentation;
+            indent_known = true;
+        }
+        if indentation < base_indent {
+            break;
+        }
+        block_lines.push(line[base_indent..].to_string());
+        *index += 1;
+    }
+
+    let folded = style == '>';
+    let mut output = String::new();
+    for line_index in 0..block_lines.len() {
+        if line_index > 0 {
+            let previous = &block_lines[line_index - 1];
+            let current = &block_lines[line_index];
+            if !folded {
+                output.push('\n');
+            } else if current.is_empty() {
+                output.push('\n');
+            } else if previous.is_empty() {
+                // A blank line already contributed the paragraph break.
+            } else if previous.starts_with(' ') || current.starts_with(' ') {
+                output.push('\n');
+            } else {
+                output.push(' ');
+            }
+        }
+        output.push_str(&block_lines[line_index]);
+    }
+
+    match chomp {
+        Some('-') => {
+            while output.ends_with('\n') {
+                output.pop();
+            }
+        }
+        Some('+') => {
+            if !block_lines.is_empty() && !output.ends_with('\n') {
+                output.push('\n');
+            }
+        }
+        None => {
+            while output.ends_with('\n') {
+                output.pop();
+            }
+            if !block_lines.is_empty() {
+                output.push('\n');
+            }
+        }
+        _ => unreachable!("block scalar chomp mode is constrained"),
+    }
+    Ok(output)
 }
 
 fn strip_yaml_comment(value: &str) -> &str {
