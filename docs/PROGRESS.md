@@ -1,6 +1,6 @@
 # Development progress
 
-Status: implementation continues on the isolated public branch `codex/phase-0-bootstrap`; `main` remains unchanged. The local Rust worktree runner is unavailable. GitHub Actions is the source of build/test evidence for the last verified source; subsequent Agent Skills import/export, routing evaluation, and dashboard version-diff changes have not been built or tested.
+Status: implementation continues on the isolated public branch `codex/phase-0-bootstrap`; `main` remains unchanged. Snapshot HEAD is `ef8b6f5e2978814a516ae6936bc9450aa19d2bb5`. The latest broad Linux/Windows CI evidence is run 46347828193 on older source commit `e6ab871c512e8fd5cd34c8d3d5e431ebf02751fe`; later Agent Skills, routing, dashboard, capture lifecycle, graph merge undo, and similarity-review changes remain unbuilt and untested by owner request. See `docs/VALIDATION_MATRIX.md` for deferred checks and `docs/NEXT_STEPS.md` for the continuation order.
 
 | Phase | State | Evidence and remaining work |
 |---|---|---|
@@ -85,3 +85,5 @@ This is still a development branch, not a complete release. The unsigned Windows
 - 2026-11-30: Added `lke capture template` to create a bounded-summary starter file with create-new semantics; it will not overwrite an existing summary. CLI help now lists the capture lifecycle commands. Build/tests were not run.
 - 2026-11-30: Added a read-granted, scope-filtered CLI listing for the latest 1–50 handovers so a receiving agent can discover resumable sessions without a separately copied session ID. Build/tests were not run.
 - 2026-11-30: Added a dashboard-only similar-memory review based on bounded local token overlap. It considers at most 250 active Personal/Project nodes, returns at most 50 candidates with short excerpts, excludes exact duplicates and blocked nodes, and never merges or mutates data. It is a lexical heuristic, not an embedding or semantic verdict. Build/tests were not run.
+
+- 2026-11-30: Added a continuation documentation set: ordered next steps, PRD requirement status, bounded implementation queue, deferred validation matrix, source map, and a ready-to-use continuation prompt. Refreshed the implementation plan and handoff to the live branch state. Documentation only; no builds/tests/CI were run.
