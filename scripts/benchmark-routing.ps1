@@ -68,10 +68,29 @@ if (-not (Test-Path -LiteralPath $targetDirectory -PathType Container)) {
 
 $osCaption = $null
 $cpuName = $null
+$totalMemoryBytes = $null
+$systemDiskFreeBytes = $null
+$activePowerScheme = $null
 try {
     $osCaption = (Get-CimInstance -ClassName Win32_OperatingSystem).Caption
+    $computer = Get-CimInstance -ClassName Win32_ComputerSystem
     $cpuName = (Get-CimInstance -ClassName Win32_Processor |
         Select-Object -First 1 -ExpandProperty Name)
+    $totalMemoryBytes = [long]$computer.TotalPhysicalMemory
+
+    $systemDrive = [System.IO.Path]::GetPathRoot($env:SystemRoot).TrimEnd("\")
+    $disk = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$systemDrive'"
+    if ($null -ne $disk) {
+        $systemDiskFreeBytes = [long]$disk.FreeSpace
+    }
+
+    $powerConfig = Join-Path $env:SystemRoot "System32\\powercfg.exe"
+    if (Test-Path -LiteralPath $powerConfig) {
+        $powerOutput = @(& $powerConfig /getactivescheme 2>$null)
+        if ($LASTEXITCODE -eq 0) {
+            $activePowerScheme = [string]::Join(" ", $powerOutput).Trim()
+        }
+    }
 } catch {
     # Hardware metadata is optional; benchmark results remain usable without it.
 }
@@ -139,6 +158,9 @@ $report = [PSCustomObject]@{
     environment = [PSCustomObject]@{
         operating_system = $osCaption
         processor = $cpuName
+        total_memory_bytes = $totalMemoryBytes
+        system_disk_free_bytes_before_run = $systemDiskFreeBytes
+        active_power_scheme = $activePowerScheme
         powershell_version = $PSVersionTable.PSVersion.ToString()
     }
     run_summaries = $runs
