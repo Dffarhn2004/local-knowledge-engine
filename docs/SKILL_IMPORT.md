@@ -27,7 +27,16 @@ The output parent may be created if needed. LKE creates a new skill directory wh
 
 LKE only exports active, owner-approved skills. It exports text content and never creates or executes scripts or binaries. It includes a license field only when the active skill has an explicit license identifier; an undecided license is not replaced with an invented grant. A skill with a description longer than 1024 characters is rejected because it cannot meet the Agent Skills frontmatter limit without changing its metadata.
 
-This command is an export path. Import still uses the authenticated dashboard's JSON quarantine manifest described below; LKE does not yet ingest arbitrary Agent Skills directories directly.
+To prepare a local folder for the existing quarantine flow, use:
+
+```powershell
+lke skill manifest .\\my-skill my-skill-pack 1.0.0 https://github.com/owner/repo/tree/<commit>/my-skill <commit> MIT .\\manifest.json
+```
+
+Arguments are the skill directory, pack ID, version, upstream HTTPS URL, pinned upstream revision, reviewed license identifier, and a new output JSON file. An optional final argument is the SHA-256 of a bundled license text for a `LicenseRef-...` identifier. If `SKILL.md` already declares `license`, it must match the supplied identifier. The source URL and revision are recorded only; LKE does not fetch them. The output file is not staged or activated: inspect it, then submit it in the owner dashboard quarantine flow.
+
+The converter fails closed on unsupported content. Its frontmatter profile supports scalar `name` and `description`, optional scalar `license`, `compatibility`, and `allowed-tools`, and a simple two-space `metadata` string map. It does not accept YAML block scalars, nested metadata, or unknown frontmatter keys. The directory name must match the required Agent Skills `name`. The directory may contain only `SKILL.md` and an optional `resources/` directory; resource symlinks, scripts, binaries, images, and unsupported file types are rejected. Only Markdown, TXT, JSON, and CSV text resources are included. This constrained converter does not directly ingest every valid Agent Skills layout.
+
 
 ## Manifest v1
 
