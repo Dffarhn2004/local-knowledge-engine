@@ -17,7 +17,7 @@ Every mutating dashboard request requires the owner session and CSRF token. Revi
 
 ## Export an active skill in Agent Skills format
 
-Use the CLI to export one active, owner-approved skill:
+Use `lke skill list` to find active skill keys, then export one owner-approved skill:
 
 ```powershell
 lke skill export "<active-skill-key>" .\agent-skills
