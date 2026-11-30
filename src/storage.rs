@@ -5736,8 +5736,16 @@ pub fn rollback_master_import_after_dashboard_auth(
 }
 
 pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json::Value, LkeError> {
-    if !(1..=50).contains(&limit) {
-        return Err(LkeError::Input("skill inventory limit must be 1–50".into()));
+    master_skill_inventory_page(p, 0, limit)
+}
+
+pub fn master_skill_inventory_page(
+    p: &DataPaths,
+    offset: usize,
+    limit: usize,
+) -> Result<serde_json::Value, LkeError> {
+    if !(1..=50).contains(&limit) || offset > 100_000 {
+        return Err(LkeError::Input("skill inventory page is out of range".into()));
     }
     let connection = open(&p.database())?;
     let pack_count: i64 =
@@ -5784,10 +5792,10 @@ pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json:
          FROM master_skills s JOIN master_packs p
            ON p.pack_id=s.pack_id AND p.version=s.version
          WHERE p.active=1 OR p.origin='original'
-         ORDER BY p.active DESC,p.origin,p.pack_id,s.version DESC,s.skill_id LIMIT ?1",
+         ORDER BY p.active DESC,p.origin,p.pack_id,s.version DESC,s.skill_id LIMIT ?1 OFFSET ?2",
     )?;
     let skills = skill_statement
-        .query_map([limit as i64], |row| {
+        .query_map(rusqlite::params![limit as i64, offset as i64], |row| {
             let content_json: String = row.get(8)?;
             let mut content: serde_json::Value =
                 serde_json::from_str(&content_json).map_err(|error| {
@@ -5830,7 +5838,13 @@ pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json:
         "packs_truncated":pack_count>limit as i64,
         "skills":skills,
         "skill_count":skill_count,
-        "truncated":skill_count>limit as i64,
+        "offset":offset,
+        "next_offset":if offset.saturating_add(skills.len()) < skill_count as usize {
+            Some(offset.saturating_add(skills.len()))
+        } else {
+            None
+        },
+        "truncated":offset.saturating_add(skills.len()) < skill_count as usize,
         "planned_topics":planned_topics
     }))
 }
