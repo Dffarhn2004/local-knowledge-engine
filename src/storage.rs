@@ -4063,7 +4063,7 @@ pub fn graph_import_apply(
                 target_scope,
                 node.canonical_key,
                 node.node_type,
-                node.created_at
+                at
             ],
         )?;
         for revision in &node.revisions {
@@ -4086,7 +4086,7 @@ pub fn graph_import_apply(
                     revision.content_sha256,
                     "observed",
                     imported_state,
-                    revision.created_at,
+                    at,
                     if revision.is_current { 1_i64 } else { 0_i64 }
                 ],
             )?;
@@ -4099,7 +4099,7 @@ pub fn graph_import_apply(
                         evidence_id,
                         target_scope,
                         evidence.source_ref,
-                        evidence.created_at
+                        at
                     ],
                 )?;
                 transaction.execute(
@@ -4132,7 +4132,7 @@ pub fn graph_import_apply(
                 source_id,
                 target_id,
                 edge.relation,
-                edge.created_at
+                at
             ],
         )?;
         for evidence in &edge.evidence {
@@ -4144,7 +4144,7 @@ pub fn graph_import_apply(
                     evidence_id,
                     target_scope,
                     evidence.source_ref,
-                    evidence.created_at
+                    at
                 ],
             )?;
             transaction.execute(
@@ -4166,7 +4166,7 @@ pub fn graph_import_apply(
                 evidence_id,
                 target_scope,
                 conflict.evidence.source_ref,
-                conflict.evidence.created_at
+                conflict.at
             ],
         )?;
         let conflict_id = Uuid::new_v4().to_string();
@@ -4190,7 +4190,7 @@ pub fn graph_import_apply(
                 candidate_hash,
                 evidence_id,
                 conflict.reported_by,
-                conflict.created_at
+                at
             ],
         )?;
     }
