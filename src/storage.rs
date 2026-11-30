@@ -2908,7 +2908,6 @@ pub fn pin_node_after_dashboard_auth(
         || reason.len() > 512
         || sensitive(reason)
         || reason.chars().any(char::is_control)
-        || evidence_ref.chars().any(char::is_control)
         || reason.as_bytes().contains(&0)
     {
         return Err(LkeError::Input("invalid pin request".into()));
