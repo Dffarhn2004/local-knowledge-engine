@@ -1,13 +1,39 @@
-# Implementation handoff — v0.2
-Repository is the single source of truth: https://github.com/Dffarhn2004/local-knowledge-engine . Specs and seed files only; no compiled Rust, database, MCP server, dashboard, active skills, client smoke test or measured benchmarks exist yet. The owner requests a local-only, resource-efficient native Rust engine and autonomous AI implementation with minimal routine supervision. Owner approval boundaries remain mandatory.
+# Implementation handoff — current continuation snapshot
 
-Read order: AGENTS.md -> README.md -> PRD.md + MASTER_BRAIN.md -> ARCHITECTURE.md + KNOWLEDGE_GRAPH.md -> MEMORY_LIFECYCLE.md -> MCP_SPEC.md + SKILL_MCP.md -> SKILL_ENGINE.md + SKILL_CATALOG.md + seeds/*.json -> SECURITY.md -> BENCHMARKS.md -> ROADMAP.md -> docs/ADR.md and docs/PROGRESS.md.
+Snapshot date: 2026-11-30  
+Repository: https://github.com/Dffarhn2004/local-knowledge-engine  
+Working branch: codex/phase-0-bootstrap  
+Snapshot HEAD: ef8b6f5e2978814a516ae6936bc9450aa19d2bb5  
+Last broad verified source commit: e6ab871c512e8fd5cd34c8d3d5e431ebf02751fe
 
-Start Phase 0. Inspect git status, Rust toolchain and Windows availability; verify official Rust MCP SDK and crate APIs. Create minimal Cargo package, lock dependencies, define typed errors and validated seed schema, deterministic manifest hash, catalog count/ID/relationship tests; no source downloads or activation yet. Phase 1: local store, migrations, scoped graph, FTS, starter registry/import and idempotent offline seed; owner can activate reviewed pack. Phase 2: MCP and skill routing plus three-client smoke; Phase 3 dashboard; Phase 4 lifecycle and safe update; Phase 5 optional semantic search; Phase 6 opt-in adapters and evaluated external packs; Phase 7 measured release.
+This repository is an active implementation, not a specs-only starter and not a release. The branch includes Rust, SQLite, MCP, dashboard, skill lifecycle, graph portability, capture commands, and maintenance tools. Code after the verified source commit has not been built or tested. The owner explicitly asked to defer checks while blind coding continues.
 
-Master prompt:
-Act as lead autonomous Rust engineer for LKE. Read all canonical specifications and seed manifests, then implement the first unfinished roadmap slice. Use safe Rust, embedded SQLite and one local executable; no mandatory network, Node, Python, Docker or cloud inference. Implement real storage and MCP before polishing UI. For every slice write tests first where appropriate, run actual fmt/clippy/test/build/audit and record exit codes, inspect diff, fix root causes, update docs/PROGRESS.md with acceptance IDs and next action. Do not invent results, bypass security or alter requirements. Continue independently through bounded safe slices; stop at genuine blockers or owner approval (external skill activation/license, real data ingestion, startup, destructive changes, public release). Use separate branches/worktrees for concurrent agents. Do not push unless authorized.
+## Read order
 
-Required initial deliverables: runnable lke init/serve/doctor; deterministic fixture and seed pack validation; scoped SQLite migrations; real graph CRUD and retrieval; idempotent first-start seed; protected Master vs personal/project/experience separation; bounded skill routing; real client compatibility; compaction plan/apply/undo; retention and backup; real graph/skill UI. Test synthetic data only. Targets in BENCHMARKS.md unmeasured. If Windows or real clients unavailable mark blocked rather than claim pass.
+1. AGENTS.md, README.md, PRD.md, ROADMAP.md.
+2. docs/PROGRESS.md for verified versus unverified work.
+3. docs/NEXT_STEPS.md for the recommended order.
+4. docs/REMAINING_REQUIREMENTS.md for the requirement map.
+5. docs/IMPLEMENTATION_QUEUE.md for bounded coding tasks.
+6. docs/CODE_MAP.md for source locations.
+7. docs/VALIDATION_MATRIX.md for checks deferred until the owner authorizes verification.
 
-Important interpretation: catalog 305 planned topics, 15 original bundled candidates; zero audited external imports. Seed baseline review and activation required; no assumption of all upstream skills present. License decision for repository remains undecided. No external scripts executed. Owner should not need to make routine code decisions, but security and destructive boundaries are intentionally not autonomous.
+## Current branch state
+
+- Main remains unchanged; continue on codex/phase-0-bootstrap.
+- Latest broad Linux/Windows CI run 46347828193 passed on the older source commit e6ab871c. It does not validate the current HEAD.
+- Latest unverified code includes migration v15 for exact graph merge undo, CLI capture start/checkpoint/end/handover/list/template, and bounded lexical similarity candidates.
+- No external skill pack or real project data was activated or ingested by this work.
+- No current-head Windows artifact, client compatibility matrix, target-machine restore drill, or measured soak/benchmark evidence exists.
+
+## Immediate coding direction
+
+Continue Q0 static integration hardening, then address FR-13 through FR-16 in docs/IMPLEMENTATION_QUEUE.md. Preserve offline behavior, project isolation, evidence/provenance, explicit owner review, bounded work, and safe refusal on stale state. Lexical similarity suggestions must remain read-only; do not turn them into automatic semantic merges.
+
+## Owner's current working preference
+
+Keep coding without asking routine questions. Do not run builds, tests, formatting, audits, benchmarks, packaging, or CI until the owner asks to begin final verification. Mark all code after the last verified commit as unverified. Keep commits isolated to the public feature branch and use [skip ci] during this phase.
+
+Do not install client hooks on the owner's machine, enable startup behavior, activate imported skills, ingest real project content, perform destructive operations, merge to main, or publish a release.
+
+The owner will run final verification after the code backlog is ready. Never label the application complete or production-ready before the actual acceptance evidence exists.

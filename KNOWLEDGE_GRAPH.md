@@ -20,7 +20,7 @@ All IDs UUID strings or equivalent stable IDs; UTC integer epoch milliseconds. A
 | revision_evidence | revision_id + evidence_id PK, relation supports/refutes/derived_from |
 | edges | id PK, scope_id, source_id, target_id, relation, qualifier_key, weight, state, created_at, updated_at; composite FKs(source_id,scope_id),(target_id,scope_id) to nodes; unique scope/source/target/relation/qualifier |
 | edge_evidence | edge_id + evidence_id PK |
-| redirects | old_node_id PK, target_node_id FK, scope_id, operation_id; no cycles, bounded chain |
+| node_redirects | scope_id + source_id PK, target_id FK, created_at; same-scope node FKs, no self-redirect, bounded chain and cycle check |
 | conflicts | id PK, scope_id, fact_key, candidate_revision_ids via child table, state, opened_at, resolved_at, resolution_evidence |
 | sessions | id PK, scope_id, agent_id, branch, start_commit, end_commit, status, started_at, last_checkpoint_at, ended_at |
 | checkpoints | id PK, session_id FK, sequence_no, compact_summary_json, created_at; UNIQUE(session_id,sequence_no) |
@@ -56,5 +56,9 @@ Vector option: normalized float32 initially, cosine/dot via Rust, no embeddings 
 ## 5. Invariants and tests
 No cross-scope edges; no dangling refs; stable IDs and monotonic revision numbers; one current revision; no redirect cycles; no duplicate active edge; FTS reflects active revision; archived nodes excluded from default retrieval; conflicted values not silently resolved; pinned nodes not auto-pruned; evidence remains traceable after merge/rollback; scope guard applies to every list/search/export endpoint. Test cyclic, dense, disconnected, stale, malformed and 100k-node synthetic graphs. PageRank/community detection are optional only if measured retrieval benefit.
 
-## 6. Master graph extension
+## 6. Exact-duplicate graph merge and redirects
+
+The current graph merge is owner-triggered and limited to exact active duplicates in Personal or Project scope. Equality requires identical node type, title, content hash, and verification class. Master, open-conflict nodes, pending compactions, and nodes already participating in redirects are excluded. Preview hashes cover both nodes, their current revisions and verification, incident typed edges and edge evidence, revision evidence, and pins; apply rechecks the hash and takes a verified full-database backup before mutation. Evidence is preserved while edges are rewired/deduplicated; source pins transfer to the target, and old IDs resolve through scoped `node_redirects` (maximum 16 hops with cycle detection). Semantic merge and live undo remain unavailable.
+
+## 7. Master graph extension
 See MASTER_BRAIN.md and SKILL_ENGINE.md for Skill/Pattern/Principle/AntiPattern/Checklist/Technology/Source/Pack/Capability/Domain/VersionConstraint and typed edges. Separate skill registry tables; plane discriminator in read projections. No cross-scope FK in project edges, no dangling related targets (pending catalog refs). Project skill usage/exception is scoped association table, not project-to-master mutation. Master versions immutable and active pointer transactional. Only active reviewed compatible skill participates in default retrieval.

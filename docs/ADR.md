@@ -17,7 +17,7 @@ Status: proposed baseline accepted for specification, implementation verificatio
 | 011 | Specification-first automated gates | Minimize manual coding supervision but retain owner approval for security/destructive operations. |
 | 012 | No required cloud/API/telemetry | Local storage; cloud agents may transmit retrieved context, disclosed explicitly. |
 | 013 | No automatic transcript harvesting | Version-specific hooks opt-in; explicit MCP checkpoint fallback. |
-| 014 | No license/public release decision yet | Private repository, owner approval before public distribution. |
+| 014 | License decision remains open | Repository is public; do not imply that public access grants reuse rights or publish release artifacts until the owner decides licensing. |
 
 | 015 | Protected Master Brain separate from Personal and scoped project experience | Prevent automatic experience edits to curated skills; explicit scoped association only. |
 | 016 | 15 original starter candidates + 305 planned metadata topics | Offline initial baseline, no invented imported skills; quality over quantity. |

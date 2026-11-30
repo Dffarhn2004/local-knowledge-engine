@@ -1,0 +1,106 @@
+name: Rust checks
+on:
+  push:
+    branches: [main, "codex/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  cargo-audit:
+    name: RustSec advisory audit
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.ref }}
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.23.0
+      - name: Audit locked dependencies
+        run: cargo audit --file Cargo.lock
+
+  cargo-deny:
+    name: Dependency and license policy
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.ref }}
+      - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd
+        with:
+          rust-version: "1.89.0"
+          command: check
+          arguments: --all-features
+
+  checks:
+    name: ${{ matrix.os }} / stable
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.ref }}
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy && rustup default stable
+        shell: bash
+      - name: Resolve lockfile
+        run: |
+          cargo generate-lockfile
+          if [[ "$RUNNER_OS" == Linux && "$GITHUB_EVENT_NAME" == push && -n "$(git status --porcelain Cargo.lock)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.lock
+            git commit -m "build: resolve Rust lockfile [skip ci]"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+        shell: bash
+      - name: Format and check
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+          if [[ "$RUNNER_OS" == Linux && "$GITHUB_EVENT_NAME" == push && -n "$(git status --porcelain src)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src
+            git commit -m "style: format Rust source [skip ci]"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+        shell: bash
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --all-targets --locked
+      - run: cargo build --release --locked
+      - run: cargo run --locked -- validate-seeds
+      - name: Smoke-test Windows preview
+        if: matrix.os == 'windows-2025'
+        shell: pwsh
+        run: ./scripts/preview-smoke.ps1 -BinaryPath target/release/lke.exe
+      - name: Package Windows preview
+        if: matrix.os == 'windows-2025' && github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/lke.exe dist/lke.exe
+          Copy-Item docs/CLIENT_SETUP.md dist/CLIENT_SETUP.md
+          Copy-Item scripts/preview-smoke.ps1 dist/preview-smoke.ps1
+          Copy-Item scripts/benchmark-routing.ps1 dist/benchmark-routing.ps1
+          Copy-Item docs/ROUTING_EVALUATION.md dist/ROUTING_EVALUATION.md
+          Copy-Item docs/CAPTURE_ADAPTERS.md dist/CAPTURE_ADAPTERS.md
+          $hash = (Get-FileHash dist/lke.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  lke.exe" | Set-Content -Path dist/SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path dist/* -DestinationPath lke-windows-x64.zip -CompressionLevel Optimal
+      - name: Upload Windows preview artifact
+        if: matrix.os == 'windows-2025' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lke-windows-x64-${{ github.sha }}
+          path: lke-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7

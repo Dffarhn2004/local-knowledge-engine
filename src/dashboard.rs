@@ -1,0 +1,1197 @@
+use crate::{error::LkeError, paths::DataPaths, storage};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const HOST: &str = "127.0.0.1:7890";
+const ORIGIN: &str = "http://127.0.0.1:7890";
+const SESSION_TTL: Duration = Duration::from_secs(1800);
+
+#[derive(Clone)]
+struct StateData {
+    paths: DataPaths,
+    sessions: Arc<Mutex<Sessions>>,
+}
+#[derive(Default)]
+struct Sessions {
+    values: HashMap<String, OwnerSession>,
+    attempts: VecDeque<Instant>,
+}
+struct OwnerSession {
+    csrf: String,
+    csrf_hash: String,
+    expires: Instant,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login {
+    token: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopeQuery {
+    scope_id: String,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    scope_id: String,
+    expected_revision: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConflictQuery {
+    scope_id: String,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConflictResolutionInput {
+    scope_id: String,
+    expected_revision: i64,
+    decision: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinInput {
+    scope_id: String,
+    reason: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompactionQuery {
+    scope_id: String,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompactionDecisionInput {
+    scope_id: String,
+    expected_hash: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillQuery {
+    limit: Option<usize>,
+    offset: Option<usize>,
+    query: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillExceptionInput {
+    scope_id: String,
+    skill_id: String,
+    version: String,
+    evidence_ref: String,
+    reason: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillExceptionRetractInput {
+    scope_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditQuery {
+    scope_id: Option<String>,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillActivationInput {
+    expected_manifest_sha256: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillImportQuery {
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillImportReviewInput {
+    expected_manifest_sha256: String,
+    decision: String,
+    license_reviewed: bool,
+    notes: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillImportLifecycleInput {
+    expected_manifest_sha256: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillImportRevisionInput {
+    expected_manifest_sha256: String,
+    manifest: storage::MasterImportInput,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopePurgePreviewInput {
+    scope_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopePurgeApplyInput {
+    scope_id: String,
+    expected_hash: String,
+    confirmation: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetentionPreviewInput {
+    scope_id: String,
+    older_than_days: i64,
+    keep_revisions: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetentionApplyInput {
+    scope_id: String,
+    expected_hash: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphMergeInput {
+    scope_id: String,
+    target_id: String,
+    expected_hash: String,
+    confirmation: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphMergeUndoInput {
+    scope_id: String,
+    expected_hash: String,
+    confirmation: String,
+}
+
+pub fn router(paths: DataPaths) -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/health", get(health))
+        .route("/api/v1/session", get(session).post(login).delete(logout))
+        .route("/api/v1/projects", get(projects))
+        .route("/api/v1/stats", get(stats))
+        .route("/api/v1/audit", get(audit_events))
+        .route("/api/v1/graph", get(graph))
+        .route("/api/v1/conflicts", get(conflicts))
+        .route("/api/v1/compactions", get(compactions))
+        .route(
+            "/api/v1/compactions/{plan_id}/commit",
+            axum::routing::post(apply_compaction),
+        )
+        .route(
+            "/api/v1/compactions/{plan_id}/reject",
+            axum::routing::post(reject_compaction),
+        )
+        .route(
+            "/api/v1/compactions/operations/{operation_id}/undo",
+            axum::routing::post(undo_compaction),
+        )
+        .route("/api/v1/maintenance/retention", get(retention_plans))
+        .route("/api/v1/maintenance/merges", get(merge_candidates))
+        .route(
+            "/api/v1/maintenance/similarity-candidates",
+            get(similarity_candidates),
+        )
+        .route(
+            "/api/v1/maintenance/merges/{source_id}/apply",
+            axum::routing::post(merge_exact_duplicate),
+        )
+        .route("/api/v1/maintenance/merge-undos", get(merge_undos))
+        .route(
+            "/api/v1/maintenance/merge-undos/{merge_id}/apply",
+            axum::routing::post(undo_graph_merge),
+        )
+        .route(
+            "/api/v1/maintenance/purge/preview",
+            axum::routing::post(scope_purge_preview),
+        )
+        .route(
+            "/api/v1/maintenance/purge/apply",
+            axum::routing::post(purge_scope),
+        )
+        .route(
+            "/api/v1/maintenance/retention/preview",
+            axum::routing::post(retention_preview),
+        )
+        .route(
+            "/api/v1/maintenance/retention/{plan_id}/apply",
+            axum::routing::post(apply_retention),
+        )
+        .route("/api/v1/skills", get(skills))
+        .route("/api/v1/skills/evaluation", get(skill_evaluation))
+        .route(
+            "/api/v1/skills/exceptions",
+            axum::routing::post(create_skill_exception),
+        )
+        .route(
+            "/api/v1/skills/exceptions/{link_id}/retract",
+            axum::routing::post(retract_skill_exception),
+        )
+        .route(
+            "/api/v1/skills/activate",
+            axum::routing::post(activate_skills),
+        )
+        .route(
+            "/api/v1/skills/imports",
+            get(skill_imports).post(stage_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/preview",
+            axum::routing::post(preview_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}",
+            get(skill_import_detail),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/diff",
+            get(skill_import_diff),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/review",
+            axum::routing::post(review_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/manifest",
+            axum::routing::put(revise_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/activate",
+            axum::routing::post(activate_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/rollback",
+            axum::routing::post(rollback_skill_import),
+        )
+        .route(
+            "/api/v1/skills/imports/{import_id}/revoke",
+            axum::routing::post(revoke_skill_import),
+        )
+        .route(
+            "/api/v1/conflicts/{conflict_id}/resolve",
+            axum::routing::post(resolve_conflict),
+        )
+        .route(
+            "/api/v1/nodes/{node_id}/pin",
+            axum::routing::post(pin).delete(unpin),
+        )
+        .route("/api/v1/nodes/{node_id}", get(node))
+        .route(
+            "/api/v1/nodes/{node_id}/review",
+            axum::routing::post(review),
+        )
+        .layer(DefaultBodyLimit::max(262_144))
+        .with_state(StateData {
+            paths,
+            sessions: Arc::new(Mutex::new(Sessions::default())),
+        })
+}
+
+fn browser_ok(h: &HeaderMap) -> bool {
+    h.get(header::HOST).and_then(|v| v.to_str().ok()) == Some(HOST)
+        && h.get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            .is_none_or(|v| v == ORIGIN)
+}
+async fn index(h: HeaderMap) -> Response {
+    if !browser_ok(&h) {
+        return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed");
+    }
+    ([
+        (header::CONTENT_TYPE,"text/html; charset=utf-8"),
+        (header::CACHE_CONTROL,"no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS,"nosniff"),
+        (header::CONTENT_SECURITY_POLICY,"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
+    ], include_str!("../assets/dashboard.html")).into_response()
+}
+async fn health(h: HeaderMap) -> Response {
+    if !browser_ok(&h) {
+        return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed");
+    }
+    Json(json!({"status":"ok"})).into_response()
+}
+fn hash(s: &str) -> String {
+    format!("{:x}", Sha256::digest(s.as_bytes()))
+}
+fn ct(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0_u8, |x, (a, b)| x | (a ^ b)) == 0
+}
+fn cookie(h: &HeaderMap) -> Option<&str> {
+    h.get(header::COOKIE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .filter_map(|p| p.trim().split_once('='))
+        .find_map(|(k, v)| (k == "lke_owner").then_some(v))
+}
+fn auth(s: &StateData, h: &HeaderMap, csrf: bool) -> Result<String, StatusCode> {
+    if !browser_ok(h) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let raw = cookie(h).ok_or(StatusCode::UNAUTHORIZED)?;
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let key = hash(raw);
+    let now = Instant::now();
+    let mut sessions = s
+        .sessions
+        .lock()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    sessions.values.retain(|_, v| now < v.expires);
+    let session = sessions
+        .values
+        .get_mut(&key)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    if csrf {
+        let supplied = h
+            .get("x-lke-csrf")
+            .and_then(|v| v.to_str().ok())
+            .ok_or(StatusCode::FORBIDDEN)?;
+        if !ct(session.csrf_hash.as_bytes(), hash(supplied).as_bytes()) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    session.expires = now + SESSION_TTL;
+    Ok(key)
+}
+fn random_hex() -> Result<String, ()> {
+    let mut b = [0_u8; 32];
+    getrandom::getrandom(&mut b).map_err(|_| ())?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+async fn login(State(s): State<StateData>, h: HeaderMap, Json(input): Json<Login>) -> Response {
+    if !browser_ok(&h) {
+        return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed");
+    }
+    {
+        let mut sessions = match s.sessions.lock() {
+            Ok(v) => v,
+            Err(_) => return err500(),
+        };
+        let now = Instant::now();
+        while sessions
+            .attempts
+            .front()
+            .is_some_and(|v| now.duration_since(*v) >= Duration::from_secs(60))
+        {
+            sessions.attempts.pop_front();
+        }
+        if sessions.attempts.len() >= 5 {
+            return err(
+                StatusCode::TOO_MANY_REQUESTS,
+                "RATE_LIMITED",
+                "too many login attempts",
+            );
+        }
+        sessions.attempts.push_back(now);
+    }
+    if input.token.is_empty() || input.token.len() > 1024 {
+        return err(
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHENTICATED",
+            "owner login required",
+        );
+    }
+    match storage::owner_token_matches(&s.paths, &input.token) {
+        Ok(true) => {}
+        Ok(false) => {
+            return err(
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHENTICATED",
+                "owner login required",
+            );
+        }
+        Err(_) => return err500(),
+    }
+    let token = match random_hex() {
+        Ok(v) => v,
+        Err(()) => return err500(),
+    };
+    let csrf = match random_hex() {
+        Ok(v) => v,
+        Err(()) => return err500(),
+    };
+    let key = hash(&token);
+    let now = Instant::now();
+    let mut sessions = match s.sessions.lock() {
+        Ok(v) => v,
+        Err(_) => return err500(),
+    };
+    sessions.values.retain(|_, v| now < v.expires);
+    if sessions.values.len() >= 128
+        && let Some(old) = sessions
+            .values
+            .iter()
+            .min_by_key(|(_, v)| v.expires)
+            .map(|(k, _)| k.clone())
+    {
+        sessions.values.remove(&old);
+    }
+    sessions.values.insert(
+        key,
+        OwnerSession {
+            csrf_hash: hash(&csrf),
+            csrf: csrf.clone(),
+            expires: now + SESSION_TTL,
+        },
+    );
+    drop(sessions);
+    let mut r=Json(json!({"data":{"authenticated":true,"csrf_token":csrf,"expires_in_seconds":SESSION_TTL.as_secs()}})).into_response();
+    let cookie = match HeaderValue::from_str(&format!(
+        "lke_owner={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
+        SESSION_TTL.as_secs()
+    )) {
+        Ok(v) => v,
+        Err(_) => return err500(),
+    };
+    r.headers_mut().insert(header::SET_COOKIE, cookie);
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+async fn session(State(s): State<StateData>, h: HeaderMap) -> Response {
+    let key = match auth(&s, &h, false) {
+        Ok(v) => v,
+        Err(v) => return status_error(v),
+    };
+    let values = match s.sessions.lock() {
+        Ok(v) => v,
+        Err(_) => return err500(),
+    };
+    match values.values.get(&key){Some(v)=>Json(json!({"data":{"authenticated":true,"csrf_token":v.csrf,"expires_in_seconds":SESSION_TTL.as_secs()}})).into_response(),None=>status_error(StatusCode::UNAUTHORIZED)}
+}
+async fn logout(State(s): State<StateData>, h: HeaderMap) -> Response {
+    let key = match auth(&s, &h, true) {
+        Ok(v) => v,
+        Err(v) => return status_error(v),
+    };
+    let mut values = match s.sessions.lock() {
+        Ok(v) => v,
+        Err(_) => return err500(),
+    };
+    values.values.remove(&key);
+    drop(values);
+    let mut r = Json(json!({"data":{"authenticated":false}})).into_response();
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("lke_owner=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"),
+    );
+    r
+}
+async fn projects(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::project_list(&s.paths){Ok(v)=>Json(json!({"data":v.into_iter().map(|p|json!({"project_id":p.id,"scope_id":p.scope,"name":p.name})).collect::<Vec<Value>>()})).into_response(),Err(e)=>store_error(e)}
+}
+async fn stats(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::dashboard_stats(&s.paths) {
+        Ok(v) => Json(json!({"data":v})).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+async fn audit_events(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<AuditQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::dashboard_audit_events(&s.paths, q.scope_id.as_deref(), q.limit.unwrap_or(50)) {
+        Ok(events) => Json(json!({"data":events})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn graph(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::dashboard_graph_page(
+        &s.paths,
+        &q.scope_id,
+        q.offset.unwrap_or(0),
+        q.limit.unwrap_or(50),
+    ) {
+        Ok(v) => Json(json!({"data":v})).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+async fn node(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ScopeQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    let n = match storage::get(&s.paths, &q.scope_id, &id) {
+        Ok(v) => v,
+        Err(e) => return store_error(e),
+    };
+    let d = match storage::memory_details(&s.paths, &q.scope_id, &n.id, n.revision) {
+        Ok(v) => v,
+        Err(e) => return store_error(e),
+    };
+    let history=match storage::node_revisions(&s.paths,&q.scope_id,&n.id,5){Ok(v)=>v.into_iter().map(|r|json!({"revision":r.revision,"title":r.title,"status":r.status,"verification":r.verification,"created_at":r.created_at,"sources":r.sources.into_iter().take(3).map(|s|s.chars().take(200).collect::<String>()).collect::<Vec<_>>()})).collect::<Vec<Value>>(),Err(e)=>return store_error(e)};
+    let pinned = match storage::is_pinned(&s.paths, &q.scope_id, &n.id) {
+        Ok(value) => value,
+        Err(error) => return store_error(error),
+    };
+    let sources = d
+        .sources
+        .into_iter()
+        .take(5)
+        .map(|v| v.chars().take(200).collect::<String>())
+        .collect::<Vec<_>>();
+    Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history,"pinned":pinned}})).into_response()
+}
+async fn compactions(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    let limit = q.limit.unwrap_or(20);
+    let plans = match storage::list_compaction_plans(&s.paths, &q.scope_id, limit) {
+        Ok(values) => values,
+        Err(error) => return store_error(error),
+    };
+    let operations = match storage::list_compaction_operations(&s.paths, &q.scope_id, limit) {
+        Ok(values) => values,
+        Err(error) => return store_error(error),
+    };
+    Json(json!({"data":{"plans":plans,"operations":operations}})).into_response()
+}
+async fn apply_compaction(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<CompactionDecisionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::apply_compaction_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &id,
+        &input.expected_hash,
+    ) {
+        Ok(operation) => Json(json!({"data":{"operation":operation}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn reject_compaction(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<CompactionDecisionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::reject_compaction_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &id,
+        &input.expected_hash,
+    ) {
+        Ok(()) => Json(json!({"data":{"plan_id":id,"state":"rejected"}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn undo_compaction(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::undo_compaction_after_dashboard_auth(&s.paths, &q.scope_id, &id) {
+        Ok(node) => Json(json!({"data":{"node":node,"undone":true}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn skills(State(s): State<StateData>, h: HeaderMap, Query(q): Query<SkillQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::master_skill_inventory_page(
+        &s.paths,
+        q.offset.unwrap_or(0),
+        q.limit.unwrap_or(50),
+        q.query.as_deref(),
+    ) {
+        Ok(inventory) => Json(json!({"data":inventory})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn skill_evaluation(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::project_skill_evaluation(&s.paths, &q.scope_id, q.limit.unwrap_or(50)) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn create_skill_exception(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<SkillExceptionInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::create_project_skill_exception_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &input.skill_id,
+        &input.version,
+        &input.evidence_ref,
+        &input.reason,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn retract_skill_exception(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(link_id): Path<String>,
+    Json(input): Json<SkillExceptionRetractInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::retract_project_skill_exception_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &link_id,
+    ) {
+        Ok(retracted) => Json(json!({"data":{"id":link_id,"retracted":retracted}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn activate_skills(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<SkillActivationInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::approve_bundled_skills_after_dashboard_auth(
+        &s.paths,
+        &input.expected_manifest_sha256,
+    ) {
+        Ok(inventory) => Json(json!({"data":inventory})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn skill_imports(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<SkillImportQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::list_master_imports(&s.paths, q.limit.unwrap_or(20)) {
+        Ok(imports) => Json(json!({"data":imports})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn skill_import_detail(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::get_master_import_after_dashboard_auth(&s.paths, &import_id) {
+        Ok(import) => Json(json!({"data":import})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn skill_import_diff(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::master_import_diff_after_dashboard_auth(&s.paths, &import_id) {
+        Ok(diff) => Json(json!({"data":diff})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn preview_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<storage::MasterImportInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::preview_master_import(&s.paths, &input) {
+        Ok(preview) => Json(json!({"data":preview})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn stage_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<storage::MasterImportInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::stage_master_import_after_dashboard_auth(&s.paths, &input) {
+        Ok(import) => Json(json!({"data":import})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn revise_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportRevisionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::revise_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+        &input.manifest,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn review_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportReviewInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::review_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+        &input.decision,
+        input.license_reviewed,
+        input.notes.as_deref(),
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn activate_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportLifecycleInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::activate_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn revoke_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportLifecycleInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::revoke_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn rollback_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportLifecycleInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::rollback_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn scope_purge_preview(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<ScopePurgePreviewInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::scope_purge_preview(&s.paths, &input.scope_id) {
+        Ok(plan) => Json(json!({"data":plan})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn purge_scope(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<ScopePurgeApplyInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::purge_scope_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &input.expected_hash,
+        &input.confirmation,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn merge_candidates(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::exact_duplicate_merge_candidates(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(candidates) => Json(json!({"data":{"candidates":candidates}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn merge_exact_duplicate(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(source_id): Path<String>,
+    Json(input): Json<GraphMergeInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::merge_exact_duplicate_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &source_id,
+        &input.target_id,
+        &input.expected_hash,
+        &input.confirmation,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn similarity_candidates(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::text_similarity_candidates(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn merge_undos(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::list_graph_merge_undos(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(undos) => Json(json!({"data":{"undos":undos}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn undo_graph_merge(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(merge_id): Path<String>,
+    Json(input): Json<GraphMergeUndoInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::undo_exact_duplicate_merge_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &merge_id,
+        &input.expected_hash,
+        &input.confirmation,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn retention_plans(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    let limit = q.limit.unwrap_or(10);
+    match storage::list_retention_plans(&s.paths, &q.scope_id, limit) {
+        Ok(plans) => Json(json!({"data":{"plans":plans}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn retention_preview(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<RetentionPreviewInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::propose_retention_plan_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        input.older_than_days,
+        input.keep_revisions,
+    ) {
+        Ok(plan) => Json(json!({"data":{"plan":plan}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn apply_retention(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<RetentionApplyInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::apply_retention_plan_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &id,
+        &input.expected_hash,
+    ) {
+        Ok(result) => Json(json!({"data":{"result":result}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn pin(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<PinInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::pin_node_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &id,
+        input.reason.as_deref().unwrap_or(""),
+    ) {
+        Ok(()) => Json(json!({"data":{"pinned":true,"node_id":id}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn unpin(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ScopeQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::unpin_node_after_dashboard_auth(&s.paths, &q.scope_id, &id) {
+        Ok(removed) => {
+            Json(json!({"data":{"pinned":false,"removed":removed,"node_id":id}})).into_response()
+        }
+        Err(error) => store_error(error),
+    }
+}
+async fn conflicts(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<ConflictQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::list_conflicts(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(items) => Json(json!({"data":items})).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+async fn resolve_conflict(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ConflictQuery>,
+    Json(input): Json<ConflictResolutionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    if q.scope_id != input.scope_id {
+        return err(
+            StatusCode::BAD_REQUEST,
+            "INVALID_ARGUMENT",
+            "scope mismatch",
+        );
+    }
+    match storage::resolve_conflict_after_dashboard_auth(
+        &s.paths,
+        &q.scope_id,
+        &id,
+        input.expected_revision,
+        &input.decision,
+    ) {
+        Ok(node) => Json(json!({"data":{"node":node}})).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+
+async fn review(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ScopeQuery>,
+    Json(input): Json<Review>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    if q.scope_id != input.scope_id {
+        return err(
+            StatusCode::BAD_REQUEST,
+            "INVALID_ARGUMENT",
+            "scope mismatch",
+        );
+    }
+    match storage::review_after_dashboard_auth(&s.paths, &q.scope_id, &id, input.expected_revision)
+    {
+        Ok(v) => Json(json!({"data":{"node":v}})).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+fn store_error(e: LkeError) -> Response {
+    match e {
+        LkeError::Input(_) => err(
+            StatusCode::BAD_REQUEST,
+            "INVALID_ARGUMENT",
+            "request is invalid",
+        ),
+        LkeError::NotFound(_) => err(StatusCode::NOT_FOUND, "NOT_FOUND", "resource not found"),
+        LkeError::Conflict(_) => err(
+            StatusCode::CONFLICT,
+            "VERSION_CONFLICT",
+            "record changed; refresh and retry",
+        ),
+        LkeError::Forbidden(_) => err(StatusCode::FORBIDDEN, "FORBIDDEN", "access denied"),
+        LkeError::Quota(_) => err(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "QUOTA_EXCEEDED",
+            "storage quota reached",
+        ),
+        _ => err500(),
+    }
+}
+fn err500() -> Response {
+    err(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "STORAGE_ERROR",
+        "request could not be completed",
+    )
+}
+fn status_error(s: StatusCode) -> Response {
+    let (c, m) = match s {
+        StatusCode::UNAUTHORIZED => ("UNAUTHENTICATED", "owner login required"),
+        StatusCode::FORBIDDEN => ("FORBIDDEN", "request not allowed"),
+        StatusCode::TOO_MANY_REQUESTS => ("RATE_LIMITED", "retry after a short delay"),
+        _ => ("STORAGE_ERROR", "request could not be completed"),
+    };
+    err(s, c, m)
+}
+fn err(s: StatusCode, c: &str, m: &str) -> Response {
+    (s, Json(json!({"error":{"code":c,"message":m}}))).into_response()
+}

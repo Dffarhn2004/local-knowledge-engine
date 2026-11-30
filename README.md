@@ -1,56 +1,139 @@
 # Local Knowledge Engine (LKE)
 
-A local-first, self-evolving knowledge graph and shared memory engine for heterogeneous AI coding agents, written in Rust. One native process, one embedded database, one canonical knowledge store for Cursor, Codex and Claude Code. No required cloud service, separate database, paid API, Node.js runtime or Docker.
+LKE is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback.
 
-**Status:** specification only; implementation and benchmark results do not yet exist. Windows 11 x64 is the first supported platform.
+## Status
 
-## Read before implementing
+This is an active development branch, not a production release. Work is isolated on `codex/phase-0-bootstrap`; `main` is unchanged. Recent Agent Skills import/export, routing evaluation, and dashboard version-diff changes have not been built or tested; the prior Linux/Windows CI run predates them. Actual Cursor, Codex, Claude Code, and browser smoke tests have not yet been recorded. Do not use it with important project data until the backup, security, and client-compatibility gates are complete.
 
-- [AGENTS.md](AGENTS.md): canonical agent instructions and quality gates.
-- [PRD](PRD.md): requirements, scope and acceptance criteria.
-- [Architecture](ARCHITECTURE.md): process, modules, storage and deployment.
-- [Knowledge graph](KNOWLEDGE_GRAPH.md): graph model, schema and retrieval.
-- [Memory lifecycle](MEMORY_LIFECYCLE.md): ingestion, compaction, versioning, retention.
-- [MCP specification](MCP_SPEC.md): tools, sessions, client integration and error contracts.
-- [Security](SECURITY.md): threat model and privacy controls.
-- [Benchmarks](BENCHMARKS.md): reproducible measurement targets.
-- [Roadmap](ROADMAP.md): phased implementation, verification and release.
-- [Decision log](docs/ADR.md): initial architectural decisions.
+## Implemented
 
-## Intended workflow
+- Offline initialization, seed validation, doctor checks, and versioned SQLite migrations.
+- Personal and project scopes, registered worktrees, agent credentials and per-scope grants.
+- Evidence-backed memory revisions, search, bounded graph traversal, sessions, checkpoints, and handovers.
+- Authenticated loopback MCP and an embedded owner dashboard.
+- Conflict review, owner pins, scoped feedback, bounded compaction with CAS undo, owner-triggered retention, redacted audit activity, and hash-bound scope purge with a verified backup.
+- Owner-triggered exact-duplicate graph merge for Personal/Project scopes, with a hash-bound preview, verified pre-merge backup, evidence/edge/pin transfer, and old-ID redirects.
+- Versioned portable JSON graph export/import for Personal/Project scopes, with schema and content-hash validation, a dry-run, collision checks, a verified pre-import backup, and no executable payload.
+- Project-scoped skill exceptions and outcome evaluation; owner exceptions suppress an exact active skill version only for that project.
+- An original 15-skill starter pack that remains inactive until the owner explicitly reviews and activates its exact manifest.
+- Deterministic, byte-bounded skill routing. Optional `get_project_context.include_skills` requires a separate Master read grant.
+- Owner-only external skill import preview and quarantine. Imported Markdown is size/path checked, never fetched or executed, and requires separate license review, activation, version rollback, or exact-version revocation.
+- Export of active owner-approved skills as Agent Skills-compatible `SKILL.md` directories, with hash-checked text resources and no executable files.
+- Read-only batch Agent Skills folder preflight that reports all valid and invalid skill directories without writing manifests or printing skill contents.
+- Best-effort batch conversion writes manifests for valid Agent Skills folders and records skipped folders in a report, so one malformed skill does not block the rest.
+- Read-only routing evaluation reports retrieval metrics and route latency; `scripts/benchmark-routing.ps1` collects repeated Windows runs without copying task text.
+- `lke capture checkpoint` submits an explicit bounded session summary with a scoped agent token from an environment variable; it does not read transcripts or install client hooks. See [docs/CAPTURE_ADAPTERS.md](docs/CAPTURE_ADAPTERS.md) for the hook contract.
 
-1. Agent opens a repository and resolves its project scope.
-2. Agent retrieves relevant, bounded context (not a full memory dump).
-3. Agent performs the requested task and validates the result.
-4. Agent records durable facts, evidence, decisions and a compact handover.
-5. LKE consolidates duplicates, tracks conflicting or superseded facts and maintains storage budgets.
-6. Another agent retrieves the latest valid knowledge and continues.
+## Build and start
 
-## Planned quickstart (not implemented yet)
+Print the installed binary version with `lke --version`.
+
+Use the locked Rust toolchain listed in `rust-toolchain.toml`.
 
 ```powershell
-cargo build --release --locked
-.\target\release\lke.exe init
-.\target\release\lke.exe serve
-.\target\release\lke.exe doctor
+cargo run --locked -- validate-seeds
+cargo run --locked -- init
+cargo run --locked -- doctor
+cargo run --locked -- serve
 ```
 
-Planned dashboard: http://127.0.0.1:7890/ . Planned MCP endpoint: http://127.0.0.1:7890/mcp (authenticated). The database belongs in the user's local application data directory, never in Git. The dashboard is served by the Rust binary with embedded assets.
+The first `init` prints the owner token once. Keep it private. The local dashboard and MCP endpoint bind to loopback; the dashboard is at [http://127.0.0.1:7890/](http://127.0.0.1:7890/).
 
-The engine is local, but cloud-based coding agents may send retrieved context to their respective providers. No claim of offline inference, automatic capture of all chat histories, or identical reasoning across models is made.
+Register a project before granting an agent access:
 
-## Development
+```powershell
+cargo run --locked -- project register "C:\path\to\project" "My Project"
+cargo run --locked -- project list
+cargo run --locked -- agent add <project-scope-uuid> "codex"
+```
 
-Follow the phase gates in ROADMAP.md. Do not implement later phases until prerequisites pass. Use fixtures, not real client data. The first deliverable is a working, bounded, secure graph store and MCP integration, not a demo dashboard with fake data.
+The agent credential is shown once. LKE does not edit client configuration automatically. Follow [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md) for the Windows preview binary, local setup, and environment-based Cursor, Codex, or Claude Code configuration. See [MCP_SPEC.md](MCP_SPEC.md) for the transport contract and [docs/OPERATIONS.md](docs/OPERATIONS.md) for local operation.
 
-License: undecided; repository is private. Do not add a license or publish artifacts without owner approval.
+## Portable graph transfer
 
-## Master Brain extension (v0.2)
-- [Master Brain](MASTER_BRAIN.md): protected initial skills and four knowledge planes.
-- [Skill Engine](SKILL_ENGINE.md): import, versioning, routing, quotas, data model.
-- [Skill MCP](SKILL_MCP.md): skill tool and owner API contracts.
-- [Skill catalog A-J](SKILL_CATALOG.md): 305 planned topics and upstream candidates.
-- [Seed manifests](seeds/README.md): 15 original text-only starter skills and machine-readable catalog.
-- [Implementation handoff](docs/IMPLEMENTATION_HANDOFF.md): next-agent entry point.
+Export a non-Master scope to a new JSON file. Import it into an existing Personal or Project scope only after reviewing the dry-run:
 
-Specs only; no external pack downloaded or approved, no active engine. See v0.2 roadmap extension.
+```powershell
+cargo run --locked -- graph export personal .\personal.lke-graph.json
+$targetScopeId = "paste-target-scope-id-from-project-list"
+cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --dry-run
+cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --apply
+```
+
+The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Imported claims are marked observed, and current active memories become drafts for owner review. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
+
+## Agent Skills export
+
+Export an active, owner-approved skill into a new Agent Skills directory:
+
+```powershell
+cargo run --locked -- skill list
+cargo run --locked -- skill export "<active-skill-key>" .\agent-skills
+```
+
+The command creates one uniquely named skill folder under the output parent and refuses to overwrite it. It exports Markdown and validated text resources only; it never creates or runs scripts. The source license is included only when LKE has an explicit reviewed license identifier. See [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md) for format limits.
+
+To export every active, owner-approved skill in one pass, run `cargo run --locked -- skill export-all .\\agent-skills`. LKE preflights the full export set, caps it at 500 skills and 25 MiB, and refuses if any target folder already exists.
+
+For a parent folder containing multiple skill directories, generate one manifest per skill in a single command:
+
+```powershell
+cargo run --locked -- skill manifests .\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<commit>/skills" "<commit>" MIT .\manifests
+```
+
+LKE validates all direct skill folders first, then writes up to 20 separate manifests into a new output directory. Preview the complete set without writing anything using `cargo run --locked -- skill preview-batch .\manifests\my-repo-1.0.0-manifests`, then stage each manifest separately through the dashboard. These commands never activate skills.
+
+For importing a compatible local Agent Skills folder, create a bounded JSON manifest for the owner dashboard:
+
+```powershell
+lke skill manifest .\skills\my-skill my-skill-pack 1.0.0 "https://github.com/owner/repo/tree/<commit>/my-skill" "<commit>" MIT .\manifest.json
+lke skill preview .\manifest.json
+```
+
+The manifest is not staged or activated automatically. Inspect its source revision and license, then use the dashboard quarantine flow. Compare an incoming manifest with the currently active version of the same external pack using `cargo run --locked -- skill diff .\manifest.json`; the command reports added, changed, unchanged, and removed skills/resources without writing to the database.
+ The converter accepts a constrained frontmatter profile and text files under `resources/`, `references/`, or `assets/`; details and limits are in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md).
+
+## Skill routing evaluation
+
+Evaluate local routing against a labeled JSON fixture without saving task text or results:
+
+```powershell
+cargo run --locked -- skill evaluate .\routing-evaluation.json
+```
+
+The report includes precision@4, recall, exact match, active-label coverage, selected skills, and response sizes. See [docs/ROUTING_EVALUATION.md](docs/ROUTING_EVALUATION.md) for the fixture schema and metric definitions. This is a retrieval measure; it does not measure downstream task success.
+
+## External skill import
+
+Use the owner dashboard’s **External skill quarantine** panel. The manifest format and exact checks are documented in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md), with a synthetic example in [docs/examples/external-skill-pack-v1.json](docs/examples/external-skill-pack-v1.json). Validation is read-only. Staging only creates a bounded quarantine record; review and activation are separate owner actions.
+
+The repository’s 305 catalog entries are planned topics, not installed or endorsed skills. The example pack is not seeded by `lke init`.
+
+## Explicit session capture
+
+A user-controlled hook or wrapper can call the opt-in `lke capture template|start|checkpoint|end|handover|handovers` commands to store bounded summaries and create or discover handovers. Credentials are read from an environment variable; LKE does not harvest transcripts or install client hooks. See [docs/CAPTURE_ADAPTERS.md](docs/CAPTURE_ADAPTERS.md) for command examples and summary limits.
+
+## Continuation and status
+
+- [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md): ordered next coding work.
+- [docs/REMAINING_REQUIREMENTS.md](docs/REMAINING_REQUIREMENTS.md): PRD requirements still open or unverified.
+- [docs/IMPLEMENTATION_QUEUE.md](docs/IMPLEMENTATION_QUEUE.md): concrete implementation tasks for FR-13 through FR-16.
+- [docs/VALIDATION_MATRIX.md](docs/VALIDATION_MATRIX.md): checks deferred until final verification.
+- [docs/CODE_MAP.md](docs/CODE_MAP.md): source and document map.
+- [docs/CONTINUATION_PROMPT.md](docs/CONTINUATION_PROMPT.md): ready-to-use next-session handoff.
+- [docs/IMPLEMENTATION_HANDOFF.md](docs/IMPLEMENTATION_HANDOFF.md): current branch snapshot and read order.
+
+## Project documents
+
+- [AGENTS.md](AGENTS.md): repository instructions and engineering gates.
+- [PRD.md](PRD.md): functional requirements and acceptance criteria.
+- [ARCHITECTURE.md](ARCHITECTURE.md): runtime, storage, security boundaries, and limits.
+- [MASTER_BRAIN.md](MASTER_BRAIN.md): knowledge planes and Master Brain requirements.
+- [SKILL_ENGINE.md](SKILL_ENGINE.md): skill registry, routing, lifecycle, and import contract.
+- [MCP_SPEC.md](MCP_SPEC.md): MCP tools and client setup.
+- [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md): Windows preview binary and MCP client quick start.
+- [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md): scoped graph export/import format, validation, and limits.
+- [SECURITY.md](SECURITY.md): threat model and defensive controls.
+- [ROADMAP.md](ROADMAP.md): implementation phases and release gates.
+- [docs/PROGRESS.md](docs/PROGRESS.md): implemented slices, CI evidence, and remaining work.
