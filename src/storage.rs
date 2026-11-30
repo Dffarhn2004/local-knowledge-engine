@@ -7494,8 +7494,16 @@ pub fn record_skill_feedback(
         || skill_id.len() > 128
         || version.trim().is_empty()
         || version.len() > 64
-        || !["implement", "review", "debug", "design", "test", "plan", "unknown"]
-            .contains(&task_type.as_str())
+        || ![
+            "implement",
+            "review",
+            "debug",
+            "design",
+            "test",
+            "plan",
+            "unknown",
+        ]
+        .contains(&task_type.as_str())
         || evidence_ref
             .as_deref()
             .is_some_and(|value| value.len() > 512 || sensitive(value))
