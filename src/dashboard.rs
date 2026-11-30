@@ -126,6 +126,18 @@ struct SkillImportRevisionInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ScopePurgePreviewInput {
+    scope_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopePurgeApplyInput {
+    scope_id: String,
+    expected_hash: String,
+    confirmation: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RetentionPreviewInput {
     scope_id: String,
     older_than_days: i64,
@@ -162,6 +174,14 @@ pub fn router(paths: DataPaths) -> Router {
             axum::routing::post(undo_compaction),
         )
         .route("/api/v1/maintenance/retention", get(retention_plans))
+        .route(
+            "/api/v1/maintenance/purge/preview",
+            axum::routing::post(scope_purge_preview),
+        )
+        .route(
+            "/api/v1/maintenance/purge/apply",
+            axum::routing::post(purge_scope),
+        )
         .route(
             "/api/v1/maintenance/retention/preview",
             axum::routing::post(retention_preview),
@@ -713,6 +733,39 @@ async fn rollback_skill_import(
         &s.paths,
         &import_id,
         &input.expected_manifest_sha256,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn scope_purge_preview(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<ScopePurgePreviewInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::scope_purge_preview(&s.paths, &input.scope_id) {
+        Ok(plan) => Json(json!({"data":plan})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn purge_scope(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<ScopePurgeApplyInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::purge_scope_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &input.expected_hash,
+        &input.confirmation,
     ) {
         Ok(result) => Json(json!({"data":result})).into_response(),
         Err(error) => store_error(error),
