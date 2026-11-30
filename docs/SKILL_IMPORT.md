@@ -10,7 +10,8 @@ External skill packs are imported through the authenticated local owner dashboar
 4. Inspect the stored manifest in the quarantine list. Confirm the upstream revision and the license terms for the exact contents.
 5. Record the license review. Approval changes the status only to `approved_pending_activation`; it does not make the content available to agents.
 6. Activate the exact manifest hash as a separate action. Activation creates an immutable external pack version with namespaced skill IDs and `text_only` execution. The owner can later activate a reviewed version or roll back the active version.
-7. Rollback restores the latest earlier installed version of that pack when one exists. If no earlier installed version exists, the imported version is disabled. Content and audit history remain stored.
+7. Rollback restores the latest earlier installed version of that pack when one exists. If no earlier installed version exists, the imported version is disabled. A version marked rolled back is not silently reconsidered as the previous version on a later rollback.
+8. Revoke an installed external version when its source or license must no longer be used. Revocation immediately removes its skills from routing, marks the exact version rejected/revoked, and cannot be undone through import activation. Other approved versions require their own explicit review and activation.
 
 Every mutating dashboard request requires the owner session and CSRF token. Review and activation are bound to the canonical manifest SHA-256. While a manifest is still quarantined, the owner may correct it with the expected old hash; this replaces the staged text, clears any previous review, records both hashes in audit, and requires fresh inspection and license review.
 
@@ -44,5 +45,6 @@ All routes are local owner-dashboard routes under `/api/v1/skills/imports`:
 | POST | `/{import_id}/review` | Approve license review or reject, with expected hash |
 | POST | `/{import_id}/activate` | Activate an approved exact version |
 | POST | `/{import_id}/rollback` | Restore an earlier installed version or disable it |
+| POST | `/{import_id}/revoke` | Permanently revoke this exact installed external version; removes it from routing |
 
 The database keeps quarantined/rejected manifest text bounded and the audit log stores hashes and decisions, not the full imported content. Imported text is not exposed through MCP until activation.
