@@ -68,6 +68,8 @@ cargo run --locked -- skill export "<active-skill-key>" .\agent-skills
 
 The command creates one uniquely named skill folder under the output parent and refuses to overwrite it. It exports Markdown and validated text resources only; it never creates or runs scripts. The source license is included only when LKE has an explicit reviewed license identifier. See [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md) for format limits.
 
+To export every active, owner-approved skill in one pass, run `cargo run --locked -- skill export-all .\\agent-skills`. LKE preflights the full export set, caps it at 500 skills and 25 MiB, and refuses if any target folder already exists.
+
 For a parent folder containing multiple skill directories, generate one manifest per skill in a single command:
 
 ```powershell
