@@ -118,14 +118,23 @@ pub fn manifest_from_directory(
     }
 
     let mut resources = Vec::new();
-    let resources_directory = directory.join("resources");
-    match fs::symlink_metadata(&resources_directory) {
-        Ok(metadata) if metadata.file_type().is_dir() => {
-            collect_resources(&name, &resources_directory, "", 0, &mut resources)?;
+    for resource_root in ["resources", "references", "assets"] {
+        let resource_directory = directory.join(resource_root);
+        match fs::symlink_metadata(&resource_directory) {
+            Ok(metadata) if metadata.file_type().is_dir() => collect_resources(
+                &name,
+                resource_root,
+                &resource_directory,
+                "",
+                0,
+                &mut resources,
+            )?,
+            Ok(_) => {
+                return Err(input_error("skill resource directories must be real directories"));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
-        Ok(_) => return Err(input_error("resources must be a real directory")),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
     }
 
     let manifest = MasterImportInput {
@@ -417,10 +426,10 @@ fn validate_directory_entries(directory: &Path) -> Result<(), LkeError> {
         }
         match name.as_str() {
             "SKILL.md" if metadata.file_type().is_file() => {}
-            "resources" if metadata.file_type().is_dir() => {}
+            "resources" | "references" | "assets" if metadata.file_type().is_dir() => {}
             _ => {
                 return Err(input_error(
-                    "this converter accepts only SKILL.md and a text-only resources/ directory",
+                    "this converter accepts SKILL.md and text-only resources/, references/, or assets/ directories",
                 ));
             }
         }
@@ -430,6 +439,7 @@ fn validate_directory_entries(directory: &Path) -> Result<(), LkeError> {
 
 fn collect_resources(
     skill_id: &str,
+    resource_root: &str,
     directory: &Path,
     relative: &str,
     depth: usize,
@@ -461,7 +471,14 @@ fn collect_resources(
             return Err(input_error("resource symlinks are not accepted"));
         }
         if metadata.file_type().is_dir() {
-            collect_resources(skill_id, &path, &relative_path, depth + 1, output)?;
+            collect_resources(
+                skill_id,
+                resource_root,
+                &path,
+                &relative_path,
+                depth + 1,
+                output,
+            )?;
             continue;
         }
         if !metadata.file_type().is_file() {
@@ -486,7 +503,7 @@ fn collect_resources(
                 ));
             }
         };
-        let resource_path = format!("resources/{relative_path}");
+        let resource_path = format!("{resource_root}/{relative_path}");
         if resource_path.len() > 256 {
             return Err(input_error("resource path exceeds 256 bytes"));
         }
