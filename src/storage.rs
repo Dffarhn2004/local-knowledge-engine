@@ -8035,6 +8035,9 @@ pub fn export_agent_skill(
         ));
     }
     let body = agent_skill_body(&skill)?;
+    if body.trim().is_empty() {
+        return Err(LkeError::Integrity("active skill has no exportable instructions".into()));
+    }
     let license = skill
         .content
         .get("license_identifier")
@@ -8135,7 +8138,7 @@ fn agent_skill_directory_name(stable_key: &str) -> String {
         } else if !slug.is_empty() && !slug.ends_with('-') {
             slug.push('-');
         }
-        if slug.len() >= 55 {
+        if slug.len() >= 47 {
             break;
         }
     }
@@ -8145,7 +8148,7 @@ fn agent_skill_directory_name(stable_key: &str) -> String {
     if slug.is_empty() {
         slug.push_str("skill");
     }
-    format!("{slug}-{}", &sha(stable_key.as_bytes())[..8])
+    format!("{slug}-{}", &sha(stable_key.as_bytes())[..16])
 }
 
 fn yaml_double_quoted(value: &str) -> String {
