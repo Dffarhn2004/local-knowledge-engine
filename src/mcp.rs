@@ -1494,7 +1494,7 @@ mod tests {
         assert!(notification.status().is_success());
 
         let listed = send(
-            state,
+            state.clone(),
             &issued.token,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         )
