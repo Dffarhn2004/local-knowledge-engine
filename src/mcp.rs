@@ -1429,4 +1429,87 @@ mod tests {
         assert!(!within_rate_limit(&rates, "agent-a"));
         assert!(within_rate_limit(&rates, "agent-b"));
     }
+
+    #[tokio::test]
+    async fn stateless_streamable_http_initializes_and_lists_skill_resource_tool() {
+        async fn send(
+            state: McpState,
+            token: &str,
+            payload: serde_json::Value,
+        ) -> Response {
+            let request = Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header(header::HOST, "127.0.0.1:7890")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream")
+                .body(Body::from(payload.to_string()))
+                .expect("build MCP request");
+            mcp_endpoint(State(state), request).await
+        }
+
+        async fn json_body(response: Response) -> serde_json::Value {
+            let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES)
+                .await
+                .expect("bounded MCP response");
+            serde_json::from_slice(&bytes).expect("JSON MCP response")
+        }
+
+        let root = std::env::temp_dir().join(format!("lke-mcp-{}", uuid::Uuid::new_v4()));
+        let paths = DataPaths::from_root(&root);
+        storage::init(&paths).expect("initialize isolated store");
+        let issued = storage::agent_issue(&paths, "personal", "protocol smoke")
+            .expect("issue isolated test credential");
+        let state = McpState {
+            paths: paths.clone(),
+            rates: Arc::new(Mutex::new(HashMap::new())),
+        };
+
+        let initialized = send(
+            state.clone(),
+            &issued.token,
+            json!({
+                "jsonrpc":"2.0",
+                "id":1,
+                "method":"initialize",
+                "params":{
+                    "protocolVersion":"2026-07-28",
+                    "capabilities":{},
+                    "clientInfo":{"name":"lke-protocol-smoke","version":"0.1.0"}
+                }
+            }),
+        )
+        .await;
+        assert_eq!(initialized.status(), StatusCode::OK);
+        assert!(initialized.headers().get("mcp-session-id").is_none());
+        let initialized = json_body(initialized).await;
+        assert_eq!(initialized["result"]["protocolVersion"], "2026-07-28");
+
+        let notification = send(
+            state.clone(),
+            &issued.token,
+            json!({
+                "jsonrpc":"2.0",
+                "method":"notifications/initialized"
+            }),
+        )
+        .await;
+        assert!(notification.status().is_success());
+
+        let listed = send(
+            state,
+            &issued.token,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        )
+        .await;
+        assert_eq!(listed.status(), StatusCode::OK);
+        let listed = json_body(listed).await;
+        let tools = listed["result"]["tools"]
+            .as_array()
+            .expect("tool listing");
+        assert!(tools.iter().any(|tool| tool["name"] == "get_skill_resource"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
