@@ -337,7 +337,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                     )));
                 }
 
-                let (manifests, report) = agent_skill::manifests_from_directory_best_effort(
+                let (manifests, mut report) = agent_skill::manifests_from_directory_best_effort(
                     std::path::Path::new(&directory),
                     &pack_id_prefix,
                     &version,
@@ -346,6 +346,10 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                     &license_identifier,
                     license_text_sha256.as_deref(),
                 )?;
+                if let Some(fields) = report.as_object_mut() {
+                    fields.insert("manifest_files_written".into(), serde_json::json!(true));
+                    fields.insert("manifest_output_directory".into(), serde_json::json!("manifests"));
+                }
                 let mut outputs = Vec::with_capacity(manifests.len());
                 let mut skill_ids = std::collections::BTreeSet::new();
                 for manifest in &manifests {
