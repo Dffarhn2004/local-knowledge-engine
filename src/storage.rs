@@ -20,7 +20,8 @@ const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle
 const MIGRATION_10: &str = include_str!("../migrations/0010_master_pack_activation_history.sql");
 const MIGRATION_11: &str = include_str!("../migrations/0011_node_redirects.sql");
 const MIGRATION_12: &str = include_str!("../migrations/0012_project_skill_links.sql");
-const MIGRATIONS: [(i64, &str); 12] = [
+const MIGRATION_13: &str = include_str!("../migrations/0013_skill_feedback_task_type.sql");
+const MIGRATIONS: [(i64, &str); 13] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -33,8 +34,9 @@ const MIGRATIONS: [(i64, &str); 12] = [
     (10, MIGRATION_10),
     (11, MIGRATION_11),
     (12, MIGRATION_12),
+    (13, MIGRATION_13),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 12;
+const LATEST_SCHEMA_VERSION: i64 = 13;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -4628,6 +4630,7 @@ pub struct SkillFeedbackWrite {
     pub scope_id: String,
     pub skill_id: String,
     pub version: String,
+    pub task_type: Option<String>,
     pub useful: bool,
     pub evidence_ref: Option<String>,
     pub reason: Option<String>,
@@ -4640,6 +4643,7 @@ pub struct SkillFeedbackRecord {
     pub scope_id: String,
     pub skill_id: String,
     pub version: String,
+    pub task_type: String,
     pub useful: bool,
     pub evidence_ref: Option<String>,
     pub reason: Option<String>,
@@ -7234,20 +7238,22 @@ pub fn project_skill_evaluation(
     }
     let feedback = {
         let mut statement = connection.prepare(
-            "SELECT skill_id,version,count(*),
+            "SELECT skill_id,version,task_type,count(*),
                     sum(CASE WHEN useful=1 THEN 1 ELSE 0 END),
                     sum(CASE WHEN useful=0 THEN 1 ELSE 0 END),max(created_at)
              FROM skill_feedback WHERE scope_id=?1
-             GROUP BY skill_id,version ORDER BY max(created_at) DESC,skill_id,version LIMIT ?2",
+             GROUP BY skill_id,version,task_type
+             ORDER BY max(created_at) DESC,skill_id,version,task_type LIMIT ?2",
         )?;
         let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
             Ok(serde_json::json!({
                 "skill_id":row.get::<_,String>(0)?,
                 "version":row.get::<_,String>(1)?,
-                "total":row.get::<_,i64>(2)?,
-                "useful":row.get::<_,i64>(3)?,
-                "not_useful":row.get::<_,i64>(4)?,
-                "latest_at":row.get::<_,i64>(5)?
+                "task_type":row.get::<_,String>(2)?,
+                "total":row.get::<_,i64>(3)?,
+                "useful":row.get::<_,i64>(4)?,
+                "not_useful":row.get::<_,i64>(5)?,
+                "latest_at":row.get::<_,i64>(6)?
             }))
         })?;
         rows.collect::<Result<Vec<_>, _>>()?
@@ -7474,11 +7480,13 @@ pub fn record_skill_feedback(
         scope_id,
         skill_id,
         version,
+        task_type: task_type_input,
         useful,
         evidence_ref,
         reason,
         idempotency_key,
     } = input;
+    let task_type = task_type_input.unwrap_or_else(|| "unknown".to_string());
     validate_session_actor_scope(agent_id, &scope_id)?;
     validate_idempotency_key(&idempotency_key)?;
     if scope_id == "master"
@@ -7486,6 +7494,8 @@ pub fn record_skill_feedback(
         || skill_id.len() > 128
         || version.trim().is_empty()
         || version.len() > 64
+        || !["implement", "review", "debug", "design", "test", "plan", "unknown"]
+            .contains(&task_type.as_str())
         || evidence_ref
             .as_deref()
             .is_some_and(|value| value.len() > 512 || sensitive(value))
@@ -7497,7 +7507,8 @@ pub fn record_skill_feedback(
     }
     let payload = serde_json::json!({
         "operation":"record_skill_feedback","scope_id":scope_id,"skill_id":skill_id,
-        "version":version,"useful":useful,"evidence_ref":evidence_ref,"reason":reason
+        "version":version,"task_type":task_type,"useful":useful,
+        "evidence_ref":evidence_ref,"reason":reason
     });
     let payload_hash = sha(&serde_json::to_vec(&payload)?);
     let mut connection = open(&p.database())?;
@@ -7536,15 +7547,16 @@ pub fn record_skill_feedback(
         scope_id: scope_id.clone(),
         skill_id: skill_id.clone(),
         version: version.clone(),
+        task_type: task_type.clone(),
         useful,
         evidence_ref: evidence_ref.clone(),
         reason: reason.clone(),
         created_at: at,
     };
     transaction.execute(
-        "INSERT INTO skill_feedback(feedback_id,scope_id,skill_id,version,agent_id,useful,evidence_ref,reason,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        rusqlite::params![record.id,scope_id,skill_id,version,agent_id,useful,evidence_ref,reason,at]
+        "INSERT INTO skill_feedback(feedback_id,scope_id,skill_id,version,agent_id,task_type,useful,evidence_ref,reason,created_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        rusqlite::params![record.id,scope_id,skill_id,version,agent_id,task_type,useful,evidence_ref,reason,at]
     )?;
     idempotency_store(
         &transaction,
@@ -7562,7 +7574,7 @@ pub fn record_skill_feedback(
         &skill_id,
         at,
         &serde_json::json!({
-            "version":version,"useful":useful
+            "version":version,"task_type":task_type,"useful":useful
         })
         .to_string(),
     )?;
@@ -8147,6 +8159,7 @@ mod tests {
                 scope_id: "personal".into(),
                 skill_id: "workflow.systematic-debugging".into(),
                 version: "1.0.0".into(),
+                task_type: None,
                 useful: true,
                 evidence_ref: Some("synthetic test passed".into()),
                 reason: Some("reproduction steps were useful".into()),
@@ -8236,6 +8249,7 @@ mod tests {
                 scope_id: project.scope.clone(),
                 skill_id: "workflow.systematic-debugging".into(),
                 version: "1.0.0".into(),
+                task_type: Some("debug".into()),
                 useful: false,
                 evidence_ref: Some("tests/failed-debugging-run".into()),
                 reason: Some("The guidance did not match this project workflow.".into()),
@@ -8244,6 +8258,7 @@ mod tests {
         )
         .expect("record project-scoped outcome");
         assert!(!feedback.useful);
+        assert_eq!(feedback.task_type, "debug");
 
         let evaluation = project_skill_evaluation(&paths, &project.scope, 50)
             .expect("project-scoped evaluation");
@@ -8251,6 +8266,7 @@ mod tests {
             evaluation["feedback"][0]["skill_id"],
             "workflow.systematic-debugging"
         );
+        assert_eq!(evaluation["feedback"][0]["task_type"], "debug");
         assert_eq!(evaluation["feedback"][0]["useful"], 0);
         assert_eq!(evaluation["feedback"][0]["not_useful"], 1);
         assert_eq!(evaluation["exceptions"][0]["id"], exception_id);

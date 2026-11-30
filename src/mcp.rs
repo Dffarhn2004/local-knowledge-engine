@@ -218,6 +218,8 @@ struct SkillFeedbackInput {
     project_id: String,
     stable_key: String,
     revision: String,
+    /// One of implement, review, debug, design, test, plan, or unknown. Raw task text is never stored.
+    task_type: Option<String>,
     useful: bool,
     evidence_ref: Option<String>,
     reason: Option<String>,
@@ -739,6 +741,7 @@ impl LkeMcpServer {
                 scope_id: input.project_id,
                 skill_id: input.stable_key,
                 version: input.revision,
+                task_type: input.task_type,
                 useful: input.useful,
                 evidence_ref: input.evidence_ref,
                 reason: input.reason,

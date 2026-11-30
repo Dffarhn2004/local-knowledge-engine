@@ -2,7 +2,7 @@
 
 Extends MCP_SPEC.md; existing transport, auth, idempotency, bounds, error and project rules apply. Skills are data/guidance, not dynamically registered executable MCP tools. Master read grant is separate from Personal/Project access; each skill tool requires both the caller's project read grant and explicit Master read grant. Public health exposes no registry details.
 
-Current implementation exposes active-only list/search/get/route/feedback for active reviewed skills. Project-scoped owner exceptions are stored against an exact skill revision and exclude that version from routing only in the selected project; the owner dashboard also shows bounded per-project useful/not-useful aggregates. Feedback does not change Master truth or approval. The dashboard supports full-pack inventory and hash-bound owner activation. Resource reads, context-envelope integration, revision lifecycle, and full skill graph views remain unimplemented.
+Current implementation exposes active-only list/search/get/route/feedback for active reviewed skills. Feedback accepts only the fixed task categories implement, review, debug, design, test, plan, or unknown; it does not store task text. Project-scoped owner exceptions are stored against an exact skill revision and exclude that version from routing only in the selected project; the owner dashboard also shows bounded per-project useful/not-useful aggregates. Feedback does not change Master truth or approval. The dashboard supports full-pack inventory and hash-bound owner activation. Resource reads, context-envelope integration, revision lifecycle, and full skill graph views remain unimplemented.
 
 | Tool | Inputs | Output |
 |---|---|---|
@@ -11,7 +11,7 @@ Current implementation exposes active-only list/search/get/route/feedback for ac
 | get_skill | project_id, stable_key, revision_id?, sections?, max_bytes? | bounded active text sections, source/license state/version; inactive revisions are unavailable; oversized responses return a bounded error |
 | get_skill_resource | project_id, revision_id, resource_id, max_bytes? | bounded approved text resource with provenance; no arbitrary path or executable |
 | route_skills | project_id, task, stack?, task_type?, max_skills?, max_bytes? | selected approved guidance, dependency/conflict reasons, omitted, budget |
-| record_skill_feedback | project_id, stable_key, revision, useful, evidence_ref?, reason?, idempotency_key | idempotent project-scoped feedback; no truth/approval mutation |
+| record_skill_feedback | project_id, stable_key, revision, task_type?, useful, evidence_ref?, reason?, idempotency_key | idempotent project-scoped feedback grouped by a fixed task category; no raw task text or truth/approval mutation |
 
 `get_project_context` accepts `include_skills=false` by default for backwards compatibility. When true, it requires both the project read grant and an explicit Master read grant, then returns project memories and the advisory `skill_route` under one serialized byte cap. If the cap is tight, route details and selected skills are trimmed and marked truncated; project and Master planes remain explicit. Task summary, stack filters, and a skill-specific budget are not implemented yet. Agent cannot use arbitrary skill content to call other tools. Owner-only dashboard routes now support read-only import preview, staged quarantine, corrections while quarantined, source/license review, explicit activation, and rollback; archive/resource import, external resource reads, and native skill export remain open.
 
