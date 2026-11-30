@@ -159,6 +159,74 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 println!("{}", serde_json::to_string_pretty(&skills)?);
                 Ok(())
             }
+            Some("preview-batch") => {
+                let directory = arg(&mut a, "directory containing manifest JSON files")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let directory_path = std::path::Path::new(&directory);
+                let root = std::fs::symlink_metadata(directory_path)?;
+                if !root.file_type().is_dir() {
+                    return Err(error::LkeError::Input(
+                        "manifest batch must be a real directory".into(),
+                    ));
+                }
+                let mut manifest_files = Vec::new();
+                for entry in std::fs::read_dir(directory_path)? {
+                    let entry = entry?;
+                    if !entry.file_type()?.is_file() {
+                        return Err(error::LkeError::Input(
+                            "manifest batch may contain only regular JSON files".into(),
+                        ));
+                    }
+                    let name = entry
+                        .file_name()
+                        .into_string()
+                        .map_err(|_| error::LkeError::Input(
+                            "manifest filenames must be UTF-8".into(),
+                        ))?;
+                    if !name.ends_with(".json") {
+                        return Err(error::LkeError::Input(
+                            "manifest batch may contain only .json files".into(),
+                        ));
+                    }
+                    manifest_files.push((name, entry.path()));
+                    if manifest_files.len() > 20 {
+                        return Err(error::LkeError::Input(
+                            "manifest preview batch is limited to 20 files".into(),
+                        ));
+                    }
+                }
+                manifest_files.sort_by(|left, right| left.0.cmp(&right.0));
+                if manifest_files.is_empty() {
+                    return Err(error::LkeError::Input(
+                        "manifest batch directory contains no JSON files".into(),
+                    ));
+                }
+
+                let mut manifests = Vec::with_capacity(manifest_files.len());
+                for (_, path) in manifest_files {
+                    let mut input = Vec::new();
+                    std::fs::File::open(path)?
+                        .take(256 * 1024 + 1)
+                        .read_to_end(&mut input)?;
+                    if input.len() > 256 * 1024 {
+                        return Err(error::LkeError::Input(
+                            "skill manifest exceeds 256 KiB".into(),
+                        ));
+                    }
+                    manifests.push(serde_json::from_slice::<storage::MasterImportInput>(&input)?);
+                }
+                let preview = storage::preview_master_import_batch(
+                    &paths::DataPaths::resolve()?,
+                    &manifests,
+                )?;
+                println!("{}", serde_json::to_string_pretty(&preview)?);
+                Ok(())
+            }
+
             Some("preview") => {
                 let source = arg(&mut a, "manifest JSON file")?;
                 if let Some(value) = a.next() {
@@ -329,7 +397,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke skill <list|export|manifest|manifests|preview> ...".into(),
+                "usage: lke skill <list|export|manifest|manifests|preview|preview-batch> ...".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
@@ -527,7 +595,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
