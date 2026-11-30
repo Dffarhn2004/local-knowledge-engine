@@ -1432,11 +1432,7 @@ mod tests {
 
     #[tokio::test]
     async fn streamable_http_handshake_lists_and_reads_approved_resource() {
-        async fn send(
-            state: McpState,
-            token: &str,
-            payload: serde_json::Value,
-        ) -> Response {
+        async fn send(state: McpState, token: &str, payload: serde_json::Value) -> Response {
             let request = Request::builder()
                 .method("POST")
                 .uri("/mcp")
@@ -1505,10 +1501,12 @@ mod tests {
         .await;
         assert_eq!(listed.status(), StatusCode::OK);
         let listed = json_body(listed).await;
-        let tools = listed["result"]["tools"]
-            .as_array()
-            .expect("tool listing");
-        assert!(tools.iter().any(|tool| tool["name"] == "get_skill_resource"));
+        let tools = listed["result"]["tools"].as_array().expect("tool listing");
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool["name"] == "get_skill_resource")
+        );
 
         let grant_connection =
             rusqlite::Connection::open(paths.database()).expect("open test grant database");
@@ -1547,9 +1545,7 @@ mod tests {
         let staged = storage::stage_master_import_after_dashboard_auth(&paths, &manifest)
             .expect("stage synthetic smoke pack");
         let import_id = staged["import_id"].as_str().expect("import ID");
-        let manifest_hash = staged["manifest_sha256"]
-            .as_str()
-            .expect("manifest hash");
+        let manifest_hash = staged["manifest_sha256"].as_str().expect("manifest hash");
         storage::review_master_import_after_dashboard_auth(
             &paths,
             import_id,
@@ -1585,7 +1581,11 @@ mod tests {
         .await;
         assert_eq!(resource_result.status(), StatusCode::OK);
         let resource_result = json_body(resource_result).await;
-        assert!(!resource_result["result"]["isError"].as_bool().unwrap_or(false));
+        assert!(
+            !resource_result["result"]["isError"]
+                .as_bool()
+                .unwrap_or(false)
+        );
         let text = resource_result["result"]["content"][0]["text"]
             .as_str()
             .expect("MCP tool text result");
