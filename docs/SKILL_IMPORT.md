@@ -38,6 +38,15 @@ lke skill manifests .\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<
 
 The batch folder must contain only direct skill directories, each named to match its `SKILL.md` frontmatter. A batch is capped at 20 skills. LKE validates and converts every directory before writing any output, then creates a new `<pack-id-prefix>-<version>-manifests` directory containing one JSON manifest per skill. The generated pack IDs are `<pack-id-prefix>-<skill-name>`, preserving a separate source path and review decision per skill. Existing output directories are never overwritten. Run `lke skill preview-batch .\manifests\my-repo-1.0.0-manifests` to validate the complete set against current duplicate checks and aggregate quarantine capacity. This is read-only. Stage and review each manifest separately through the owner dashboard; batch generation and preview do not stage or activate anything.
 
+Before generating files, audit a batch folder without writing manifests or persisting skill text:
+
+```powershell
+lke skill inspect-folder .\\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<commit>/skills" "<commit>" MIT
+```
+
+The report lists every valid skill and resource path with byte counts, and returns a per-directory error for invalid skills so one issue does not hide the rest of the batch. It excludes instruction and resource contents. This checks the same converter rules and provenance fields used by `lke skill manifests`; it does not check current quarantine duplicates or quota. Follow it with `lke skill manifests` and `lke skill preview-batch` when the folder is ready.
+
+
 To prepare a local folder for the existing quarantine flow, use:
 
 ```powershell
