@@ -1,25 +1,43 @@
 # Explicit capture adapter
 
-LKE supports a generic, opt-in checkpoint command that a user-controlled hook or wrapper can invoke after an agent prepares a short summary. It does not inspect client databases, read conversation transcripts, install hooks, or start background jobs.
+LKE supports a generic, opt-in command-line adapter that a user-controlled hook or wrapper can call at lifecycle boundaries. It does not inspect client databases, read conversation transcripts, install hooks, or start background jobs. The adapter stores only summaries explicitly supplied by the caller.
 
-## Checkpoint an existing session
+Set the agent credential in the environment of the process that launches the hook. Pass only the environment variable's name to LKE; never pass the credential as a command-line argument. The agent must have a write grant for the selected project scope.
 
-The agent must already have an active LKE session in the selected project scope. Set that agent's credential in the environment of the process that launches the hook. The credential value is never a command-line argument; pass only the variable name.
+## Start a session
 
-Example PowerShell flow:
-
-```powershell
+~~~powershell
 $env:LKE_CURSOR_TOKEN = Read-Host "Paste the Cursor agent credential"
-& $Lke capture checkpoint "<project-scope-uuid>" "<session-id>" 0 "cursor-checkpoint-001" .\checkpoint-summary.json LKE_CURSOR_TOKEN
-```
+& $Lke capture start "<project-scope-uuid>" "Implement the requested change" "cursor-start-001" LKE_CURSOR_TOKEN "feature/example"
+~~~
 
-The session ID and expected sequence come from the active session. Use sequence `0` for its first checkpoint, then use the latest sequence returned by LKE. An idempotency key must be unique for each summary attempt. A stale sequence or reused key with different content is rejected.
+The optional final arguments are branch and commit SHA, in that order. The command returns a session ID and initial sequence (0). Use an idempotency key that is unique for this start attempt.
+
+## Save a checkpoint
+
+Prepare a small JSON summary file, then call the adapter with the session ID and its latest sequence:
+
+~~~powershell
+& $Lke capture checkpoint "<project-scope-uuid>" "<session-id>" 0 "cursor-checkpoint-001" .\checkpoint-summary.json LKE_CURSOR_TOKEN
+~~~
+
+The first checkpoint uses expected sequence 0. Each successful checkpoint advances the sequence; use the returned sequence for the next checkpoint. A stale sequence or reuse of an idempotency key with different content is rejected.
+
+## End the session and create a handover
+
+The final summary is saved as the closing checkpoint and handover:
+
+~~~powershell
+& $Lke capture end "<project-scope-uuid>" "<session-id>" 1 .\final-summary.json partial "cursor-end-001" LKE_CURSOR_TOKEN
+~~~
+
+Use **complete** when the goal is done or **partial** when work remains. Supply the latest sequence returned by the preceding start/checkpoint call. The result contains the handover ID. Another authorized agent in the same scope can resume using LKE's session handover tools.
 
 ## Summary format
 
 The JSON file is bounded to 16 KiB at the CLI boundary and then validated against the existing 4 KiB session-summary limit. Only these summary fields are accepted:
 
-```json
+~~~json
 {
   "goal": "Implement the requested API change",
   "completed": ["Added the handler"],
@@ -33,8 +51,8 @@ The JSON file is bounded to 16 KiB at the CLI boundary and then validated agains
   },
   "next_action": "Review the implementation"
 }
-```
+~~~
 
-Fields are optional. Secret-like content, unsupported fields, invalid commit hashes, oversized entries, and control characters are rejected by the existing session validator. The command prints checkpoint metadata only, not the summary.
+Fields are optional. Secret-like content, unsupported fields, invalid commit hashes, oversized entries, and control characters are rejected by the existing session validator. Commands print IDs and lifecycle metadata only, never summary contents. Do not pass raw transcripts as summaries.
 
-This command is an integration primitive, not a client hook installation. A client-specific adapter still needs to produce the summary and call this command at an explicit checkpoint. Do not pass raw transcripts as summaries.
+This is a generic integration primitive, not a client hook installation. A client-specific adapter still needs to produce a summary and call the relevant command at explicit lifecycle boundaries. Hook wiring and installed-client compatibility remain unverified.
