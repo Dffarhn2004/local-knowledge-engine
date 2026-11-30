@@ -6249,7 +6249,7 @@ fn exact_duplicate_hash(
     }
     let nodes = {
         let mut statement = connection.prepare(
-            "SELECT n.id,n.canonical_key,n.node_type,r.revision,r.title,r.content_sha256,r.state
+            "SELECT n.id,n.canonical_key,n.node_type,r.revision,r.title,r.content_sha256,r.state,r.verification
              FROM nodes n JOIN node_revisions r
                ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
              WHERE n.scope_id=?1 AND n.id IN(?2,?3) ORDER BY n.id",
@@ -6264,6 +6264,7 @@ fn exact_duplicate_hash(
                     row.get::<_, String>(4)?,
                     row.get::<_, String>(5)?,
                     row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
                 ))
             })?;
         rows.collect::<Result<Vec<_>, _>>()?
@@ -6274,6 +6275,7 @@ fn exact_duplicate_hash(
     if nodes[0].2 != nodes[1].2
         || nodes[0].4 != nodes[1].4
         || nodes[0].5 != nodes[1].5
+        || nodes[0].7 != nodes[1].7
         || nodes.iter().any(|node| node.6 != "active")
     {
         return Err(LkeError::Conflict(
@@ -6388,9 +6390,9 @@ pub fn exact_duplicate_merge_candidates(
     let candidates = {
         let mut statement = connection.prepare(
             "WITH current_nodes AS (
-               SELECT n.id,n.canonical_key,n.node_type,r.title,r.content_sha256,
-                 min(n.id) OVER(PARTITION BY n.node_type,r.title,r.content_sha256) AS target_id,
-                 count(*) OVER(PARTITION BY n.node_type,r.title,r.content_sha256) AS duplicate_count
+               SELECT n.id,n.canonical_key,n.node_type,r.title,r.content_sha256,r.verification,
+                 min(n.id) OVER(PARTITION BY n.node_type,r.title,r.content_sha256,r.verification) AS target_id,
+                 count(*) OVER(PARTITION BY n.node_type,r.title,r.content_sha256,r.verification) AS duplicate_count
                FROM nodes n JOIN node_revisions r
                  ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
                WHERE n.scope_id=?1 AND r.state='active'
@@ -6402,7 +6404,7 @@ pub fn exact_duplicate_merge_candidates(
                    WHERE p.scope_id=n.scope_id AND p.node_id=n.id AND p.state='proposed')
              )
              SELECT source.id,source.canonical_key,target.id,target.canonical_key,
-                    source.node_type,source.title,source.content_sha256
+                    source.node_type,source.title,source.content_sha256,source.verification
              FROM current_nodes source
              JOIN current_nodes target ON target.id=source.target_id
              WHERE source.duplicate_count>1 AND source.id<>target.id
@@ -6417,6 +6419,7 @@ pub fn exact_duplicate_merge_candidates(
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
                 row.get::<_, String>(6)?,
+                row.get::<_, String>(7)?,
             ))
         })?;
         rows.collect::<Result<Vec<_>, _>>()?
@@ -6424,13 +6427,13 @@ pub fn exact_duplicate_merge_candidates(
     candidates
         .into_iter()
         .map(
-            |(source_id, source_key, target_id, target_key, node_type, title, content_sha256)| {
+            |(source_id, source_key, target_id, target_key, node_type, title, content_sha256, verification)| {
                 let expected_hash =
                     exact_duplicate_hash(&connection, scope_id, &source_id, &target_id)?;
                 Ok(serde_json::json!({
                     "source_id":source_id,"source_key":source_key,
                     "target_id":target_id,"target_key":target_key,
-                    "node_type":node_type,"title":title,"content_sha256":content_sha256,
+                    "node_type":node_type,"title":title,"content_sha256":content_sha256,"verification":verification,
                     "expected_hash":expected_hash,
                     "confirmation_phrase":format!("MERGE {source_id} INTO {target_id}")
                 }))
