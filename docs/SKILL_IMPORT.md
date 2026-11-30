@@ -15,6 +15,20 @@ External skill packs are imported through the authenticated local owner dashboar
 
 Every mutating dashboard request requires the owner session and CSRF token. Review and activation are bound to the canonical manifest SHA-256. While a manifest is still quarantined, the owner may correct it with the expected old hash; this replaces the staged text, clears any previous review, records both hashes in audit, and requires fresh inspection and license review.
 
+## Export an active skill in Agent Skills format
+
+Use the CLI to export one active, owner-approved skill:
+
+```powershell
+lke skill export "<active-skill-key>" .\\agent-skills
+```
+
+The output parent may be created if needed. LKE creates a new skill directory whose name matches the required frontmatter `name`, and refuses to overwrite an existing directory. The generated `SKILL.md` contains YAML frontmatter, the skill instructions, and LKE provenance in string-valued `metadata`. Stored text resources are included under their validated `resources/` paths after size and SHA-256 checks.
+
+LKE only exports active, owner-approved skills. It exports text content and never creates or executes scripts or binaries. It includes a license field only when the active skill has an explicit license identifier; an undecided license is not replaced with an invented grant. A skill with a description longer than 1024 characters is rejected because it cannot meet the Agent Skills frontmatter limit without changing its metadata.
+
+This command is an export path. Import still uses the authenticated dashboard's JSON quarantine manifest described below; LKE does not yet ingest arbitrary Agent Skills directories directly.
+
 ## Manifest v1
 
 The exact schema is visible in the synthetic [external-skill-pack-v1.json](examples/external-skill-pack-v1.json).
