@@ -383,7 +383,7 @@ fn inspect_batch_directory_internal(
         "valid_count": valid_count,
         "invalid_count": rows.len().saturating_sub(valid_count),
         "manifest_files_written": false,
-        "content_persisted": false,
+        "content_persisted_to_lke": false,
         "skill_text_included": false,
         "skills": rows
     });
