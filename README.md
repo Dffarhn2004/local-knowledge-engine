@@ -74,7 +74,7 @@ For a parent folder containing multiple skill directories, generate one manifest
 cargo run --locked -- skill manifests .\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<commit>/skills" "<commit>" MIT .\manifests
 ```
 
-LKE validates all direct skill folders first, then writes up to 20 separate manifests into a new output directory. Preview and submit each manifest separately; this command never stages or activates skills.
+LKE validates all direct skill folders first, then writes up to 20 separate manifests into a new output directory. Preview the complete set without writing anything using `cargo run --locked -- skill preview-batch .\manifests\my-repo-1.0.0-manifests`, then stage each manifest separately through the dashboard. These commands never activate skills.
 
 For importing a compatible local Agent Skills folder, create a bounded JSON manifest for the owner dashboard:
 
