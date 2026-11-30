@@ -35,6 +35,7 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 - 2026-11-30: Added a bounded batch Agent Skills folder converter and a read-only batch preview. Up to 20 direct skill directories are validated before per-skill manifests are written; batch preview checks duplicate versions and aggregate quarantine capacity without storing content. Build/tests were not run.
 - 2026-11-30: Added a bounded bulk export of all active owner-approved skills to Agent Skills folders, with 500-skill/25 MiB caps and preflight refusal on existing targets. Build/tests were not run.
 - 2026-11-30: Added a read-only import version diff for active external packs, including skill, text-resource, source-revision, and license metadata changes. Build/tests were not run.
+- 2026-11-30: Added the same hash-checked, read-only version comparison to each dashboard quarantine card. Build/tests were not run.
 
 ## Next actions
 
