@@ -49,8 +49,9 @@ Export a non-Master scope to a new JSON file. Import it into an existing Persona
 
 ```powershell
 cargo run --locked -- graph export personal .\personal.lke-graph.json
-cargo run --locked -- graph import <target-scope-id> .\personal.lke-graph.json --dry-run
-cargo run --locked -- graph import <target-scope-id> .\personal.lke-graph.json --apply
+$targetScopeId = "paste-target-scope-id-from-project-list"
+cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --dry-run
+cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --apply
 ```
 
 The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
