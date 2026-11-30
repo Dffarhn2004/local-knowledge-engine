@@ -5949,7 +5949,9 @@ fn scope_purge_snapshot(
     while let Some(row) = rows.next()? {
         let kind: String = row.get(0)?;
         let payload: String = row.get(1)?;
-        total_bytes = total_bytes.saturating_add(kind.len()).saturating_add(payload.len());
+        total_bytes = total_bytes
+            .saturating_add(kind.len())
+            .saturating_add(payload.len());
         if counts.values().sum::<i64>() >= 100_000 || total_bytes > 64 * 1024 * 1024 {
             return Err(LkeError::Quota(
                 "scope purge preview exceeds its 100,000-record or 64 MiB safety bound".into(),
@@ -5969,13 +5971,12 @@ fn scope_purge_snapshot(
     }))
 }
 
-pub fn scope_purge_preview(
-    p: &DataPaths,
-    scope_id: &str,
-) -> Result<serde_json::Value, LkeError> {
+pub fn scope_purge_preview(p: &DataPaths, scope_id: &str) -> Result<serde_json::Value, LkeError> {
     let connection = open(&p.database())?;
     let plane: Option<String> = connection
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
     if plane == "master" {
@@ -6000,9 +6001,7 @@ pub fn purge_scope_after_dashboard_auth(
     expected_hash: &str,
     confirmation: &str,
 ) -> Result<serde_json::Value, LkeError> {
-    if expected_hash.len() != 64
-        || !expected_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
+    if expected_hash.len() != 64 || !expected_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(LkeError::Input("invalid scope purge hash".into()));
     }
     if confirmation != format!("PURGE SCOPE {scope_id}") {
@@ -6013,7 +6012,9 @@ pub fn purge_scope_after_dashboard_auth(
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let plane: Option<String> = transaction
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
     if plane == "master" {
