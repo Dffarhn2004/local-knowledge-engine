@@ -3497,12 +3497,20 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
         validate_portable_evidence(&conflict.evidence)?;
         evidence_count = evidence_count.saturating_add(1);
     }
-    let conflicts_by_node: BTreeSet<&str> =
-        bundle.conflicts.iter().map(|conflict| conflict.node_id.as_str()).collect();
-    if current_revision_by_node.iter().any(|(node_id, (_, state))| {
-        state == "disputed" && !conflicts_by_node.contains(node_id.as_str())
-    }) {
-        return Err(invalid("every disputed node must include its open conflict"));
+    let conflicts_by_node: BTreeSet<&str> = bundle
+        .conflicts
+        .iter()
+        .map(|conflict| conflict.node_id.as_str())
+        .collect();
+    if current_revision_by_node
+        .iter()
+        .any(|(node_id, (_, state))| {
+            state == "disputed" && !conflicts_by_node.contains(node_id.as_str())
+        })
+    {
+        return Err(invalid(
+            "every disputed node must include its open conflict",
+        ));
     }
     if evidence_count > MAX_GRAPH_EVIDENCE_REFS {
         return Err(invalid("graph exceeds the evidence reference limit"));
