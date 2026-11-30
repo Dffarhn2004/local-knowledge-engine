@@ -53,6 +53,16 @@ The end command returns both the session ID and handover ID. An authorized recei
 
 The command prints the validated summary and source metadata as JSON so the receiving client or wrapper can provide that handoff context. It requires read access to the same scope and does not close or modify the session.
 
+## Discover recent handovers
+
+A receiving agent can list recent handovers in its granted scope and choose a session to resume:
+
+~~~powershell
+& $Lke capture handovers "<project-scope-uuid>" LKE_CODEX_TOKEN 10
+~~~
+
+The optional final value is a limit from 1 to 50 (default 10). Results contain validated summaries and are written to stdout as JSON. The command requires read access to the scope.
+
 ## Summary format
 
 The JSON file is bounded to 16 KiB at the CLI boundary and then validated against the existing 4 KiB session-summary limit. Only these summary fields are accepted:
