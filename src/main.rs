@@ -389,10 +389,16 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 #[cfg(not(unix))]
                 std::fs::DirBuilder::new().create(&target)?;
 
+                let manifest_directory = target.join("manifests");
+                if let Err(error) = std::fs::create_dir(&manifest_directory) {
+                    let _ = std::fs::remove_dir(&target);
+                    return Err(error.into());
+                }
+
                 let mut created_files = Vec::with_capacity(outputs.len().saturating_add(1));
                 let write_result = (|| -> Result<(), error::LkeError> {
                     for (name, content) in &outputs {
-                        let path = target.join(name);
+                        let path = manifest_directory.join(name);
                         created_files.push(path.clone());
                         write_new_export_file(&path, content)?;
                     }
@@ -405,6 +411,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                     for path in created_files.iter().rev() {
                         let _ = std::fs::remove_file(path);
                     }
+                    let _ = std::fs::remove_dir(&manifest_directory);
                     let _ = std::fs::remove_dir(&target);
                     return Err(error);
                 }
@@ -412,10 +419,11 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 let valid = report.get("valid_count").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let invalid = report.get("invalid_count").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 println!(
-                    "generated={} skipped={} directory={}; inspect REPORT.json, then preview valid manifests before owner-dashboard submission",
+                    "generated={} skipped={} manifests={} report={}; run skill preview-batch on the manifests directory before owner-dashboard submission",
                     valid,
                     invalid,
-                    target.display()
+                    manifest_directory.display(),
+                    target.join("REPORT.json").display()
                 );
                 Ok(())
             }
