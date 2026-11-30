@@ -377,7 +377,6 @@ fn inspect_batch_directory_internal(
         "mode": "read_only_agent_skills_folder_preflight",
         "pack_id_prefix": pack_id_prefix,
         "version": version,
-        "source_url": source_url,
         "upstream_revision": upstream_revision,
         "license_identifier": license_identifier,
         "skill_count": rows.len(),
