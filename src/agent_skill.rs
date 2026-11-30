@@ -235,7 +235,7 @@ fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
             metadata_mode = true;
             continue;
         }
-        let parsed = if raw_value.trim_start().starts_with(['|', '>']) {
+        let parsed = if matches!(raw_value.trim_start().chars().next(), Some('|' | '>')) {
             parse_yaml_block_scalar(&lines, &mut index, raw_value)?
         } else {
             parse_scalar(raw_value)?
@@ -333,7 +333,7 @@ fn parse_yaml_block_scalar(
             }
         }
         Some('+') => {
-            if !block_lines.is_empty() && !output.ends_with('\n') {
+            if !block_lines.is_empty() {
                 output.push('\n');
             }
         }
@@ -345,7 +345,7 @@ fn parse_yaml_block_scalar(
                 output.push('\n');
             }
         }
-        _ => unreachable!("block scalar chomp mode is constrained"),
+        Some(_) => return Err(input_error("invalid YAML block scalar chomp modifier")),
     }
     Ok(output)
 }
