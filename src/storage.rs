@@ -8168,6 +8168,15 @@ mod tests {
                 .any(|skill| skill["stable_key"] == "external-pack::debugging.systematic")
         );
 
+        let first_page = master_skill_inventory_page(&paths, 0, 1).expect("first page");
+        let second_page = master_skill_inventory_page(&paths, 1, 1).expect("second page");
+        assert_eq!(first_page["next_offset"], 1);
+        assert_eq!(second_page["offset"], 1);
+        assert_ne!(
+            first_page["skills"][0]["stable_key"],
+            second_page["skills"][0]["stable_key"]
+        );
+
         let routed_v1 = route_skills(
             &paths,
             "personal",
