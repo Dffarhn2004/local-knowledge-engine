@@ -5735,6 +5735,96 @@ pub fn rollback_master_import_after_dashboard_auth(
     Ok(result)
 }
 
+pub fn revoke_master_import_after_dashboard_auth(
+    p: &DataPaths,
+    import_id: &str,
+    expected_manifest_sha256: &str,
+) -> Result<serde_json::Value, LkeError> {
+    if expected_manifest_sha256.len() != 64
+        || !expected_manifest_sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(LkeError::Input("invalid skill import manifest hash".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let row: Option<(String, String, String, String, i64)> = transaction
+        .query_row(
+            "SELECT i.pack_id,i.version,i.status,p.origin,p.active
+             FROM master_imports i JOIN master_packs p
+               ON p.pack_id=i.pack_id AND p.version=i.version
+             WHERE i.import_id=?1 AND i.manifest_sha256=?2",
+            rusqlite::params![import_id, expected_manifest_sha256],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .optional()?;
+    let (pack_id, version, status, origin, active) =
+        row.ok_or_else(|| LkeError::NotFound("installed skill import not found".into()))?;
+    if origin != "external" {
+        return Err(LkeError::Conflict(
+            "bundled or local Master packs cannot be revoked through external import controls"
+                .into(),
+        ));
+    }
+    if !["activated", "approved_pending_activation"].contains(&status.as_str()) {
+        return Err(LkeError::Conflict(
+            "only an installed, owner-reviewed external version can be revoked".into(),
+        ));
+    }
+    let at = now()?;
+    transaction.execute(
+        "UPDATE master_skills SET active=0,status='revoked'
+         WHERE pack_id=?1 AND version=?2",
+        rusqlite::params![pack_id, version],
+    )?;
+    transaction.execute(
+        "UPDATE master_packs SET active=0,review_state='revoked'
+         WHERE pack_id=?1 AND version=?2 AND origin='external'",
+        rusqlite::params![pack_id, version],
+    )?;
+    let changed = transaction.execute(
+        "UPDATE master_imports SET status='rejected',review_notes='revoked by owner',reviewed_at=?1
+         WHERE import_id=?2 AND manifest_sha256=?3
+           AND status IN('activated','approved_pending_activation')",
+        rusqlite::params![at, import_id, expected_manifest_sha256],
+    )?;
+    if changed != 1 {
+        return Err(LkeError::Conflict(
+            "skill import changed during revocation".into(),
+        ));
+    }
+    transaction.execute(
+        "INSERT INTO master_pack_activation_history(
+            import_id,pack_id,version,manifest_sha256,event_type,created_at
+         ) VALUES(?1,?2,?3,?4,'disabled',?5)",
+        rusqlite::params![import_id, pack_id, version, expected_manifest_sha256, at],
+    )?;
+    audit(
+        &transaction,
+        "master",
+        "master_import_revoked",
+        import_id,
+        at,
+        &serde_json::json!({
+            "pack_id":pack_id,
+            "version":version,
+            "manifest_sha256":expected_manifest_sha256,
+            "was_active":active==1
+        })
+        .to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(serde_json::json!({
+        "import_id":import_id,
+        "pack_id":pack_id,
+        "version":version,
+        "status":"revoked",
+        "active":false,
+        "execution":"disabled"
+    }))
+}
+
 pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json::Value, LkeError> {
     master_skill_inventory_page(p, 0, limit)
 }
