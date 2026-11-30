@@ -857,8 +857,28 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 );
                 Ok(())
             }
+            Some("handover") => {
+                let scope_id = arg(&mut a, "scope ID")?;
+                let session_id = arg(&mut a, "session ID")?;
+                let token_env_name = arg(&mut a, "agent token environment variable name")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let data_paths = paths::DataPaths::resolve()?;
+                let auth = capture_agent_auth(&data_paths, &token_env_name)?;
+                let handover = storage::get_handover(
+                    &data_paths,
+                    &auth.agent_id,
+                    &scope_id,
+                    &session_id,
+                )?;
+                println!("{}", serde_json::to_string(&handover)?);
+                Ok(())
+            }
             _ => Err(error::LkeError::Input(
-                "usage: lke capture <start|checkpoint|end> ...; see docs/CAPTURE_ADAPTERS.md".into(),
+                "usage: lke capture <start|checkpoint|end|handover> ...; see docs/CAPTURE_ADAPTERS.md".into(),
             )),
         },
         Some("memory") => match a.next().as_deref() {
