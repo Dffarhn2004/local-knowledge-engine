@@ -21,9 +21,12 @@ Use `lke skill list` to find active skill keys, then export one owner-approved s
 
 ```powershell
 lke skill export "<active-skill-key>" .\agent-skills
+lke skill export-all .\\agent-skills
 ```
 
 The output parent may be created if needed. LKE creates a new skill directory whose name matches the required frontmatter `name`, and refuses to overwrite an existing directory. The generated `SKILL.md` contains YAML frontmatter, the skill instructions, and LKE provenance in string-valued `metadata`. Stored text resources are included under their validated `resources/`, `references/`, or `assets/` paths after size and SHA-256 checks.
+
+Use `lke skill export-all .\\agent-skills` to write the complete active, owner-approved inventory under a chosen output parent. It preflights all exports, stops before writing if any target exists, and is capped at 500 skills and 25 MiB.
 
 LKE only exports active, owner-approved skills. It exports text content and never creates or executes scripts or binaries. It includes a license field only when the active skill has an explicit license identifier; an undecided license is not replaced with an invented grant. A skill with a description longer than 1024 characters is rejected because it cannot meet the Agent Skills frontmatter limit without changing its metadata.
 
