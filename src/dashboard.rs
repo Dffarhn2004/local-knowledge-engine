@@ -206,6 +206,10 @@ pub fn router(paths: DataPaths) -> Router {
         .route("/api/v1/maintenance/retention", get(retention_plans))
         .route("/api/v1/maintenance/merges", get(merge_candidates))
         .route(
+            "/api/v1/maintenance/similarity-candidates",
+            get(similarity_candidates),
+        )
+        .route(
             "/api/v1/maintenance/merges/{source_id}/apply",
             axum::routing::post(merge_exact_duplicate),
         )
@@ -951,6 +955,19 @@ async fn merge_exact_duplicate(
     }
 }
 
+async fn similarity_candidates(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::text_similarity_candidates(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
 async fn merge_undos(
     State(s): State<StateData>,
     h: HeaderMap,
