@@ -5807,7 +5807,9 @@ fn safe_import_path(value: &str) -> bool {
 
 fn safe_import_resource_path(value: &str) -> bool {
     value.len() <= 256
-        && value.starts_with("resources/")
+        && ["resources/", "references/", "assets/"]
+            .iter()
+            .any(|prefix| value.starts_with(prefix))
         && !value.contains('\\')
         && !value.contains(':')
         && !value.chars().any(char::is_control)
