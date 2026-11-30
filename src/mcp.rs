@@ -203,6 +203,16 @@ struct SkillGetInput {
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct SkillResourceInput {
+    project_id: String,
+    stable_key: String,
+    revision_id: String,
+    resource_id: String,
+    max_bytes: Option<usize>,
+    request_id: Option<String>,
+}
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SkillsRouteInput {
     project_id: String,
     task: String,
@@ -668,6 +678,53 @@ impl LkeMcpServer {
                 "skill response exceeds max_bytes; request fewer sections".into(),
             )),
             Err(error) => tool_error(&LkeError::Integrity(error.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Read one bounded, reviewed, text-only resource attached to an active skill revision. The resource ID is scoped to the skill; paths are returned as provenance and are never opened."
+    )]
+    fn get_skill_resource(
+        &self,
+        Parameters(input): Parameters<SkillResourceInput>,
+    ) -> CallToolResult {
+        if let Err(error) = validate_request_id(input.request_id.as_deref()) {
+            return tool_error(&error);
+        }
+        if input.project_id == "master" {
+            return tool_error(&LkeError::Input(
+                "skills require a personal or project scope".into(),
+            ));
+        }
+        if let Err(error) = self.require_scope(&input.project_id, false) {
+            return tool_error(&error);
+        }
+        if let Err(error) = self.require_scope("master", false) {
+            return tool_error(&error);
+        }
+        let max_bytes = input.max_bytes.unwrap_or(8192);
+        if !(1024..=32 * 1024).contains(&max_bytes) {
+            return tool_error(&LkeError::Input(
+                "skill resource max_bytes must be 1024–32768".into(),
+            ));
+        }
+        match storage::get_active_skill_resource(
+            &self.paths,
+            &input.stable_key,
+            &input.revision_id,
+            &input.resource_id,
+        ) {
+            Ok(resource) => {
+                let response = json!({"resource":resource,"request_id":input.request_id});
+                match serde_json::to_vec(&response) {
+                    Ok(bytes) if bytes.len() <= max_bytes => success(response),
+                    Ok(_) => tool_error(&LkeError::Quota(
+                        "skill resource response exceeds max_bytes".into(),
+                    )),
+                    Err(error) => tool_error(&LkeError::Integrity(error.to_string())),
+                }
+            }
+            Err(error) => tool_error(&error),
         }
     }
 

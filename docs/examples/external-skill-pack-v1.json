@@ -14,5 +14,14 @@
       "description": "A short evidence-first debugging checklist.",
       "content_markdown": "# Systematic debugging\n\nReproduce the failure. Change one hypothesis at a time. Record the passing regression check."
     }
+  ],
+  "resources": [
+    {
+      "skill_id": "systematic-debugging",
+      "resource_id": "reproduction-checklist",
+      "path": "resources/reproduction-checklist.md",
+      "media_type": "text/markdown",
+      "content_text": "# Reproduction checklist\n\n- Record the command and expected result.\n- Reduce the case to the smallest failing input."
+    }
   ]
 }

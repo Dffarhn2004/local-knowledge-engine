@@ -21,7 +21,8 @@ const MIGRATION_10: &str = include_str!("../migrations/0010_master_pack_activati
 const MIGRATION_11: &str = include_str!("../migrations/0011_node_redirects.sql");
 const MIGRATION_12: &str = include_str!("../migrations/0012_project_skill_links.sql");
 const MIGRATION_13: &str = include_str!("../migrations/0013_skill_feedback_task_type.sql");
-const MIGRATIONS: [(i64, &str); 13] = [
+const MIGRATION_14: &str = include_str!("../migrations/0014_master_skill_resources.sql");
+const MIGRATIONS: [(i64, &str); 14] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -35,8 +36,9 @@ const MIGRATIONS: [(i64, &str); 13] = [
     (11, MIGRATION_11),
     (12, MIGRATION_12),
     (13, MIGRATION_13),
+    (14, MIGRATION_14),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 13;
+const LATEST_SCHEMA_VERSION: i64 = 14;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -398,6 +400,8 @@ pub struct MasterImportInput {
     pub license_identifier: String,
     pub license_text_sha256: Option<String>,
     pub skills: Vec<MasterImportSkill>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<MasterImportResource>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -407,6 +411,16 @@ pub struct MasterImportSkill {
     pub title: String,
     pub description: String,
     pub content_markdown: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MasterImportResource {
+    pub skill_id: String,
+    pub resource_id: String,
+    pub path: String,
+    pub media_type: String,
+    pub content_text: String,
 }
 
 type HandoverRow = (String, String, Option<String>, Option<String>, String, i64);
@@ -4792,6 +4806,7 @@ fn skill_value(skill: &ActiveSkill, include_content: bool) -> serde_json::Value 
 }
 
 const MAX_MASTER_IMPORT_BYTES: usize = 256 * 1024;
+const MAX_SKILL_RESOURCE_BYTES: usize = 12 * 1024;
 
 fn import_slug(value: &str, max_len: usize) -> bool {
     (1..=max_len).contains(&value.len())
@@ -4819,6 +4834,39 @@ fn safe_import_path(value: &str) -> bool {
         && value
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+fn safe_import_resource_path(value: &str) -> bool {
+    value.len() <= 256
+        && value.starts_with("resources/")
+        && !value.contains('\\')
+        && !value.contains(':')
+        && !value.chars().any(char::is_control)
+        && value.split('/').all(|part| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && !part.starts_with(' ')
+                && !part.ends_with(' ')
+                && !part.ends_with('.')
+        })
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-/".contains(&byte))
+        && matches!(
+            value.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(),
+            "md" | "txt" | "json" | "csv"
+        )
+}
+
+fn expected_resource_media_type(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "md" => "text/markdown",
+        "txt" => "text/plain",
+        "json" => "application/json",
+        "csv" => "text/csv",
+        _ => "",
+    }
 }
 
 fn valid_import_license(identifier: &str, text_sha256: Option<&str>) -> bool {
@@ -4857,6 +4905,7 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
         })
         || input.skills.is_empty()
         || input.skills.len() > 20
+        || input.resources.len() > 100
     {
         return Err(LkeError::Input(
             "invalid or unsafe text-only skill import manifest".into(),
@@ -4906,10 +4955,56 @@ fn validate_master_import(input: &MasterImportInput) -> Result<String, LkeError>
             ));
         }
     }
+    let mut resource_ids = BTreeSet::new();
+    let mut resource_paths = BTreeSet::new();
+    for resource in &input.resources {
+        let path_key = (resource.skill_id.clone(), resource.path.to_ascii_lowercase());
+        let identity = (resource.skill_id.clone(), resource.resource_id.clone());
+        let unsafe_control = resource
+            .content_text
+            .chars()
+            .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'));
+        let active_markup = ["<script", "<iframe", "<object", "<embed", "javascript:"]
+            .iter()
+            .any(|marker| resource.content_text.to_ascii_lowercase().contains(marker));
+        if !ids.contains(&resource.skill_id)
+            || !import_slug(&resource.resource_id, 128)
+            || !safe_import_resource_path(&resource.path)
+            || resource.media_type != expected_resource_media_type(&resource.path)
+            || resource.content_text.trim().is_empty()
+            || resource.content_text.len() > MAX_SKILL_RESOURCE_BYTES
+            || unsafe_control
+            || sensitive(&resource.content_text)
+            || active_markup
+            || !resource_ids.insert(identity)
+            || !resource_paths.insert(path_key)
+        {
+            return Err(LkeError::Input(
+                "skill resources must be unique, bounded, inline text with a safe relative path and supported media type".into(),
+            ));
+        }
+        if resource.media_type == "application/json"
+            && serde_json::from_str::<serde_json::Value>(&resource.content_text).is_err()
+        {
+            return Err(LkeError::Input("JSON skill resource is invalid".into()));
+        }
+        content_bytes = content_bytes.saturating_add(resource.content_text.len());
+        if content_bytes > 220 * 1024 {
+            return Err(LkeError::Quota(
+                "skill import content exceeds 220 KiB".into(),
+            ));
+        }
+    }
     let mut normalized = input.clone();
     normalized
         .skills
         .sort_by(|left, right| left.id.cmp(&right.id));
+    normalized.resources.sort_by(|left, right| {
+        left.skill_id
+            .cmp(&right.skill_id)
+            .then_with(|| left.path.cmp(&right.path))
+            .then_with(|| left.resource_id.cmp(&right.resource_id))
+    });
     let manifest = serde_json::to_string(&normalized)?;
     if manifest.len() > MAX_MASTER_IMPORT_BYTES {
         return Err(LkeError::Quota(
@@ -4975,12 +5070,19 @@ pub fn preview_master_import(
         "skills":input.skills.iter().map(|skill|serde_json::json!({
             "id":skill.id,"title":skill.title,"description":skill.description
         })).collect::<Vec<_>>(),
+        "resource_count":input.resources.len(),
+        "resources":input.resources.iter().map(|resource|serde_json::json!({
+            "skill_id":resource.skill_id,"resource_id":resource.resource_id,"path":resource.path,
+            "media_type":resource.media_type,"sha256":sha(resource.content_text.as_bytes()),
+            "byte_len":resource.content_text.len()
+        })).collect::<Vec<_>>(),
         "status":"would_be_quarantined",
         "writes_database":false,
         "executes_content":false,
         "security_notes":[
             "Manifest content is untrusted text and is never executed.",
-            "Only one relative Markdown source path is accepted; archives and resource files are not imported.",
+            "The source SKILL.md path is metadata only; optional resources are supplied inline and never read from disk.",
+            "Archives, binary resources, executable files, and external fetches are rejected.",
             "A separate owner review of the source, content, and license is required before activation."
         ]
     }))
@@ -5561,6 +5663,33 @@ fn activate_master_import_in_transaction(
                 rusqlite::params![stable_key, skill.title, skill.description],
             )?;
         }
+    }
+    for skill in &manifest.skills {
+        let stable_key = format!("{}::{}", pack_id, skill.id);
+        transaction.execute(
+            "DELETE FROM master_skill_resources WHERE skill_id=?1 AND version=?2",
+            rusqlite::params![stable_key, version],
+        )?;
+    }
+    for resource in &manifest.resources {
+        let stable_key = format!("{}::{}", pack_id, resource.skill_id);
+        let content_sha256 = sha(resource.content_text.as_bytes());
+        transaction.execute(
+            "INSERT INTO master_skill_resources(
+                skill_id,version,resource_id,normalized_rel_path,media_type,content_sha256,
+                content_text,byte_len,execution_policy
+             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'text_only')",
+            rusqlite::params![
+                stable_key,
+                version,
+                resource.resource_id,
+                resource.path,
+                resource.media_type,
+                content_sha256,
+                resource.content_text,
+                resource.content_text.len() as i64
+            ],
+        )?;
     }
     transaction.execute(
         "UPDATE master_packs SET active=1 WHERE pack_id=?1 AND version=?2",
@@ -6895,6 +7024,58 @@ pub fn get_active_skill(p: &DataPaths, stable_key: &str) -> Result<serde_json::V
     let skill = active_skill_by_id(&connection, stable_key)?
         .ok_or_else(|| LkeError::NotFound("active skill not found".into()))?;
     Ok(skill_value(&skill, true))
+}
+
+pub fn get_active_skill_resource(
+    p: &DataPaths,
+    stable_key: &str,
+    version: &str,
+    resource_id: &str,
+) -> Result<serde_json::Value, LkeError> {
+    if stable_key.trim().is_empty()
+        || stable_key.len() > 128
+        || version.trim().is_empty()
+        || version.len() > 64
+        || !import_slug(resource_id, 128)
+    {
+        return Err(LkeError::Input("invalid skill resource request".into()));
+    }
+    let connection = open(&p.database())?;
+    let resource: Option<(String, String, String, String, i64)> = connection
+        .query_row(
+            "SELECT r.normalized_rel_path,r.media_type,r.content_sha256,r.content_text,r.byte_len
+             FROM master_skill_resources r
+             JOIN master_skills s ON s.skill_id=r.skill_id AND s.version=r.version
+             JOIN master_packs p ON p.pack_id=s.pack_id AND p.version=s.version
+             WHERE r.skill_id=?1 AND r.version=?2 AND r.resource_id=?3
+               AND s.active=1 AND p.active=1 AND s.trust_state='owner_approved'",
+            rusqlite::params![stable_key, version, resource_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .optional()?;
+    let (path, media_type, expected_hash, content, byte_len) =
+        resource.ok_or_else(|| LkeError::NotFound("active skill resource not found".into()))?;
+    if content.len() as i64 != byte_len || sha(content.as_bytes()) != expected_hash {
+        return Err(LkeError::Integrity(
+            "skill resource hash or length check failed".into(),
+        ));
+    }
+    if content.len() > MAX_SKILL_RESOURCE_BYTES {
+        return Err(LkeError::Integrity(
+            "stored skill resource exceeds the read limit".into(),
+        ));
+    }
+    Ok(serde_json::json!({
+        "stable_key":stable_key,
+        "revision":version,
+        "resource_id":resource_id,
+        "path":path,
+        "media_type":media_type,
+        "sha256":expected_hash,
+        "byte_len":byte_len,
+        "execution":"text_only",
+        "content":content
+    }))
 }
 
 fn skill_tokens(text: &str) -> BTreeSet<String> {
@@ -9540,6 +9721,13 @@ mod tests {
                 description: "Evidence-first debugging checklist".into(),
                 content_markdown: "# Systematic debugging\n\nReproduce the failure and test one hypothesis at a time.".into(),
             }],
+            resources: vec![MasterImportResource {
+                skill_id: "debugging.systematic".into(),
+                resource_id: "checklist".into(),
+                path: "resources/checklist.md".into(),
+                media_type: "text/markdown".into(),
+                content_text: "# Checklist\n\nCapture the failing command and expected result.".into(),
+            }],
         }
     }
 
@@ -9552,6 +9740,8 @@ mod tests {
         assert_eq!(preview["writes_database"], false);
         assert_eq!(preview["executes_content"], false);
         assert_eq!(preview["status"], "would_be_quarantined");
+        assert_eq!(preview["resource_count"], 1);
+        assert_eq!(preview["resources"][0]["path"], "resources/checklist.md");
         assert_eq!(
             list_master_imports(&paths, 10).expect("empty quarantine")["total"],
             0
@@ -9582,6 +9772,18 @@ mod tests {
             Err(LkeError::Input(_))
         ));
         input.skills[0].content_markdown = "Safe markdown".into();
+        input.resources[0].path = "resources/../outside.md".into();
+        assert!(matches!(
+            stage_master_import_after_dashboard_auth(&paths, &input),
+            Err(LkeError::Input(_))
+        ));
+        input.resources[0].path = "resources/checklist.md".into();
+        input.resources[0].media_type = "text/html".into();
+        assert!(matches!(
+            stage_master_import_after_dashboard_auth(&paths, &input),
+            Err(LkeError::Input(_))
+        ));
+        input.resources[0].media_type = "text/markdown".into();
         input.skills.push(input.skills[0].clone());
         assert!(matches!(
             stage_master_import_after_dashboard_auth(&paths, &input),
@@ -9791,6 +9993,20 @@ mod tests {
         assert_eq!(
             filtered["skills"][0]["stable_key"],
             "external-pack::debugging.systematic"
+        );
+
+        let resource_v1 = get_active_skill_resource(
+            &paths,
+            "external-pack::debugging.systematic",
+            "1.0.0",
+            "checklist",
+        )
+        .expect("read explicit active skill resource");
+        assert_eq!(resource_v1["media_type"], "text/markdown");
+        assert_eq!(resource_v1["execution"], "text_only");
+        assert_eq!(
+            resource_v1["content"],
+            "# Checklist\n\nCapture the failing command and expected result."
         );
 
         let routed_v1 = route_skills(
