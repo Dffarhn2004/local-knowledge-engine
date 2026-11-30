@@ -131,6 +131,34 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
             )),
         },
         Some("skill") => match a.next().as_deref() {
+            Some("list") => {
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let paths = paths::DataPaths::resolve()?;
+                let mut skills = Vec::new();
+                let mut offset = 0usize;
+                loop {
+                    let page =
+                        storage::list_active_skills(&paths, None, None, offset, 50)?;
+                    let count = page.len();
+                    if skills.len().saturating_add(count) > 500 {
+                        return Err(error::LkeError::Quota(
+                            "skill list output exceeds 500 active skills; use master search"
+                                .into(),
+                        ));
+                    }
+                    skills.extend(page);
+                    if count < 50 {
+                        break;
+                    }
+                    offset += count;
+                }
+                println!("{}", serde_json::to_string_pretty(&skills)?);
+                Ok(())
+            }
             Some("manifest") => {
                 let directory = arg(&mut a, "Agent Skills directory")?;
                 let pack_id = arg(&mut a, "pack id")?;
@@ -210,7 +238,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke skill <export|manifest> ...".into(),
+                "usage: lke skill <list|export|manifest> ...".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
@@ -408,7 +436,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill export <active-skill-key> <output-parent-directory> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
