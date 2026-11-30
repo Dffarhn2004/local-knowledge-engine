@@ -181,6 +181,75 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 println!("{}", serde_json::to_string_pretty(&preview)?);
                 Ok(())
             }
+            Some("manifests") => {
+                let directory = arg(&mut a, "parent directory containing skill directories")?;
+                let pack_id_prefix = arg(&mut a, "pack id prefix")?;
+                let version = arg(&mut a, "pack version")?;
+                let source_url = arg(&mut a, "upstream HTTPS URL")?;
+                let upstream_revision = arg(&mut a, "upstream revision")?;
+                let license_identifier = arg(&mut a, "reviewed license identifier")?;
+                let output_parent = arg(&mut a, "output parent directory")?;
+                let license_text_sha256 = a.next();
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+
+                let manifests = agent_skill::manifests_from_directory(
+                    std::path::Path::new(&directory),
+                    &pack_id_prefix,
+                    &version,
+                    &source_url,
+                    &upstream_revision,
+                    &license_identifier,
+                    license_text_sha256.as_deref(),
+                )?;
+                let parent = std::path::PathBuf::from(output_parent);
+                std::fs::create_dir_all(&parent)?;
+                let target = parent.join(format!("{pack_id_prefix}-{version}-manifests"));
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    let mut builder = std::fs::DirBuilder::new();
+                    builder.mode(0o700);
+                    builder.create(&target)?;
+                }
+                #[cfg(not(unix))]
+                std::fs::DirBuilder::new().create(&target)?;
+
+                let mut output_files = Vec::with_capacity(manifests.len());
+                let write_result = (|| -> Result<(), error::LkeError> {
+                    for manifest in &manifests {
+                        let skill_id = manifest
+                            .skills
+                            .first()
+                            .map(|skill| skill.id.as_str())
+                            .ok_or_else(|| error::LkeError::Integrity(
+                                "generated batch manifest has no skill".into(),
+                            ))?;
+                        let output = target.join(format!("{skill_id}.json"));
+                        output_files.push(output.clone());
+                        let content = serde_json::to_string_pretty(manifest)?;
+                        write_new_export_file(&output, &content)?;
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = write_result {
+                    for output in output_files {
+                        let _ = std::fs::remove_file(output);
+                    }
+                    let _ = std::fs::remove_dir(&target);
+                    return Err(error);
+                }
+                println!(
+                    "manifests={} directory={}; preview each manifest before owner-dashboard submission",
+                    manifests.len(),
+                    target.display()
+                );
+                Ok(())
+            }
+
             Some("manifest") => {
                 let directory = arg(&mut a, "Agent Skills directory")?;
                 let pack_id = arg(&mut a, "pack id")?;
@@ -260,7 +329,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke skill <list|export|manifest|preview> ...".into(),
+                "usage: lke skill <list|export|manifest|manifests|preview> ...".into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
@@ -458,7 +527,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
