@@ -843,6 +843,7 @@ fn collect_resources(
             "txt" => "text/plain",
             "json" => "application/json",
             "csv" => "text/csv",
+            "yaml" | "yml" | "toml" => "text/plain",
             _ => {
                 return Err(input_error(
                     "only Markdown, TXT, JSON, and CSV resource files are supported",
