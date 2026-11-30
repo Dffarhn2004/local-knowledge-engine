@@ -22,7 +22,8 @@ const MIGRATION_11: &str = include_str!("../migrations/0011_node_redirects.sql")
 const MIGRATION_12: &str = include_str!("../migrations/0012_project_skill_links.sql");
 const MIGRATION_13: &str = include_str!("../migrations/0013_skill_feedback_task_type.sql");
 const MIGRATION_14: &str = include_str!("../migrations/0014_master_skill_resources.sql");
-const MIGRATIONS: [(i64, &str); 14] = [
+const MIGRATION_15: &str = include_str!("../migrations/0015_graph_merge_undo.sql");
+const MIGRATIONS: [(i64, &str); 15] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -37,8 +38,9 @@ const MIGRATIONS: [(i64, &str); 14] = [
     (12, MIGRATION_12),
     (13, MIGRATION_13),
     (14, MIGRATION_14),
+    (15, MIGRATION_15),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 14;
+const LATEST_SCHEMA_VERSION: i64 = 15;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -7562,6 +7564,8 @@ fn scope_purge_snapshot(
                 FROM handovers WHERE scope_id=?1
             UNION ALL SELECT 'skill_feedback',json_array(feedback_id,skill_id,version,agent_id,useful,evidence_ref,reason,created_at)
                 FROM skill_feedback WHERE scope_id=?1
+            UNION ALL SELECT 'graph_merge_undo',json_array(merge_id,source_id,target_id,snapshot_json,post_hash,state,created_at,undone_at)
+                FROM graph_merge_undo WHERE scope_id=?1
             UNION ALL SELECT 'project_skill_links',json_array(link_id,skill_id,version,relation,evidence_id,reason,state,created_at,updated_at)
                 FROM project_skill_links WHERE scope_id=?1
         ) ORDER BY kind,payload LIMIT 100001",
@@ -7659,6 +7663,7 @@ pub fn purge_scope_after_dashboard_auth(
 
     for table in [
         "conflicts",
+        "graph_merge_undo",
         "compaction_operations",
         "compaction_plans",
         "retention_plans",
@@ -7708,6 +7713,172 @@ pub fn purge_scope_after_dashboard_auth(
         "backup_contains_pre_purge_data":true,
         "backup_notice":"The verified backup still contains the purged data. Remove it separately when its retention period ends."
     }))
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct GraphMergeSnapshot {
+    nodes: Vec<GraphMergeNodeSnapshot>,
+    edges: Vec<GraphMergeEdgeSnapshot>,
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct GraphMergeNodeSnapshot {
+    id: String,
+    canonical_key: String,
+    node_type: String,
+    revisions: Vec<GraphMergeRevisionSnapshot>,
+    revision_evidence: Vec<(i64, String)>,
+    pin: Option<GraphMergePinSnapshot>,
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct GraphMergeRevisionSnapshot {
+    revision: i64,
+    title: String,
+    content_sha256: String,
+    verification: String,
+    state: String,
+    is_current: bool,
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct GraphMergePinSnapshot {
+    pinned_at: i64,
+    reason: String,
+    created_by: String,
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct GraphMergeEdgeSnapshot {
+    id: String,
+    source_id: String,
+    target_id: String,
+    relation: String,
+    created_at: i64,
+    evidence_ids: Vec<String>,
+}
+fn graph_merge_snapshot(
+    connection: &Connection,
+    scope_id: &str,
+    source_id: &str,
+    target_id: &str,
+) -> Result<GraphMergeSnapshot, LkeError> {
+    let node_rows = {
+        let mut statement = connection.prepare(
+            "SELECT id,canonical_key,node_type FROM nodes
+             WHERE scope_id=?1 AND id IN(?2,?3) ORDER BY id",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![scope_id, source_id, target_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    if node_rows.len() != 2 {
+        return Err(LkeError::NotFound("merge node not found".into()));
+    }
+    let mut nodes = Vec::with_capacity(2);
+    for (id, canonical_key, node_type) in node_rows {
+        let revisions = {
+            let mut statement = connection.prepare(
+                "SELECT revision,title,content_sha256,verification,state,is_current
+                 FROM node_revisions WHERE scope_id=?1 AND node_id=?2 ORDER BY revision",
+            )?;
+            let rows = statement.query_map(rusqlite::params![scope_id, id], |row| {
+                Ok(GraphMergeRevisionSnapshot {
+                    revision: row.get(0)?,
+                    title: row.get(1)?,
+                    content_sha256: row.get(2)?,
+                    verification: row.get(3)?,
+                    state: row.get(4)?,
+                    is_current: row.get::<_, i64>(5)? != 0,
+                })
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let revision_evidence = {
+            let mut statement = connection.prepare(
+                "SELECT revision,evidence_id FROM revision_evidence
+                 WHERE scope_id=?1 AND node_id=?2 ORDER BY revision,evidence_id",
+            )?;
+            let rows = statement.query_map(rusqlite::params![scope_id, id], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let pin = connection
+            .query_row(
+                "SELECT pinned_at,reason,created_by FROM memory_pins
+                 WHERE scope_id=?1 AND node_id=?2",
+                rusqlite::params![scope_id, id],
+                |row| {
+                    Ok(GraphMergePinSnapshot {
+                        pinned_at: row.get(0)?,
+                        reason: row.get(1)?,
+                        created_by: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        nodes.push(GraphMergeNodeSnapshot {
+            id,
+            canonical_key,
+            node_type,
+            revisions,
+            revision_evidence,
+            pin,
+        });
+    }
+    let edge_rows = {
+        let mut statement = connection.prepare(
+            "SELECT id,source_id,target_id,relation,created_at FROM edges
+             WHERE scope_id=?1 AND (source_id IN(?2,?3) OR target_id IN(?2,?3))
+             ORDER BY id LIMIT 10001",
+        )?;
+        let rows = statement.query_map(
+            rusqlite::params![scope_id, source_id, target_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            },
+        )?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    if edge_rows.len() > 10_000 {
+        return Err(LkeError::Quota(
+            "graph merge undo snapshot exceeds 10,000 connected edges".into(),
+        ));
+    }
+    let mut edges = Vec::with_capacity(edge_rows.len());
+    for (id, source_id, target_id, relation, created_at) in edge_rows {
+        let evidence_ids = {
+            let mut statement = connection.prepare(
+                "SELECT evidence_id FROM edge_evidence
+                 WHERE scope_id=?1 AND edge_id=?2 ORDER BY evidence_id",
+            )?;
+            let rows = statement.query_map(rusqlite::params![scope_id, id], |row| row.get(0))?;
+            rows.collect::<Result<Vec<String>, _>>()?
+        };
+        edges.push(GraphMergeEdgeSnapshot {
+            id,
+            source_id,
+            target_id,
+            relation,
+            created_at,
+            evidence_ids,
+        });
+    }
+    Ok(GraphMergeSnapshot { nodes, edges })
+}
+fn graph_merge_snapshot_hash(snapshot: &GraphMergeSnapshot) -> Result<String, LkeError> {
+    Ok(sha(&serde_json::to_vec(snapshot)?))
 }
 
 fn exact_duplicate_hash(
@@ -7848,6 +8019,226 @@ fn exact_duplicate_hash(
     Ok(sha(&serde_json::to_vec(&payload)?))
 }
 
+pub fn list_graph_merge_undos(
+    p: &DataPaths,
+    scope_id: &str,
+    limit: usize,
+) -> Result<Vec<serde_json::Value>, LkeError> {
+    if scope_id.trim().is_empty() || !(1..=100).contains(&limit) {
+        return Err(LkeError::Input("invalid graph merge undo query".into()));
+    }
+    let connection = open(&p.database())?;
+    let plane: Option<String> = connection
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    if plane.as_deref() == Some("master") {
+        return Err(LkeError::Conflict("Master graph merge undo is unavailable".into()));
+    }
+    if plane.is_none() {
+        return Err(LkeError::NotFound("scope not found".into()));
+    }
+    let mut statement = connection.prepare(
+        "SELECT merge_id,source_id,target_id,post_hash,created_at
+         FROM graph_merge_undo WHERE scope_id=?1 AND state='available'
+         ORDER BY created_at DESC,merge_id DESC LIMIT ?2",
+    )?;
+    let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
+        let merge_id: String = row.get(0)?;
+        Ok(serde_json::json!({
+            "merge_id":merge_id,
+            "source_id":row.get::<_,String>(1)?,
+            "target_id":row.get::<_,String>(2)?,
+            "expected_hash":row.get::<_,String>(3)?,
+            "created_at":row.get::<_,i64>(4)?,
+            "confirmation_phrase":format!("UNDO MERGE {merge_id}")
+        }))
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(LkeError::from)
+}
+pub fn undo_exact_duplicate_merge_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    merge_id: &str,
+    expected_hash: &str,
+    confirmation: &str,
+) -> Result<serde_json::Value, LkeError> {
+    if expected_hash.len() != 64 || !expected_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(LkeError::Input("invalid graph merge undo hash".into()));
+    }
+    if confirmation != format!("UNDO MERGE {merge_id}") {
+        return Err(LkeError::Input(
+            "graph merge undo confirmation phrase does not match".into(),
+        ));
+    }
+    let (source_id, target_id, initial_snapshot, stored_hash): (String, String, String, String) = {
+        let connection = open(&p.database())?;
+        connection.query_row(
+            "SELECT source_id,target_id,snapshot_json,post_hash
+             FROM graph_merge_undo WHERE scope_id=?1 AND merge_id=?2 AND state='available'",
+            rusqlite::params![scope_id, merge_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).optional()?.ok_or_else(|| LkeError::NotFound("available graph merge undo was not found".into()))?
+    };
+    if stored_hash != expected_hash {
+        return Err(LkeError::Conflict(
+            "graph merge undo record changed; refresh the undo list".into(),
+        ));
+    }
+    let pre_snapshot: GraphMergeSnapshot = serde_json::from_str(&initial_snapshot)?;
+    let live_snapshot = {
+        let connection = open(&p.database())?;
+        graph_merge_snapshot(&connection, scope_id, &source_id, &target_id)?
+    };
+    if graph_merge_snapshot_hash(&live_snapshot)? != expected_hash {
+        return Err(LkeError::Conflict(
+            "graph changed after the merge; undo is no longer safe".into(),
+        ));
+    }
+    let backup_path = p
+        .backups
+        .join(format!("lke-before-merge-undo-{}.sqlite3", Uuid::new_v4()));
+    let backup_path_text = backup_path
+        .to_str()
+        .ok_or_else(|| LkeError::Input("backup path is not valid Unicode".into()))?;
+    let backup_file = backup(p, Some(backup_path_text))?;
+    let backup_name = backup_file
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current: (String, String, String, String) = transaction.query_row(
+        "SELECT source_id,target_id,snapshot_json,post_hash
+         FROM graph_merge_undo WHERE scope_id=?1 AND merge_id=?2 AND state='available'",
+        rusqlite::params![scope_id, merge_id],
+        |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+    ).optional()?.ok_or_else(|| LkeError::Conflict("graph merge undo was already used".into()))?;
+    if current.0 != source_id || current.1 != target_id || current.2 != initial_snapshot || current.3 != expected_hash {
+        return Err(LkeError::Conflict("graph merge undo record changed during backup".into()));
+    }
+    let current_snapshot = graph_merge_snapshot(&transaction, scope_id, &source_id, &target_id)?;
+    if graph_merge_snapshot_hash(&current_snapshot)? != expected_hash {
+        return Err(LkeError::Conflict(
+            "graph changed while creating the undo backup; undo is no longer safe".into(),
+        ));
+    }
+    let redirect_target: Option<String> = transaction.query_row(
+        "SELECT target_id FROM node_redirects WHERE scope_id=?1 AND source_id=?2",
+        rusqlite::params![scope_id, source_id],
+        |row| row.get(0),
+    ).optional()?;
+    if redirect_target.as_deref() != Some(target_id.as_str()) {
+        return Err(LkeError::Conflict(
+            "source redirect changed after the graph merge".into(),
+        ));
+    }
+    transaction.execute(
+        "DELETE FROM edge_evidence WHERE scope_id=?1 AND edge_id IN(
+            SELECT id FROM edges WHERE scope_id=?1
+            AND (source_id IN(?2,?3) OR target_id IN(?2,?3)))",
+        rusqlite::params![scope_id, source_id, target_id],
+    )?;
+    transaction.execute(
+        "DELETE FROM edges WHERE scope_id=?1
+         AND (source_id IN(?2,?3) OR target_id IN(?2,?3))",
+        rusqlite::params![scope_id, source_id, target_id],
+    )?;
+    for edge in &pre_snapshot.edges {
+        transaction.execute(
+            "INSERT INTO edges(id,scope_id,source_id,target_id,relation,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6)",
+            rusqlite::params![
+                edge.id,scope_id,edge.source_id,edge.target_id,edge.relation,edge.created_at
+            ],
+        )?;
+        for evidence_id in &edge.evidence_ids {
+            transaction.execute(
+                "INSERT INTO edge_evidence(scope_id,edge_id,evidence_id) VALUES(?1,?2,?3)",
+                rusqlite::params![scope_id, edge.id, evidence_id],
+            )?;
+        }
+    }
+    transaction.execute(
+        "DELETE FROM revision_evidence WHERE scope_id=?1 AND node_id IN(?2,?3)",
+        rusqlite::params![scope_id, source_id, target_id],
+    )?;
+    for node in &pre_snapshot.nodes {
+        for revision in &node.revisions {
+            let changed = transaction.execute(
+                "UPDATE node_revisions SET state=?4,is_current=?5
+                 WHERE scope_id=?1 AND node_id=?2 AND revision=?3",
+                rusqlite::params![
+                    scope_id,
+                    node.id,
+                    revision.revision,
+                    revision.state,
+                    i64::from(revision.is_current)
+                ],
+            )?;
+            if changed != 1 {
+                return Err(LkeError::Conflict(
+                    "a graph revision needed for undo no longer exists".into(),
+                ));
+            }
+        }
+        for (revision, evidence_id) in &node.revision_evidence {
+            transaction.execute(
+                "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
+                 VALUES(?1,?2,?3,?4)",
+                rusqlite::params![scope_id,node.id,revision,evidence_id],
+            )?;
+        }
+    }
+    transaction.execute(
+        "DELETE FROM memory_pins WHERE scope_id=?1 AND node_id IN(?2,?3)",
+        rusqlite::params![scope_id, source_id, target_id],
+    )?;
+    for node in &pre_snapshot.nodes {
+        if let Some(pin) = &node.pin {
+            transaction.execute(
+                "INSERT INTO memory_pins(scope_id,node_id,pinned_at,reason,created_by)
+                 VALUES(?1,?2,?3,?4,?5)",
+                rusqlite::params![scope_id,node.id,pin.pinned_at,pin.reason,pin.created_by],
+            )?;
+        }
+    }
+    let deleted_redirect = transaction.execute(
+        "DELETE FROM node_redirects WHERE scope_id=?1 AND source_id=?2 AND target_id=?3",
+        rusqlite::params![scope_id, source_id, target_id],
+    )?;
+    if deleted_redirect != 1 {
+        return Err(LkeError::Conflict("source redirect changed during undo".into()));
+    }
+    let at = now()?;
+    let changed = transaction.execute(
+        "UPDATE graph_merge_undo SET state='undone',undone_at=?3
+         WHERE scope_id=?1 AND merge_id=?2 AND state='available' AND post_hash=?4",
+        rusqlite::params![scope_id, merge_id, at, expected_hash],
+    )?;
+    if changed != 1 {
+        return Err(LkeError::Conflict("graph merge undo compare-and-swap failed".into()));
+    }
+    audit(
+        &transaction,
+        scope_id,
+        "graph.merge_exact.undo",
+        merge_id,
+        at,
+        &serde_json::json!({
+            "merge_id":merge_id,"source_id":source_id,"target_id":target_id,
+            "backup":backup_name
+        }).to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(serde_json::json!({
+        "scope_id":scope_id,"merge_id":merge_id,"source_id":source_id,
+        "target_id":target_id,"state":"undone",
+        "backup_file":backup_file.to_string_lossy(),
+        "backup_contains_pre_undo_data":true,"undone_at":at
+    }))
+}
+
 pub fn exact_duplicate_merge_candidates(
     p: &DataPaths,
     scope_id: &str,
@@ -7967,6 +8358,23 @@ pub fn merge_exact_duplicate_after_dashboard_auth(
     if current_hash != expected_hash {
         return Err(LkeError::Conflict(
             "graph changed while creating the backup; refresh candidates".into(),
+        ));
+    }
+    let pre_merge_snapshot = graph_merge_snapshot(&transaction, scope_id, source_id, target_id)?;
+    let snapshot_json = serde_json::to_string(&pre_merge_snapshot)?;
+    if snapshot_json.len() > 4 * 1024 * 1024 {
+        return Err(LkeError::Quota(
+            "graph merge undo snapshot exceeds 4 MiB".into(),
+        ));
+    }
+    let available_undos: i64 = transaction.query_row(
+        "SELECT count(*) FROM graph_merge_undo WHERE scope_id=?1 AND state='available'",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    if available_undos >= 100 {
+        return Err(LkeError::Quota(
+            "100 graph merge undos are already available in this scope".into(),
         ));
     }
     let (source_revision, target_revision): (i64, i64) = transaction.query_row(
@@ -8093,6 +8501,23 @@ pub fn merge_exact_duplicate_after_dashboard_auth(
          VALUES(?1,?2,?3,?4)",
         rusqlite::params![scope_id, source_id, target_id, at],
     )?;
+    let post_merge_snapshot = graph_merge_snapshot(&transaction, scope_id, source_id, target_id)?;
+    let post_hash = graph_merge_snapshot_hash(&post_merge_snapshot)?;
+    let merge_id = Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT INTO graph_merge_undo(
+            merge_id,scope_id,source_id,target_id,snapshot_json,post_hash,state,created_at,undone_at
+         ) VALUES(?1,?2,?3,?4,?5,?6,'available',?7,NULL)",
+        rusqlite::params![
+            merge_id,
+            scope_id,
+            source_id,
+            target_id,
+            snapshot_json,
+            post_hash,
+            at
+        ],
+    )?;
     audit(
         &transaction,
         scope_id,
@@ -8100,7 +8525,7 @@ pub fn merge_exact_duplicate_after_dashboard_auth(
         source_id,
         at,
         &serde_json::json!({
-            "source_id":source_id,"target_id":target_id,
+            "source_id":source_id,"target_id":target_id,"merge_id":merge_id,
             "moved_edges":moved_edges,"removed_self_edges":removed_self_edges,
             "backup":backup_name
         })
@@ -8108,7 +8533,7 @@ pub fn merge_exact_duplicate_after_dashboard_auth(
     )?;
     transaction.commit()?;
     Ok(serde_json::json!({
-        "scope_id":scope_id,"source_id":source_id,"target_id":target_id,
+        "scope_id":scope_id,"source_id":source_id,"target_id":target_id,"merge_id":merge_id,
         "moved_edges":moved_edges,"removed_self_edges":removed_self_edges,
         "backup_file":backup_file.to_string_lossy(),
         "backup_contains_pre_merge_data":true,"created_at":at
