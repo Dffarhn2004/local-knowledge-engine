@@ -14,6 +14,7 @@ This is an active development branch, not a production release. Work is isolated
 - Authenticated loopback MCP and an embedded owner dashboard.
 - Conflict review, owner pins, scoped feedback, bounded compaction with CAS undo, owner-triggered retention, redacted audit activity, and hash-bound scope purge with a verified backup.
 - Owner-triggered exact-duplicate graph merge for Personal/Project scopes, with a hash-bound preview, verified pre-merge backup, evidence/edge/pin transfer, and old-ID redirects.
+- Project-scoped skill exceptions and outcome evaluation; owner exceptions suppress an exact active skill version only for that project.
 - An original 15-skill starter pack that remains inactive until the owner explicitly reviews and activates its exact manifest.
 - Deterministic, byte-bounded skill routing. Optional `get_project_context.include_skills` requires a separate Master read grant.
 - Owner-only external skill import preview and quarantine. Imported Markdown is size/path checked, never fetched or executed, and requires separate license review, activation, version rollback, or exact-version revocation.

@@ -19,7 +19,8 @@ const MIGRATION_8: &str = include_str!("../migrations/0008_master_import_quarant
 const MIGRATION_9: &str = include_str!("../migrations/0009_master_pack_lifecycle.sql");
 const MIGRATION_10: &str = include_str!("../migrations/0010_master_pack_activation_history.sql");
 const MIGRATION_11: &str = include_str!("../migrations/0011_node_redirects.sql");
-const MIGRATIONS: [(i64, &str); 11] = [
+const MIGRATION_12: &str = include_str!("../migrations/0012_project_skill_links.sql");
+const MIGRATIONS: [(i64, &str); 12] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -31,8 +32,9 @@ const MIGRATIONS: [(i64, &str); 11] = [
     (9, MIGRATION_9),
     (10, MIGRATION_10),
     (11, MIGRATION_11),
+    (12, MIGRATION_12),
 ];
-const LATEST_SCHEMA_VERSION: i64 = 11;
+const LATEST_SCHEMA_VERSION: i64 = 12;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
@@ -578,7 +580,7 @@ fn check_quota(
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
-           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)",
+           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))+length(CAST(evidence_ref AS BLOB))),0) FROM project_skill_links)",
         [],
         |r| r.get(0),
     )?;
@@ -2905,6 +2907,8 @@ pub fn pin_node_after_dashboard_auth(
         || node_id.len() > 128
         || reason.len() > 512
         || sensitive(reason)
+        || reason.chars().any(char::is_control)
+        || evidence_ref.chars().any(char::is_control)
         || reason.as_bytes().contains(&0)
     {
         return Err(LkeError::Input("invalid pin request".into()));
@@ -3101,7 +3105,7 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
                 (SELECT count(*) FROM conflicts WHERE scope_id=?1 AND state='open'),
                 (SELECT count(*) FROM compaction_plans WHERE scope_id=?1 AND state='proposed' AND expires_at>unixepoch()),
                 (SELECT count(*) FROM memory_pins WHERE scope_id=?1),
-                ((SELECT count(*) FROM memory_feedback WHERE scope_id=?1)+(SELECT count(*) FROM skill_feedback WHERE scope_id=?1)),
+                ((SELECT count(*) FROM memory_feedback WHERE scope_id=?1)+(SELECT count(*) FROM skill_feedback WHERE scope_id=?1)+(SELECT count(*) FROM project_skill_links WHERE scope_id=?1)),
                 (SELECT count(*) FROM sessions WHERE scope_id=?1 AND status='active'),
                 (SELECT COALESCE(sum(length(CAST(r.title AS BLOB))+length(CAST(r.content AS BLOB))),0)
                    FROM node_revisions r WHERE r.scope_id=?1)
@@ -3124,7 +3128,7 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
-           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)",
+           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))+length(CAST(evidence_ref AS BLOB))),0) FROM project_skill_links)",
         [],
         |row|row.get(0)
     )?;
@@ -6082,6 +6086,8 @@ fn scope_purge_snapshot(
                 FROM handovers WHERE scope_id=?1
             UNION ALL SELECT 'skill_feedback',json_array(feedback_id,skill_id,version,agent_id,useful,evidence_ref,reason,created_at)
                 FROM skill_feedback WHERE scope_id=?1
+            UNION ALL SELECT 'project_skill_links',json_array(link_id,skill_id,version,relation,evidence_ref,reason,state,created_at,updated_at)
+                FROM project_skill_links WHERE scope_id=?1
         ) ORDER BY kind,payload LIMIT 100001",
     )?;
     let mut rows = statement.query([scope_id])?;
@@ -6180,6 +6186,7 @@ pub fn purge_scope_after_dashboard_auth(
         "compaction_operations",
         "compaction_plans",
         "retention_plans",
+        "project_skill_links",
         "skill_feedback",
         "memory_feedback",
         "memory_pins",
@@ -6968,10 +6975,37 @@ pub fn route_skills(
     let fts = skill_fts_query(&query_text);
     let connection = open(&p.database())?;
     let candidates = active_skills_query(&connection, None, fts.as_deref(), 200, 0)?;
+    let project_exceptions = {
+        let mut statement = connection.prepare(
+            "SELECT skill_id,version,reason FROM project_skill_links
+             WHERE scope_id=?1 AND state='active' ORDER BY skill_id,version LIMIT 16",
+        )?;
+        let rows = statement.query_map([scope_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let exception_keys = project_exceptions
+        .iter()
+        .map(|(skill_id, version, _)| (skill_id.clone(), version.clone()))
+        .collect::<BTreeSet<_>>();
+    let exception_values = project_exceptions
+        .iter()
+        .map(|(skill_id, version, reason)| {
+            serde_json::json!({"skill_id":skill_id,"version":version,"reason":reason})
+        })
+        .collect::<Vec<_>>();
     let task_terms = skill_tokens(&task_text);
     let stack_terms = skill_tokens(stack_text);
     let mut ranked = Vec::<(f64, ActiveSkill, String)>::new();
     for skill in candidates {
+        if exception_keys.contains(&(skill.stable_key.clone(), skill.revision.clone())) {
+            continue;
+        }
         let searchable = serde_json::to_string(&skill.content)?;
         let skill_terms = skill_tokens(&format!(
             "{} {} {} {}",
@@ -7051,6 +7085,15 @@ pub fn route_skills(
             conflicts.push(format!("{}: {}", skill.stable_key, error));
             continue;
         }
+        if group.iter().any(|(item, _)| {
+            exception_keys.contains(&(item.stable_key.clone(), item.revision.clone()))
+        }) {
+            conflicts.push(format!(
+                "{} skipped because a required skill has a project-specific exception",
+                skill.stable_key
+            ));
+            continue;
+        }
         let group_ids = group
             .iter()
             .map(|(item, _)| item.stable_key.clone())
@@ -7085,7 +7128,8 @@ pub fn route_skills(
         probe.extend(group_values.clone());
         let serialized = serde_json::to_vec(&serde_json::json!({
             "schema_version":1,"project_id":scope_id,"master_plane":"master",
-            "selected":probe,"deferred":deferred,"conflicts":conflicts,"truncated":false
+            "selected":probe,"deferred":deferred,"conflicts":conflicts,
+            "exceptions":exception_values,"truncated":false
         }))?;
         if serialized.len() > max_bytes {
             deferred.push(skill.stable_key.clone());
@@ -7115,6 +7159,8 @@ pub fn route_skills(
         "selected":selected,
         "deferred":deferred,
         "conflicts":conflicts,
+        "exceptions":exception_values,
+        "exceptions_truncated":project_exceptions.len()==16,
         "truncated":truncated
     });
     response["estimated_tokens"] = serde_json::json!(0);
@@ -7149,6 +7195,14 @@ pub fn route_skills(
                 .as_array_mut()
                 .expect("conflicts array")
                 .pop();
+        } else if response["exceptions"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            response["exceptions"]
+                .as_array_mut()
+                .expect("exceptions array")
+                .pop();
         } else {
             return Err(LkeError::Quota(
                 "skill route envelope exceeds byte budget".into(),
@@ -7156,6 +7210,243 @@ pub fn route_skills(
         }
     }
     Ok(response)
+}
+
+pub fn project_skill_evaluation(
+    p: &DataPaths,
+    scope_id: &str,
+    limit: usize,
+) -> Result<serde_json::Value, LkeError> {
+    if scope_id.trim().is_empty() || scope_id.len() > 128 || !(1..=100).contains(&limit) {
+        return Err(LkeError::Input(
+            "invalid project skill evaluation query".into(),
+        ));
+    }
+    let connection = open(&p.database())?;
+    let project_exists: i64 = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE scope_id=?1)",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    if project_exists != 1 {
+        return Err(LkeError::Conflict(
+            "skill evaluation is available only for a registered project".into(),
+        ));
+    }
+    let feedback = {
+        let mut statement = connection.prepare(
+            "SELECT skill_id,version,count(*),
+                    sum(CASE WHEN useful=1 THEN 1 ELSE 0 END),
+                    sum(CASE WHEN useful=0 THEN 1 ELSE 0 END),max(created_at)
+             FROM skill_feedback WHERE scope_id=?1
+             GROUP BY skill_id,version ORDER BY max(created_at) DESC,skill_id,version LIMIT ?2",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
+            Ok(serde_json::json!({
+                "skill_id":row.get::<_,String>(0)?,
+                "version":row.get::<_,String>(1)?,
+                "total":row.get::<_,i64>(2)?,
+                "useful":row.get::<_,i64>(3)?,
+                "not_useful":row.get::<_,i64>(4)?,
+                "latest_at":row.get::<_,i64>(5)?
+            }))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let exceptions = {
+        let mut statement = connection.prepare(
+            "SELECT link_id,skill_id,version,evidence_ref,reason,state,created_at,updated_at
+             FROM project_skill_links WHERE scope_id=?1
+             ORDER BY CASE WHEN state='active' THEN 0 ELSE 1 END,updated_at DESC,link_id LIMIT ?2",
+        )?;
+        let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
+            Ok(serde_json::json!({
+                "id":row.get::<_,String>(0)?,
+                "skill_id":row.get::<_,String>(1)?,
+                "version":row.get::<_,String>(2)?,
+                "evidence_ref":row.get::<_,String>(3)?,
+                "reason":row.get::<_,String>(4)?,
+                "state":row.get::<_,String>(5)?,
+                "created_at":row.get::<_,i64>(6)?,
+                "updated_at":row.get::<_,i64>(7)?
+            }))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let available_skills = {
+        let mut statement = connection.prepare(
+            "SELECT s.skill_id,s.version,s.title FROM master_skills s
+             JOIN master_packs p ON p.pack_id=s.pack_id AND p.version=s.version
+             WHERE s.active=1 AND p.active=1 AND s.trust_state='owner_approved'
+             ORDER BY s.title,s.skill_id LIMIT 200",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(serde_json::json!({
+                "skill_id":row.get::<_,String>(0)?,
+                "version":row.get::<_,String>(1)?,
+                "title":row.get::<_,String>(2)?
+            }))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    Ok(serde_json::json!({
+        "scope_id":scope_id,
+        "feedback":feedback,
+        "feedback_truncated":feedback.len()==limit,
+        "exceptions":exceptions,
+        "exceptions_truncated":exceptions.len()==limit,
+        "available_skills":available_skills,
+        "available_skills_truncated":available_skills.len()==200,
+        "metadata_is_project_scoped":true,
+        "feedback_is_not_truth_or_approval":true
+    }))
+}
+
+pub fn create_project_skill_exception_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    skill_id: &str,
+    version: &str,
+    evidence_ref: &str,
+    reason: &str,
+) -> Result<serde_json::Value, LkeError> {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || skill_id.trim().is_empty()
+        || skill_id.len() > 128
+        || version.trim().is_empty()
+        || version.len() > 64
+        || !safe_evidence_ref(evidence_ref)
+        || evidence_ref.len() > 512
+        || sensitive(evidence_ref)
+        || reason.trim().is_empty()
+        || reason.len() > 1000
+        || sensitive(reason)
+        || reason.as_bytes().contains(&0)
+    {
+        return Err(LkeError::Input(
+            "invalid project skill exception".into(),
+        ));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let project_exists: i64 = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE scope_id=?1)",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    if project_exists != 1 {
+        return Err(LkeError::Conflict(
+            "skill exceptions require a registered project scope".into(),
+        ));
+    }
+    let active_skill: i64 = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM master_skills s JOIN master_packs p
+           ON p.pack_id=s.pack_id AND p.version=s.version
+         WHERE s.skill_id=?1 AND s.version=?2 AND s.active=1 AND p.active=1
+           AND s.trust_state='owner_approved')",
+        rusqlite::params![skill_id, version],
+        |row| row.get(0),
+    )?;
+    if active_skill != 1 {
+        return Err(LkeError::NotFound(
+            "active reviewed skill revision not found".into(),
+        ));
+    }
+    let existing: i64 = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM project_skill_links
+          WHERE scope_id=?1 AND skill_id=?2 AND version=?3 AND relation='exception' AND state='active')",
+        rusqlite::params![scope_id, skill_id, version],
+        |row| row.get(0),
+    )?;
+    if existing == 1 {
+        return Err(LkeError::Conflict(
+            "an active project exception already exists for this skill revision".into(),
+        ));
+    }
+    check_quota(
+        &transaction,
+        scope_id,
+        evidence_ref.len().saturating_add(reason.len()).saturating_add(128),
+        false,
+    )?;
+    let at = now()?;
+    let link_id = Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT INTO project_skill_links(
+            link_id,scope_id,skill_id,version,relation,evidence_ref,reason,state,created_at,updated_at
+         ) VALUES(?1,?2,?3,?4,'exception',?5,?6,'active',?7,?7)",
+        rusqlite::params![link_id, scope_id, skill_id, version, evidence_ref, reason, at],
+    )?;
+    audit(
+        &transaction,
+        scope_id,
+        "project_skill.exception_added",
+        &link_id,
+        at,
+        &serde_json::json!({
+            "skill_id":skill_id,
+            "version":version,
+            "evidence_ref_sha256":sha(evidence_ref.as_bytes())
+        })
+        .to_string(),
+    )?;
+    transaction.commit()?;
+    Ok(serde_json::json!({
+        "id":link_id,
+        "scope_id":scope_id,
+        "skill_id":skill_id,
+        "version":version,
+        "relation":"exception",
+        "state":"active",
+        "created_at":at
+    }))
+}
+
+pub fn retract_project_skill_exception_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    link_id: &str,
+) -> Result<bool, LkeError> {
+    if scope_id.trim().is_empty()
+        || scope_id.len() > 128
+        || link_id.trim().is_empty()
+        || link_id.len() > 128
+    {
+        return Err(LkeError::Input(
+            "invalid project skill exception ID".into(),
+        ));
+    }
+    let mut connection = open(&p.database())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let project_exists: i64 = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE scope_id=?1)",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    if project_exists != 1 {
+        return Err(LkeError::Conflict(
+            "skill exceptions require a registered project scope".into(),
+        ));
+    }
+    let at = now()?;
+    let changed = transaction.execute(
+        "UPDATE project_skill_links SET state='retracted',updated_at=?3
+         WHERE scope_id=?1 AND link_id=?2 AND relation='exception' AND state='active'",
+        rusqlite::params![scope_id, link_id, at],
+    )?;
+    if changed > 0 {
+        audit(
+            &transaction,
+            scope_id,
+            "project_skill.exception_retracted",
+            link_id,
+            at,
+            "{}",
+        )?;
+    }
+    transaction.commit()?;
+    Ok(changed > 0)
 }
 
 pub fn record_skill_feedback(
@@ -7862,6 +8153,138 @@ mod tests {
         )
         .expect("idempotent feedback replay");
         assert_eq!(feedback, replay);
+        let _ = std::fs::remove_dir_all(paths.root);
+    }
+
+    #[test]
+    fn project_skill_exceptions_are_scoped_evaluated_and_applied_to_routing() {
+        let paths = fixture("project-skill-exceptions");
+        init(&paths).expect("init");
+        let root = paths.root.join("project-scope");
+        std::fs::create_dir_all(&root).expect("create project root");
+        let project = project(
+            &paths,
+            root.to_str().expect("UTF-8 project path"),
+            Some("skill-exception-project"),
+        )
+        .expect("register project");
+        let agent = agent_issue(&paths, &project.scope, "skill-eval-agent").expect("agent");
+        let inventory = master_skill_inventory(&paths, 50).expect("starter inventory");
+        let manifest = inventory["pack"]["manifest_sha256"]
+            .as_str()
+            .expect("starter manifest");
+        approve_bundled_skills_after_dashboard_auth(&paths, manifest).expect("activate starter");
+
+        let task = "Debugging a failing Rust MCP test";
+        let before = route_skills(
+            &paths,
+            &project.scope,
+            task,
+            Some("Rust"),
+            Some("debug"),
+            4,
+            8192,
+        )
+        .expect("route before exception");
+        assert!(before["selected"].as_array().is_some_and(|items| {
+            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+        }));
+
+        let added = create_project_skill_exception_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            "workflow.systematic-debugging",
+            "1.0.0",
+            "docs/debugging-policy.md#project-rule",
+            "Use the project's reviewed debugging workflow for Rust failures.",
+        )
+        .expect("create evidence-backed project exception");
+        let exception_id = added["id"].as_str().expect("exception id");
+        let feedback = record_skill_feedback(
+            &paths,
+            &agent.agent_id,
+            SkillFeedbackWrite {
+                scope_id: project.scope.clone(),
+                skill_id: "workflow.systematic-debugging".into(),
+                version: "1.0.0".into(),
+                useful: false,
+                evidence_ref: Some("tests/failed-debugging-run".into()),
+                reason: Some("The guidance did not match this project workflow.".into()),
+                idempotency_key: "project-skill-eval-1".into(),
+            },
+        )
+        .expect("record project-scoped outcome");
+        assert!(!feedback.useful);
+
+        let evaluation = project_skill_evaluation(&paths, &project.scope, 50)
+            .expect("project-scoped evaluation");
+        assert_eq!(evaluation["feedback"][0]["skill_id"], "workflow.systematic-debugging");
+        assert_eq!(evaluation["feedback"][0]["useful"], 0);
+        assert_eq!(evaluation["feedback"][0]["not_useful"], 1);
+        assert_eq!(evaluation["exceptions"][0]["id"], exception_id);
+        assert_eq!(evaluation["metadata_is_project_scoped"], true);
+        assert_eq!(evaluation["feedback_is_not_truth_or_approval"], true);
+
+        let after = route_skills(
+            &paths,
+            &project.scope,
+            task,
+            Some("Rust"),
+            Some("debug"),
+            4,
+            8192,
+        )
+        .expect("route after project exception");
+        assert!(!after["selected"].as_array().is_some_and(|items| {
+            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+        }));
+        assert!(after["exceptions"].as_array().is_some_and(|items| {
+            items.iter().any(|item| item["skill_id"] == "workflow.systematic-debugging")
+        }));
+
+        let personal = route_skills(
+            &paths,
+            "personal",
+            task,
+            Some("Rust"),
+            Some("debug"),
+            4,
+            8192,
+        )
+        .expect("personal route is isolated");
+        assert!(personal["selected"].as_array().is_some_and(|items| {
+            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+        }));
+
+        assert!(retract_project_skill_exception_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            exception_id,
+        )
+        .expect("retract project exception"));
+        let restored = route_skills(
+            &paths,
+            &project.scope,
+            task,
+            Some("Rust"),
+            Some("debug"),
+            4,
+            8192,
+        )
+        .expect("route after exception retraction");
+        assert!(restored["selected"].as_array().is_some_and(|items| {
+            items.iter().any(|item| item["key"] == "workflow.systematic-debugging")
+        }));
+        assert!(!retract_project_skill_exception_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            exception_id,
+        )
+        .expect("repeated retraction is idempotent"));
+        assert!(matches!(
+            project_skill_evaluation(&paths, "personal", 50),
+            Err(LkeError::Conflict(_))
+        ));
         let _ = std::fs::remove_dir_all(paths.root);
     }
 

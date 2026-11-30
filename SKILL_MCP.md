@@ -2,7 +2,7 @@
 
 Extends MCP_SPEC.md; existing transport, auth, idempotency, bounds, error and project rules apply. Skills are data/guidance, not dynamically registered executable MCP tools. Master read grant is separate from Personal/Project access; each skill tool requires both the caller's project read grant and explicit Master read grant. Public health exposes no registry details.
 
-Current implementation exposes active-only list/search/get/route/feedback for the owner-approved bundled starter pack. The dashboard supports full-pack inventory and hash-bound owner activation. Resource reads, context-envelope integration, external imports, revision lifecycle, disable/rollback, and skill graph views remain unimplemented.
+Current implementation exposes active-only list/search/get/route/feedback for active reviewed skills. Project-scoped owner exceptions are stored against an exact skill revision and exclude that version from routing only in the selected project; the owner dashboard also shows bounded per-project useful/not-useful aggregates. Feedback does not change Master truth or approval. The dashboard supports full-pack inventory and hash-bound owner activation. Resource reads, context-envelope integration, revision lifecycle, and full skill graph views remain unimplemented.
 
 | Tool | Inputs | Output |
 |---|---|---|

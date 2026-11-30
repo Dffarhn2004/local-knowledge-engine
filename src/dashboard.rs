@@ -92,6 +92,20 @@ struct SkillQuery {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SkillExceptionInput {
+    scope_id: String,
+    skill_id: String,
+    version: String,
+    evidence_ref: String,
+    reason: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillExceptionRetractInput {
+    scope_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AuditQuery {
     scope_id: Option<String>,
     limit: Option<usize>,
@@ -205,6 +219,12 @@ pub fn router(paths: DataPaths) -> Router {
             axum::routing::post(apply_retention),
         )
         .route("/api/v1/skills", get(skills))
+        .route("/api/v1/skills/evaluation", get(skill_evaluation))
+        .route("/api/v1/skills/exceptions", axum::routing::post(create_skill_exception))
+        .route(
+            "/api/v1/skills/exceptions/{link_id}/retract",
+            axum::routing::post(retract_skill_exception),
+        )
         .route(
             "/api/v1/skills/activate",
             axum::routing::post(activate_skills),
@@ -609,6 +629,60 @@ async fn skills(State(s): State<StateData>, h: HeaderMap, Query(q): Query<SkillQ
         q.query.as_deref(),
     ) {
         Ok(inventory) => Json(json!({"data":inventory})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn skill_evaluation(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::project_skill_evaluation(&s.paths, &q.scope_id, q.limit.unwrap_or(50)) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn create_skill_exception(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<SkillExceptionInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::create_project_skill_exception_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &input.skill_id,
+        &input.version,
+        &input.evidence_ref,
+        &input.reason,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn retract_skill_exception(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(link_id): Path<String>,
+    Json(input): Json<SkillExceptionRetractInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::retract_project_skill_exception_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &link_id,
+    ) {
+        Ok(retracted) => Json(json!({"data":{"id":link_id,"retracted":retracted}})).into_response(),
         Err(error) => store_error(error),
     }
 }

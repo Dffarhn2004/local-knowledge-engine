@@ -29,6 +29,10 @@ The **Exact duplicate merge** panel is owner-only and applies only to Personal o
 The merge carries revision and edge evidence to the surviving target, rewires and deduplicates typed edges while retaining their evidence, transfers a source pin, archives the source revision, and records a same-scope redirect so old node IDs resolve to the target. A redirect is bounded to 16 hops and cycle-checked. There is no live undo action for graph merges; the verified pre-merge backup is the recovery point. Keep it until the merge has been inspected. This is exact identity matching only; it does not infer semantic equivalence.
 
 
+## Project skill exceptions and evaluation
+
+The **Project skill evaluation & exceptions** panel only works for a registered project scope. It groups existing agent skill feedback by exact skill version and shows useful/not-useful counts; those counts are applicability evidence, not truth or approval. An owner can record an exception for an active reviewed skill version with a project evidence reference and reason. Exceptions are scoped to that project and exact version, audited, and applied to skill routing; they never change or disable the Master skill. Retraction is audited and allows that version to route again in the project. Personal scope and Master inventory are not affected.
+
 ## Retention maintenance
 
 The dashboard's Retention maintenance panel only targets personal or project scopes. Preview uses an age threshold of 30–3650 days (default 365) and keeps at least 1–50 superseded revisions per node (default 5). It selects at most 200 candidates per batch, and reports revision text bytes as an estimate; shared evidence can reduce the actual bytes reclaimed. Current revisions, pinned nodes, open-conflict nodes, and revisions referenced by feedback, conflicts, or compaction history are excluded. Master is never eligible.
