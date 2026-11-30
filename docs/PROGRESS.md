@@ -6,17 +6,19 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 |---|---|---|
 | 0 Bootstrap | Complete | Offline seed validation and earlier Linux/Windows CI passed. The embedded registry contains 305 catalog targets, 15 inactive draft skills, and 15 source records. |
 | 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v10, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, conflict review, pins, feedback, statistics, same-node compaction with CAS undo, and owner-triggered retention. Master supports multiple active packs, searchable/paged owner inventory, text-only import quarantine, license review, hash-bound manifest correction, activation, ordered rollback, and exact-version revocation. Scope purge is hash-bound, backed up, and blocked for Master. Remaining lifecycle work includes multi-node graph merge/redirects and scoped skill exception/evaluation views. |
-| 2 MCP and handover | In progress | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, bounded checkpoint schema, and optional project-context skill routing under one byte budget. Actual Cursor/Codex/Claude Code smoke tests remain. |
-| 3 Dashboard | Implemented; latest feature checks pending | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details, conflict/compaction/retention queues, multi-pack skill inventory/import lifecycle, redacted audit feed, and scope purge preview/apply. Browser smoke testing remains outstanding. |
+| 2 MCP and handover | Implemented; compatibility pending | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, bounded checkpoint schema, and optional project-context skill routing under one byte budget. Actual Cursor/Codex/Claude Code smoke tests remain. |
+| 3 Dashboard | Implemented; latest code CI passed | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details, conflict/compaction/retention queues, multi-pack skill inventory/import lifecycle, redacted audit feed, and scope purge preview/apply. Browser smoke testing remains outstanding. |
 | 4 Lifecycle and governance | In progress | Audit feed, quotas, verified backup, restore-to-scratch, conflict report/list/owner-resolution, same-node compaction plan/apply/undo, retention preview/apply, scope purge with stale-hash rejection, skill feedback, and explicit starter/imported skill lifecycle. Retention is manual; cross-node graph merge and full release gates remain. |
-| 5–7 Optional and release hardening | Not started | Embeddings, capture adapters, scoped import/export, Windows packaging, resource/soak tests, benchmark report, client compatibility matrix and release checklist remain. |
+| 5–7 Optional and release hardening | In progress | A Windows preview ZIP workflow and client setup guide are in place. Embeddings, capture adapters, scoped import/export, measured resource/soak tests, benchmark report, compatibility matrix, and signed release packaging remain. |
 
 ## Latest verification
 
 - Linux/Windows CI passed for multi-active-pack inventory in run 46326249308, paged skill inventory in run 46326927534, and scope purge stale-hash/Master-protection/verified-backup coverage in run 46327557840.
 - The purge API and dashboard-route slice passed Linux/Windows CI in run 46327283430.
-- The latest changes for audit feed, version revocation, provenance/search, and the complete dashboard wiring are still in CI. Do not treat those changes as verified until the newest run completes.
-- No real project data was ingested and no MCP client configuration was edited. Main remains unchanged; no release was created.
+- The full audit, exact-version revocation, provenance/search, and dashboard wiring commit `2919923` passed Linux and Windows CI in run 46328636097, including Clippy, tests, release builds, and seed validation.
+- The Windows preview ZIP workflow and client guide were added after that code run. Their newest workflow is pending; the artifact should be treated as available only after the Windows packaging job succeeds.
+- `docs/CLIENT_SETUP.md` now documents source build, test-binary download, project registration, and environment-based client configuration. These client configs are templates and have not been smoke-tested against installed apps.
+- No real project data was ingested and no client configuration was applied to a user's machine. Main remains unchanged; no release was created.
 ## Work log
 
 - 2026-11-30: Reviewed repository instructions and v0.2 specifications; kept changes on the feature branch.
@@ -28,10 +30,10 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 
 ## Next actions
 
-1. Resolve current Linux/Windows CI for audit, skill revocation, purge UI, and inventory search; fix any failures.
-2. Run browser smoke checks and test MCP initialization, tool discovery, scoped read/write, revocation, reconnect, and cross-agent handover with real installed client versions.
-3. Finish bounded multi-node compaction/redirect behavior and native Agent Skills import/export if those remain in release scope.
-4. Complete Windows packaging, backup/restore drills, dependency/license review, resource/soak measurements, and benchmarks before calling the branch a release candidate.
+1. Resolve CI for the Windows preview ZIP and checksum step; fix packaging errors if any.
+2. Implement the remaining bounded multi-node graph merge/redirect lifecycle and scoped skill exception/evaluation views.
+3. When actual apps and a browser are available, record the compatibility matrix and smoke-test initialization, tool discovery, scoped read/write, revocation, reconnect, and cross-agent handover. The guide is not evidence that these clients were tested.
+4. Continue release hardening: backup/restore drills, dependency/license audit, measured resource/soak results, benchmarks, and release checklist.
 
 ## Known gaps
 
@@ -44,5 +46,6 @@ This is still a development branch, not a complete release. Remaining gates incl
 - 2026-11-30: Added same-node compaction proposals from agents, bounded pending review, owner approve/reject, evidence-preserving revision creation, and CAS undo. Pinned or conflicted nodes are refused, and plans expire after 24 hours. Linux/Windows CI passed after a Clippy correction (run 46319425199).
 - 2026-11-30: Added owner-triggered retention preview and apply for old superseded revisions in personal/project scopes. The preview is bounded and hash-bound; apply revalidates candidates, excludes pinned/referenced history and Master, and creates a verified database backup before deleting revisions/evidence. Linux/Windows CI passed in run 46320530495.
 
-- 2026-11-30: Added multi-pack skill inventory, bounded pagination, metadata search, provenance/relationship display, exact-version rollback and revocation, owner audit feed, and scope purge with explicit phrase, stale-hash rejection, Master protection, and a verified full-database backup. Multi-pack, pagination, and purge safety tests passed Linux/Windows CI; the newest audit/revocation/search/dashboard run is pending.
+- 2026-11-30: Added multi-pack skill inventory, bounded pagination, metadata search, provenance/relationship display, exact-version rollback and revocation, owner audit feed, and scope purge with explicit phrase, stale-hash rejection, Master protection, and a verified full-database backup. The complete code commit passed Linux/Windows CI in run 46328636097.
+- 2026-11-30: Added the Windows preview ZIP workflow with checksum and setup guide, plus explicit Cursor/Codex/Claude Code setup instructions. Packaging/client workflow evidence is pending; actual client smoke testing remains outstanding.
 - 2026-11-30: Project-context skill routing is optional and requires explicit Master read permission; routing content shares the serialized byte budget. No external pack or project data was activated/imported by this coding work.
