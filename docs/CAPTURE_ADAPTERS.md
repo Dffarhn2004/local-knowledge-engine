@@ -33,6 +33,16 @@ The final summary is saved as the closing checkpoint and handover:
 
 Use **complete** when the goal is done or **partial** when work remains. Supply the latest sequence returned by the preceding start/checkpoint call. The result contains the handover ID. Another authorized agent in the same scope can resume using LKE's session handover tools.
 
+## Read a handover
+
+The end command returns both the session ID and handover ID. An authorized receiving agent can retrieve the latest handover for that session with a read-granted credential:
+
+~~~powershell
+& $Lke capture handover "<project-scope-uuid>" "<session-id>" LKE_CODEX_TOKEN
+~~~
+
+The command prints the validated summary and source metadata as JSON so the receiving client or wrapper can provide that handoff context. It requires read access to the same scope and does not close or modify the session.
+
 ## Summary format
 
 The JSON file is bounded to 16 KiB at the CLI boundary and then validated against the existing 4 KiB session-summary limit. Only these summary fields are accepted:
