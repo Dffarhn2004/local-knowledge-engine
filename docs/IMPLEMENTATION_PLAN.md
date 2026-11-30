@@ -53,8 +53,8 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 Development continues on `codex/phase-0-bootstrap`; `main` remains unchanged. The local environment has no Rust toolchain, so Linux and Windows GitHub Actions provide build and test evidence.
 
 - Linux/Windows CI passed for the original Phase 0/1 slices (runs 46303855993, 46319425199, 46320530495), owner skill routing/context integration (run 46323092285), multi-active-pack inventory (run 46326249308), skill pagination (run 46326927534), purge safety/backup (run 46327557840), and purge API routes (run 46327283430).
-- Audit feed, exact-version skill revocation, metadata search/provenance, and current dashboard changes are still in CI. Their latest result must be recorded before claiming those changes verified.
+- The audit feed, exact-version skill revocation, metadata search/provenance, and dashboard wiring passed Linux/Windows CI in run 46328636097 (Clippy, tests, release build, and seed validation).
 - Work uses synthetic fixtures. No external pack, real project data, client configuration, startup hook, release, or merge to `main` has been applied.
-- Actual browser and Cursor/Codex/Claude Code compatibility, Windows installer/package, measured benchmarks, soak/resource limits, dependency/license audit, native Agent Skills interchange, and multi-node graph merge/redirect remain release gates.
+- A Windows preview ZIP with setup guide and checksum plus environment-based Cursor/Codex/Claude Code instructions have been added; the packaging workflow result is pending. Actual browser/client compatibility, restore drills, measured benchmarks, soak/resource limits, dependency/license audit, native Agent Skills interchange, and multi-node graph merge/redirect remain release gates.
 
 Continue with the next unfinished requirement after CI feedback. Keep work on the feature branch and do not describe it as a production release.
