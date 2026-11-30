@@ -38,7 +38,7 @@ cargo run --locked -- project list
 cargo run --locked -- agent add <project-scope-uuid> "codex"
 ```
 
-The agent credential is shown once. Store it in the client’s secret mechanism; LKE does not edit Cursor, Codex, or Claude Code configuration automatically. See [MCP_SPEC.md](MCP_SPEC.md) for the current transport contract and [docs/OPERATIONS.md](docs/OPERATIONS.md) for local operation.
+The agent credential is shown once. LKE does not edit client configuration automatically. Follow [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md) for the Windows preview binary, local setup, and environment-based Cursor, Codex, or Claude Code configuration. See [MCP_SPEC.md](MCP_SPEC.md) for the transport contract and [docs/OPERATIONS.md](docs/OPERATIONS.md) for local operation.
 
 ## External skill import
 
@@ -54,6 +54,7 @@ The repository’s 305 catalog entries are planned topics, not installed or endo
 - [MASTER_BRAIN.md](MASTER_BRAIN.md): knowledge planes and Master Brain requirements.
 - [SKILL_ENGINE.md](SKILL_ENGINE.md): skill registry, routing, lifecycle, and import contract.
 - [MCP_SPEC.md](MCP_SPEC.md): MCP tools and client setup.
+- [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md): Windows preview binary and MCP client quick start.
 - [SECURITY.md](SECURITY.md): threat model and defensive controls.
 - [ROADMAP.md](ROADMAP.md): implementation phases and release gates.
 - [docs/PROGRESS.md](docs/PROGRESS.md): implemented slices, CI evidence, and remaining work.
