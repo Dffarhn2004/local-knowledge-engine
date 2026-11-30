@@ -6077,6 +6077,183 @@ pub fn preview_master_import(
     }))
 }
 
+pub fn preview_master_import_diff(
+    p: &DataPaths,
+    input: &MasterImportInput,
+) -> Result<serde_json::Value, LkeError> {
+    let canonical_manifest = validate_master_import(input)?;
+    let manifest_sha256 = sha(canonical_manifest.as_bytes());
+    let connection = open(&p.database())?;
+    let active_version: Option<String> = connection
+        .query_row(
+            "SELECT version FROM master_packs
+             WHERE pack_id=?1 AND active=1 AND origin='external'
+             LIMIT 1",
+            [&input.pack_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    let mut active_statement = connection.prepare(
+        "SELECT s.skill_id,s.version
+         FROM master_skills s
+         JOIN master_packs p ON p.pack_id=s.pack_id AND p.version=s.version
+         WHERE s.pack_id=?1 AND s.active=1 AND p.active=1
+           AND s.trust_state='owner_approved'
+         ORDER BY s.skill_id",
+    )?;
+    let active_rows = active_statement
+        .query_map([&input.pack_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let incoming_ids: BTreeSet<String> = input
+        .skills
+        .iter()
+        .map(|skill| format!("{}::{}", input.pack_id, skill.id))
+        .collect();
+    let mut added = Vec::new();
+    let mut changed = Vec::new();
+    let mut unchanged = Vec::new();
+
+    for skill in &input.skills {
+        let stable_key = format!("{}::{}", input.pack_id, skill.id);
+        let Some(current) = active_skill_by_id(&connection, &stable_key)? else {
+            added.push(serde_json::json!({
+                "id": skill.id,
+                "title": skill.title,
+                "status": "added"
+            }));
+            continue;
+        };
+
+        let mut changes = Vec::new();
+        if current.title != skill.title {
+            changes.push("title");
+        }
+        if current.description != skill.description {
+            changes.push("description");
+        }
+        let current_instructions = current
+            .content
+            .get("steps")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|steps| steps.first())
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if current_instructions != skill.content_markdown {
+            changes.push("instructions");
+        }
+
+        let mut old_resources = BTreeMap::new();
+        {
+            let mut resource_statement = connection.prepare(
+                "SELECT normalized_rel_path,content_sha256
+                 FROM master_skill_resources
+                 WHERE skill_id=?1 AND version=?2
+                 ORDER BY normalized_rel_path",
+            )?;
+            let rows = resource_statement.query_map(
+                rusqlite::params![stable_key, current.revision],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )?;
+            for row in rows {
+                let (path, content_hash) = row?;
+                old_resources.insert(path, content_hash);
+            }
+        }
+        let mut new_resources = BTreeMap::new();
+        for resource in input.resources.iter().filter(|resource| resource.skill_id == skill.id) {
+            new_resources.insert(
+                resource.path.clone(),
+                sha(resource.content_text.as_bytes()),
+            );
+        }
+
+        let mut resource_added = Vec::new();
+        let mut resource_changed = Vec::new();
+        let mut resource_removed = Vec::new();
+        for (path, hash) in &new_resources {
+            match old_resources.get(path) {
+                None => resource_added.push(path.clone()),
+                Some(old_hash) if old_hash != hash => resource_changed.push(path.clone()),
+                Some(_) => {}
+            }
+        }
+        for path in old_resources.keys() {
+            if !new_resources.contains_key(path) {
+                resource_removed.push(path.clone());
+            }
+        }
+        let has_resource_changes = !resource_added.is_empty()
+            || !resource_changed.is_empty()
+            || !resource_removed.is_empty();
+        if has_resource_changes {
+            changes.push("resources");
+        }
+
+        if changes.is_empty() {
+            unchanged.push(serde_json::json!({
+                "id": skill.id,
+                "title": skill.title,
+                "status": "unchanged"
+            }));
+        } else {
+            changed.push(serde_json::json!({
+                "id": skill.id,
+                "title": skill.title,
+                "status": "changed",
+                "changes": changes,
+                "resources": {
+                    "added": resource_added,
+                    "changed": resource_changed,
+                    "removed": resource_removed
+                }
+            }));
+        }
+    }
+
+    let skill_prefix = format!("{}::", input.pack_id);
+    let removed: Vec<serde_json::Value> = active_rows
+        .into_iter()
+        .filter(|(stable_key, _)| !incoming_ids.contains(stable_key))
+        .map(|(stable_key, _)| {
+            let skill_id = stable_key
+                .strip_prefix(skill_prefix.as_str())
+                .unwrap_or(stable_key.as_str());
+            serde_json::json!({
+                "id": skill_id,
+                "stable_key": stable_key,
+                "status": "removed"
+            })
+        })
+        .collect();
+    let summary = serde_json::json!({
+        "added": added.len(),
+        "changed": changed.len(),
+        "unchanged": unchanged.len(),
+        "removed": removed.len()
+    });
+
+    Ok(serde_json::json!({
+        "pack_id": input.pack_id,
+        "incoming_version": input.version,
+        "active_version": active_version,
+        "manifest_sha256": manifest_sha256,
+        "skills": {
+            "added": added,
+            "changed": changed,
+            "unchanged": unchanged,
+            "removed": removed
+        },
+        "summary": summary,
+        "writes_database": false,
+        "executes_content": false
+    }))
+}
+
+
 pub fn preview_master_import_batch(
     p: &DataPaths,
     inputs: &[MasterImportInput],
