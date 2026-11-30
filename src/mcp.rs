@@ -1508,17 +1508,6 @@ mod tests {
                 .any(|tool| tool["name"] == "get_skill_resource")
         );
 
-        let grant_connection =
-            rusqlite::Connection::open(paths.database()).expect("open test grant database");
-        grant_connection
-            .execute(
-                "INSERT INTO agent_grants(agent_id,scope_id,can_read,can_write,created_at)
-                 VALUES(?1,'master',1,0,0)",
-                [&issued.agent_id],
-            )
-            .expect("add explicit Master read grant");
-        drop(grant_connection);
-
         let manifest = storage::MasterImportInput {
             schema_version: 1,
             pack_id: "mcp-smoke".into(),
@@ -1558,12 +1547,10 @@ mod tests {
         storage::activate_master_import_after_dashboard_auth(&paths, import_id, manifest_hash)
             .expect("activate synthetic fixture");
 
-        let resource_result = send(
-            state,
-            &issued.token,
+        let resource_call = |id, request_id: &str| {
             json!({
                 "jsonrpc":"2.0",
-                "id":3,
+                "id":id,
                 "method":"tools/call",
                 "params":{
                     "name":"get_skill_resource",
@@ -1573,19 +1560,41 @@ mod tests {
                         "revision_id":"1.0.0",
                         "resource_id":"checklist",
                         "max_bytes":8192,
-                        "request_id":"mcp-resource-smoke"
+                        "request_id":request_id
                     }
                 }
-            }),
+            })
+        };
+        let denied = send(
+            state.clone(),
+            &issued.token,
+            resource_call(3, "mcp-resource-smoke-denied"),
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::OK);
+        let denied = json_body(denied).await;
+        assert!(denied["result"]["isError"].as_bool().unwrap_or(false));
+
+        let grant_connection =
+            rusqlite::Connection::open(paths.database()).expect("open test grant database");
+        grant_connection
+            .execute(
+                "INSERT INTO agent_grants(agent_id,scope_id,can_read,can_write,created_at)
+                 VALUES(?1,'master',1,0,0)",
+                [&issued.agent_id],
+            )
+            .expect("add explicit Master read grant");
+        drop(grant_connection);
+
+        let resource_result = send(
+            state,
+            &issued.token,
+            resource_call(4, "mcp-resource-smoke-authorized"),
         )
         .await;
         assert_eq!(resource_result.status(), StatusCode::OK);
         let resource_result = json_body(resource_result).await;
-        assert!(
-            !resource_result["result"]["isError"]
-                .as_bool()
-                .unwrap_or(false)
-        );
+        assert!(!resource_result["result"]["isError"].as_bool().unwrap_or(false));
         let text = resource_result["result"]["content"][0]["text"]
             .as_str()
             .expect("MCP tool text result");
