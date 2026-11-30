@@ -19,6 +19,7 @@ This is an active development branch, not a production release. Work is isolated
 - An original 15-skill starter pack that remains inactive until the owner explicitly reviews and activates its exact manifest.
 - Deterministic, byte-bounded skill routing. Optional `get_project_context.include_skills` requires a separate Master read grant.
 - Owner-only external skill import preview and quarantine. Imported Markdown is size/path checked, never fetched or executed, and requires separate license review, activation, version rollback, or exact-version revocation.
+- Export of active owner-approved skills as Agent Skills-compatible `SKILL.md` directories, with hash-checked text resources and no executable files.
 
 ## Build and start
 
@@ -55,6 +56,17 @@ cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --ap
 ```
 
 The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Imported claims are marked observed, and current active memories become drafts for owner review. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
+
+## Agent Skills export
+
+Export an active, owner-approved skill into a new Agent Skills directory:
+
+```powershell
+cargo run --locked -- master search "visual hierarchy"
+cargo run --locked -- skill export "<active-skill-key>" .\\agent-skills
+```
+
+The command creates one uniquely named skill folder under the output parent and refuses to overwrite it. It exports Markdown and validated text resources only; it never creates or runs scripts. The source license is included only when LKE has an explicit reviewed license identifier. See [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md) for format limits.
 
 ## External skill import
 
