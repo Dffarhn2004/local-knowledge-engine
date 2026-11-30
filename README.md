@@ -85,7 +85,8 @@ lke skill manifest .\my-skill my-skill-pack 1.0.0 "https://github.com/owner/repo
 lke skill preview .\manifest.json
 ```
 
-The manifest is not staged or activated automatically. Inspect its source revision and license, then use the dashboard quarantine flow. The converter accepts a constrained frontmatter profile and text files under `resources/`, `references/`, or `assets/`; details and limits are in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md).
+The manifest is not staged or activated automatically. Inspect its source revision and license, then use the dashboard quarantine flow. Compare an incoming manifest with the currently active version of the same external pack using `cargo run --locked -- skill diff .\manifest.json`; the command reports added, changed, unchanged, and removed skills/resources without writing to the database.
+ The converter accepts a constrained frontmatter profile and text files under `resources/`, `references/`, or `assets/`; details and limits are in [docs/SKILL_IMPORT.md](docs/SKILL_IMPORT.md).
 
 ## External skill import
 
