@@ -26,6 +26,8 @@ This is an active development branch, not a production release. Work is isolated
 
 ## Build and start
 
+Print the installed binary version with `lke --version`.
+
 Use the locked Rust toolchain listed in `rust-toolchain.toml`.
 
 ```powershell
