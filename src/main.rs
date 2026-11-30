@@ -393,12 +393,12 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 let write_result = (|| -> Result<(), error::LkeError> {
                     for (name, content) in &outputs {
                         let path = target.join(name);
+                        created_files.push(path.clone());
                         write_new_export_file(&path, content)?;
-                        created_files.push(path);
                     }
                     let report_path = target.join("REPORT.json");
+                    created_files.push(report_path.clone());
                     write_new_export_file(&report_path, &report_content)?;
-                    created_files.push(report_path);
                     Ok(())
                 })();
                 if let Err(error) = write_result {
