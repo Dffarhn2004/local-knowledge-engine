@@ -323,7 +323,7 @@ fn parse_yaml_block_scalar(
             }
         }
         output.push_str(current);
-        previous_line = Some(current);
+        previous_line = Some(current.as_str());
     }
 
     match chomp {
