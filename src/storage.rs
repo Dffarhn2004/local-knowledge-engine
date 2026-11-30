@@ -3539,6 +3539,17 @@ fn validate_portable_evidence(evidence: &PortableGraphEvidence) -> Result<(), Lk
     Ok(())
 }
 
+fn add_graph_export_budget(budget: &mut usize, amount: usize) -> Result<(), LkeError> {
+    *budget = budget.saturating_add(amount);
+    if *budget > MAX_GRAPH_BUNDLE_BYTES {
+        return Err(LkeError::Quota(format!(
+            "graph export exceeds the {} MiB portable bundle limit",
+            MAX_GRAPH_BUNDLE_BYTES / (1024 * 1024)
+        )));
+    }
+    Ok(())
+}
+
 pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
     if scope_id.trim().is_empty() || scope_id.len() > 128 {
         return Err(LkeError::Input("invalid graph scope".into()));
@@ -3557,24 +3568,104 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
         ));
     }
 
-    let mut nodes = Vec::new();
+    let (node_count, edge_count, revision_count, evidence_count, conflict_count): (
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+    ) = transaction.query_row(
+        "SELECT
+            (SELECT count(*) FROM nodes WHERE scope_id=?1),
+            (SELECT count(*) FROM edges WHERE scope_id=?1),
+            (SELECT count(*) FROM node_revisions WHERE scope_id=?1),
+            (SELECT count(*) FROM revision_evidence WHERE scope_id=?1)
+              +(SELECT count(*) FROM edge_evidence WHERE scope_id=?1)
+              +(SELECT count(*) FROM conflicts WHERE scope_id=?1 AND state='open'),
+            (SELECT count(*) FROM conflicts WHERE scope_id=?1 AND state='open')",
+        [scope_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )?;
+    if node_count > MAX_GRAPH_NODES as i64
+        || edge_count > MAX_GRAPH_EDGES as i64
+        || revision_count > MAX_GRAPH_REVISIONS as i64
+        || evidence_count > MAX_GRAPH_EVIDENCE_REFS as i64
+        || conflict_count > MAX_GRAPH_CONFLICTS as i64
+    {
+        return Err(LkeError::Quota(
+            "scope exceeds portable graph item limits".into(),
+        ));
+    }
+
+    let malformed: i64 = transaction.query_row(
+        "SELECT
+            EXISTS(SELECT 1 FROM nodes WHERE scope_id=?1 AND
+                (length(CAST(id AS BLOB))>128 OR length(CAST(canonical_key AS BLOB))>200
+                 OR length(CAST(node_type AS BLOB))>64))
+            OR EXISTS(SELECT 1 FROM node_revisions WHERE scope_id=?1 AND
+                (length(CAST(title AS BLOB))>512 OR length(CAST(content AS BLOB))>16384
+                 OR length(CAST(content_sha256 AS BLOB))>64
+                 OR length(CAST(verification AS BLOB))>32 OR length(CAST(state AS BLOB))>32))
+            OR EXISTS(SELECT 1 FROM evidence WHERE scope_id=?1
+                 AND length(CAST(source_ref AS BLOB))>1024)
+            OR EXISTS(SELECT 1 FROM edges WHERE scope_id=?1 AND
+                (length(CAST(id AS BLOB))>128 OR length(CAST(source_id AS BLOB))>128
+                 OR length(CAST(target_id AS BLOB))>128 OR length(CAST(relation AS BLOB))>64))
+            OR EXISTS(SELECT 1 FROM conflicts WHERE scope_id=?1 AND state='open' AND
+                (length(CAST(node_id AS BLOB))>128 OR length(CAST(candidate_title AS BLOB))>512
+                 OR length(CAST(candidate_content AS BLOB))>16384
+                 OR length(CAST(reported_by AS BLOB))>128))",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    if malformed != 0 {
+        return Err(LkeError::Integrity(
+            "scope contains oversized graph data that cannot be exported".into(),
+        ));
+    }
+    let raw_bytes: i64 = transaction.query_row(
+        "SELECT
+            (SELECT COALESCE(sum(length(CAST(canonical_key AS BLOB))+length(CAST(node_type AS BLOB))),0)
+             FROM nodes WHERE scope_id=?1)
+            +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(content AS BLOB))
+                                  +length(CAST(content_sha256 AS BLOB))+length(CAST(verification AS BLOB))
+                                  +length(CAST(state AS BLOB))),0)
+              FROM node_revisions WHERE scope_id=?1)
+            +(SELECT COALESCE(sum(length(CAST(source_ref AS BLOB))),0)
+              FROM evidence WHERE scope_id=?1)
+            +(SELECT COALESCE(sum(length(CAST(candidate_title AS BLOB))
+                                  +length(CAST(candidate_content AS BLOB))
+                                  +length(CAST(reported_by AS BLOB))),0)
+              FROM conflicts WHERE scope_id=?1 AND state='open')",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    if raw_bytes < 0 || raw_bytes as u64 > MAX_GRAPH_BUNDLE_BYTES as u64 {
+        return Err(LkeError::Quota(format!(
+            "graph text exceeds the {} MiB portable bundle limit",
+            MAX_GRAPH_BUNDLE_BYTES / (1024 * 1024)
+        )));
+    }
+
+    let mut estimated_bytes = 512usize;
+    let mut nodes = Vec::with_capacity(node_count as usize);
     let mut node_indexes = BTreeMap::new();
     {
         let mut statement = transaction.prepare(
             "SELECT id,canonical_key,node_type,created_at
              FROM nodes WHERE scope_id=?1 ORDER BY canonical_key COLLATE NOCASE,id",
         )?;
-        let rows = statement.query_map([scope_id], |row| {
-            Ok(PortableGraphNode {
+        let mut rows = statement.query([scope_id])?;
+        while let Some(row) = rows.next()? {
+            let node = PortableGraphNode {
                 id: row.get(0)?,
                 canonical_key: row.get(1)?,
                 node_type: row.get(2)?,
                 created_at: row.get(3)?,
                 revisions: Vec::new(),
-            })
-        })?;
-        for node in rows {
-            let node = node?;
+            };
+            let encoded_size = serde_json::to_vec(&node)?.len();
+            add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
             node_indexes.insert(node.id.clone(), nodes.len());
             nodes.push(node);
         }
@@ -3594,6 +3685,8 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
         )?;
         let mut rows = statement.query([scope_id])?;
         let mut previous: Option<(String, i64)> = None;
+        let mut loaded_revisions = 0usize;
+        let mut loaded_evidence = 0usize;
         while let Some(row) = rows.next()? {
             let node_id: String = row.get(0)?;
             let revision_number: i64 = row.get(1)?;
@@ -3602,7 +3695,7 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                 let index = *node_indexes
                     .get(&node_id)
                     .ok_or_else(|| LkeError::Integrity("revision node is missing".into()))?;
-                nodes[index].revisions.push(PortableGraphRevision {
+                let revision = PortableGraphRevision {
                     revision: revision_number,
                     title: row.get(2)?,
                     content: row.get(3)?,
@@ -3612,7 +3705,14 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                     created_at: row.get(7)?,
                     is_current: row.get::<_, i64>(8)? == 1,
                     evidence: Vec::new(),
-                });
+                };
+                loaded_revisions = loaded_revisions.saturating_add(1);
+                if loaded_revisions > MAX_GRAPH_REVISIONS {
+                    return Err(LkeError::Quota("scope exceeds portable revision limits".into()));
+                }
+                let encoded_size = serde_json::to_vec(&revision)?.len();
+                add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
+                nodes[index].revisions.push(revision);
                 previous = Some(key);
             }
             if row.get::<_, Option<String>>(9)?.is_some() {
@@ -3620,6 +3720,13 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                     source_ref: row.get(10)?,
                     created_at: row.get(11)?,
                 };
+                validate_portable_evidence(&evidence)?;
+                loaded_evidence = loaded_evidence.saturating_add(1);
+                if loaded_evidence > MAX_GRAPH_EVIDENCE_REFS {
+                    return Err(LkeError::Quota("scope exceeds portable evidence limits".into()));
+                }
+                let encoded_size = serde_json::to_vec(&evidence)?.len();
+                add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
                 let index = *node_indexes
                     .get(&node_id)
                     .ok_or_else(|| LkeError::Integrity("revision node is missing".into()))?;
@@ -3633,7 +3740,7 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
         }
     }
 
-    let mut edges = Vec::new();
+    let mut edges = Vec::with_capacity(edge_count as usize);
     {
         let mut statement = transaction.prepare(
             "SELECT e.id,e.source_id,e.target_id,e.relation,e.created_at,
@@ -3646,33 +3753,50 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
         )?;
         let mut rows = statement.query([scope_id])?;
         let mut previous: Option<String> = None;
+        let mut loaded_edges = 0usize;
+        let mut loaded_evidence = 0usize;
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
             if previous.as_deref() != Some(id.as_str()) {
-                edges.push(PortableGraphEdge {
+                let edge = PortableGraphEdge {
                     id: id.clone(),
                     source_id: row.get(1)?,
                     target_id: row.get(2)?,
                     relation: row.get(3)?,
                     created_at: row.get(4)?,
                     evidence: Vec::new(),
-                });
+                };
+                loaded_edges = loaded_edges.saturating_add(1);
+                if loaded_edges > MAX_GRAPH_EDGES {
+                    return Err(LkeError::Quota("scope exceeds portable edge limits".into()));
+                }
+                let encoded_size = serde_json::to_vec(&edge)?.len();
+                add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
+                edges.push(edge);
                 previous = Some(id.clone());
             }
             if row.get::<_, Option<String>>(5)?.is_some() {
+                let evidence = PortableGraphEvidence {
+                    source_ref: row.get(6)?,
+                    created_at: row.get(7)?,
+                };
+                validate_portable_evidence(&evidence)?;
+                loaded_evidence = loaded_evidence.saturating_add(1);
+                if loaded_evidence > MAX_GRAPH_EVIDENCE_REFS {
+                    return Err(LkeError::Quota("scope exceeds portable evidence limits".into()));
+                }
+                let encoded_size = serde_json::to_vec(&evidence)?.len();
+                add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
                 edges
                     .last_mut()
                     .ok_or_else(|| LkeError::Integrity("edge row is missing".into()))?
                     .evidence
-                    .push(PortableGraphEvidence {
-                        source_ref: row.get(6)?,
-                        created_at: row.get(7)?,
-                    });
+                    .push(evidence);
             }
         }
     }
 
-    let mut conflicts = Vec::new();
+    let mut conflicts = Vec::with_capacity(conflict_count as usize);
     if source_plane == "project" {
         let mut statement = transaction.prepare(
             "SELECT c.node_id,c.base_revision,c.candidate_title,c.candidate_content,
@@ -3682,8 +3806,9 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
              WHERE c.scope_id=?1 AND c.state='open'
              ORDER BY c.created_at,c.conflict_id",
         )?;
-        let rows = statement.query_map([scope_id], |row| {
-            Ok(PortableGraphConflict {
+        let mut rows = statement.query([scope_id])?;
+        while let Some(row) = rows.next()? {
+            let conflict = PortableGraphConflict {
                 node_id: row.get(0)?,
                 base_revision: row.get(1)?,
                 candidate_title: row.get(2)?,
@@ -3694,9 +3819,12 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                 },
                 reported_by: row.get(6)?,
                 created_at: row.get(7)?,
-            })
-        })?;
-        conflicts = rows.collect::<Result<Vec<_>, _>>()?;
+            };
+            validate_portable_evidence(&conflict.evidence)?;
+            let encoded_size = serde_json::to_vec(&conflict)?.len();
+            add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
+            conflicts.push(conflict);
+        }
     }
     transaction.commit()?;
 
@@ -3710,7 +3838,7 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
         conflicts,
     };
     validate_portable_graph(&bundle)?;
-    let contents = serde_json::to_string_pretty(&bundle)?;
+    let contents = serde_json::to_string(&bundle)?;
     if contents.len() > MAX_GRAPH_BUNDLE_BYTES {
         return Err(LkeError::Quota(format!(
             "graph export exceeds the {} MiB portable bundle limit",
