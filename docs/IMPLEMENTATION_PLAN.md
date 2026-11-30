@@ -51,11 +51,17 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 
 ## Current execution status
 
-Development continues on `codex/phase-0-bootstrap`; `main` remains unchanged. The local environment has no Rust toolchain, so Linux and Windows GitHub Actions provide build and test evidence.
+Development continues on codex/phase-0-bootstrap; main remains unchanged. Snapshot HEAD on 2026-11-30 is ef8b6f5e2978814a516ae6936bc9450aa19d2bb5. The latest broad Linux/Windows CI run 46347828193 passed on older commit e6ab871c512e8fd5cd34c8d3d5e431ebf02751fe. It does not validate later source changes.
 
-- Linux/Windows CI passed for the original Phase 0/1 slices (runs 46303855993, 46319425199, 46320530495), owner skill routing/context integration (run 46323092285), multi-active-pack inventory (run 46326249308), skill pagination (run 46326927534), purge safety/backup (run 46327557840), and purge API routes (run 46327283430).
-- The audit feed, exact-version skill revocation, metadata search/provenance, and dashboard wiring passed Linux/Windows CI in run 46328636097 (Clippy, tests, release build, and seed validation).
-- Work uses synthetic fixtures. No external pack, real project data, client configuration, startup hook, release, or merge to `main` has been applied.
-- The Windows preview ZIP includes `lke.exe`, the setup guide, a checksum, and a rerunnable smoke script. Run 46336895146 passed Linux/Windows Clippy, tests, release builds, seed validation, and Windows smoke checks; artifact `lke-windows-x64-199a931b7e3d58bf42bb3c02387f17164fbd3e50` (ID 15341145455) expires 2026-12-07. Actual browser/client compatibility, a laptop restore drill, measured benchmarks, soak/resource limits, dependency/license audit, native Agent Skills interchange, bounded skill resource reads, and semantic graph merge/undo remain open. Exact-duplicate graph merge is implemented in the dashboard, with a verified backup and bounded redirects.
+Since that verified commit, the branch added Agent Skills interchange, routing evaluation, dashboard version-diff work, capture lifecycle commands, exact graph-merge undo (migration v15), and bounded lexical similarity review. Build, test, format, audit, and current-head CI results for those changes are NOT RUN. The owner asked to defer verification while blind coding continues.
 
-Continue with the next unfinished requirement after CI feedback. Keep work on the feature branch and do not describe it as a production release.
+No external pack or real project data was activated or ingested. No client hook was installed, startup behavior enabled, release published, or merge to main performed.
+
+Use the continuation docs for current execution:
+- docs/NEXT_STEPS.md — coding sequence and working constraints.
+- docs/REMAINING_REQUIREMENTS.md — PRD status by requirement.
+- docs/IMPLEMENTATION_QUEUE.md — bounded tasks for FR-13 through FR-16.
+- docs/CODE_MAP.md — source navigation.
+- docs/VALIDATION_MATRIX.md — deferred acceptance checks.
+- docs/PROGRESS.md — exact implementation and verification history.
+
