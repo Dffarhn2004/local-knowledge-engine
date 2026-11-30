@@ -1432,11 +1432,7 @@ mod tests {
 
     #[tokio::test]
     async fn stateless_streamable_http_initializes_and_lists_skill_resource_tool() {
-        async fn send(
-            state: McpState,
-            token: &str,
-            payload: serde_json::Value,
-        ) -> Response {
+        async fn send(state: McpState, token: &str, payload: serde_json::Value) -> Response {
             let request = Request::builder()
                 .method("POST")
                 .uri("/mcp")
@@ -1505,10 +1501,12 @@ mod tests {
         .await;
         assert_eq!(listed.status(), StatusCode::OK);
         let listed = json_body(listed).await;
-        let tools = listed["result"]["tools"]
-            .as_array()
-            .expect("tool listing");
-        assert!(tools.iter().any(|tool| tool["name"] == "get_skill_resource"));
+        let tools = listed["result"]["tools"].as_array().expect("tool listing");
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool["name"] == "get_skill_resource")
+        );
 
         let _ = std::fs::remove_dir_all(root);
     }
