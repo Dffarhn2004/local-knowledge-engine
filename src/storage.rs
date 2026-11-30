@@ -8494,13 +8494,14 @@ mod tests {
         assert_eq!(revoked["status"], "revoked");
         assert_eq!(revoked["active"], false);
         assert_eq!(
-            get_master_import_after_dashboard_auth(&paths, import_id).expect("revoked import")
-                ["status"],
+            get_master_import_after_dashboard_auth(&paths, import_id).expect("revoked import")["status"],
             "rejected"
         );
-        assert!(list_active_skills(&paths, None, None, 0, 50)
-            .expect("no revoked skills are active")
-            .is_empty());
+        assert!(
+            list_active_skills(&paths, None, None, 0, 50)
+                .expect("no revoked skills are active")
+                .is_empty()
+        );
         assert!(matches!(
             activate_master_import_after_dashboard_auth(&paths, import_id, manifest_hash),
             Err(LkeError::Conflict(_))
