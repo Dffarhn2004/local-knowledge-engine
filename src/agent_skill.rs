@@ -315,7 +315,9 @@ fn validate_name(name: &str) -> Result<(), LkeError> {
         || bytes.last() == Some(&b'-')
         || name.contains("--")
     {
-        return Err(input_error("Agent Skills name must be 1–64 lowercase letters, digits, and single hyphens"));
+        return Err(input_error(
+            "Agent Skills name must be 1–64 lowercase letters, digits, and single hyphens",
+        ));
     }
     Ok(())
 }
