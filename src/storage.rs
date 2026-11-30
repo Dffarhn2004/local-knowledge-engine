@@ -3619,8 +3619,13 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                 (length(CAST(title AS BLOB))>512 OR length(CAST(content AS BLOB))>16384
                  OR length(CAST(content_sha256 AS BLOB))>64
                  OR length(CAST(verification AS BLOB))>32 OR length(CAST(state AS BLOB))>32))
-            OR EXISTS(SELECT 1 FROM evidence WHERE scope_id=?1
-                 AND length(CAST(source_ref AS BLOB))>1024)
+            OR EXISTS(SELECT 1 FROM evidence ev WHERE ev.scope_id=?1
+                 AND length(CAST(ev.source_ref AS BLOB))>1024
+                 AND ev.id IN(
+                    SELECT evidence_id FROM revision_evidence WHERE scope_id=?1
+                    UNION SELECT evidence_id FROM edge_evidence WHERE scope_id=?1
+                    UNION SELECT evidence_id FROM conflicts WHERE scope_id=?1 AND state='open'
+                 ))
             OR EXISTS(SELECT 1 FROM edges WHERE scope_id=?1 AND
                 (length(CAST(id AS BLOB))>128 OR length(CAST(source_id AS BLOB))>128
                  OR length(CAST(target_id AS BLOB))>128 OR length(CAST(relation AS BLOB))>64))
@@ -3645,7 +3650,11 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                                   +length(CAST(state AS BLOB))),0)
               FROM node_revisions WHERE scope_id=?1)
             +(SELECT COALESCE(sum(length(CAST(source_ref AS BLOB))),0)
-              FROM evidence WHERE scope_id=?1)
+              FROM evidence WHERE scope_id=?1 AND id IN(
+                SELECT evidence_id FROM revision_evidence WHERE scope_id=?1
+                UNION SELECT evidence_id FROM edge_evidence WHERE scope_id=?1
+                UNION SELECT evidence_id FROM conflicts WHERE scope_id=?1 AND state='open'
+              ))
             +(SELECT COALESCE(sum(length(CAST(candidate_title AS BLOB))
                                   +length(CAST(candidate_content AS BLOB))
                                   +length(CAST(reported_by AS BLOB))),0)
