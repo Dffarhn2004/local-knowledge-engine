@@ -114,6 +114,16 @@ The repository’s 305 catalog entries are planned topics, not installed or endo
 
 A user-controlled hook or wrapper can call the opt-in `lke capture template|start|checkpoint|end|handover|handovers` commands to store bounded summaries and create or discover handovers. Credentials are read from an environment variable; LKE does not harvest transcripts or install client hooks. See [docs/CAPTURE_ADAPTERS.md](docs/CAPTURE_ADAPTERS.md) for command examples and summary limits.
 
+## Continuation and status
+
+- [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md): ordered next coding work.
+- [docs/REMAINING_REQUIREMENTS.md](docs/REMAINING_REQUIREMENTS.md): PRD requirements still open or unverified.
+- [docs/IMPLEMENTATION_QUEUE.md](docs/IMPLEMENTATION_QUEUE.md): concrete implementation tasks for FR-13 through FR-16.
+- [docs/VALIDATION_MATRIX.md](docs/VALIDATION_MATRIX.md): checks deferred until final verification.
+- [docs/CODE_MAP.md](docs/CODE_MAP.md): source and document map.
+- [docs/CONTINUATION_PROMPT.md](docs/CONTINUATION_PROMPT.md): ready-to-use next-session handoff.
+- [docs/IMPLEMENTATION_HANDOFF.md](docs/IMPLEMENTATION_HANDOFF.md): current branch snapshot and read order.
+
 ## Project documents
 
 - [AGENTS.md](AGENTS.md): repository instructions and engineering gates.
