@@ -32,7 +32,7 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 
 ## Recent unverified code
 
-- 2026-11-30: Added a bounded batch Agent Skills folder converter. It validates up to 20 direct skill directories before writing separate per-skill manifests, preserving individual source paths and review decisions; output is new-only and remains outside quarantine until explicitly previewed and submitted. Build/tests were not run.
+- 2026-11-30: Added a bounded batch Agent Skills folder converter and a read-only batch preview. Up to 20 direct skill directories are validated before per-skill manifests are written; batch preview checks duplicate versions and aggregate quarantine capacity without storing content. Build/tests were not run.
 
 ## Next actions
 
