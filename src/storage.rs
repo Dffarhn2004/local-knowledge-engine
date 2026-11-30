@@ -5745,7 +5745,9 @@ pub fn master_skill_inventory_page(
     limit: usize,
 ) -> Result<serde_json::Value, LkeError> {
     if !(1..=50).contains(&limit) || offset > 100_000 {
-        return Err(LkeError::Input("skill inventory page is out of range".into()));
+        return Err(LkeError::Input(
+            "skill inventory page is out of range".into(),
+        ));
     }
     let connection = open(&p.database())?;
     let pack_count: i64 =
