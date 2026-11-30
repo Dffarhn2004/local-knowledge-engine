@@ -81,7 +81,7 @@ LKE validates all direct skill folders first, then writes up to 20 separate mani
 For importing a compatible local Agent Skills folder, create a bounded JSON manifest for the owner dashboard:
 
 ```powershell
-lke skill manifest .\my-skill my-skill-pack 1.0.0 "https://github.com/owner/repo/tree/<commit>/my-skill" "<commit>" MIT .\manifest.json
+lke skill manifest .\skills\my-skill my-skill-pack 1.0.0 "https://github.com/owner/repo/tree/<commit>/my-skill" "<commit>" MIT .\manifest.json
 lke skill preview .\manifest.json
 ```
 
