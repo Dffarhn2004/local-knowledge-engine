@@ -14,7 +14,7 @@ For a repeatable Windows run, use the collector after building or downloading `l
 .\scripts\benchmark-routing.ps1 -FixturePath .\routing-evaluation.json -LkeExecutable .\target\release\lke.exe -Repeats 5 -OutputPath .\routing-benchmark.json
 ```
 
-It records one summary per process run, fixture and executable SHA-256 hashes, routing quality, in-process route latency, and total process wall time. It writes only aggregate evaluation output and refuses to overwrite the output file. The fixture remains local; task text is not copied into the report. Running this script is still required to produce measured results.
+It records one summary per process run, fixture and executable SHA-256 hashes, Windows/CPU/RAM/disk/power metadata when available, routing quality, in-process route latency, and total process wall time. It writes only aggregate evaluation output and refuses to overwrite the output file. The fixture remains local; task text is not copied into the report. Running this script is still required to produce measured results.
 
 The fixture scope must be `personal` or a registered project scope. Case IDs must be unique. Keep task descriptions representative of requests you actually want the router to handle; raw task text is read locally and is not included in the report.
 
