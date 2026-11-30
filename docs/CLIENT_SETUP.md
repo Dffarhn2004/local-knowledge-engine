@@ -4,7 +4,7 @@ This is an early preview guide for the public feature branch `codex/phase-0-boot
 
 ## 1. Get the Windows binary or build it
 
-After a successful workflow run that includes the Windows artifact step, open the repository's **Actions** tab, choose the latest **Rust checks** run for `codex/phase-0-bootstrap`, and download `lke-windows-x64-<commit>`. Extract the ZIP; it contains `lke.exe`, this guide, and `SHA256SUMS.txt`. GitHub retains the test artifact for seven days. It is a preview binary, not a signed release.
+After a successful workflow run that includes the Windows artifact step, open the repository's **Actions** tab, choose the latest **Rust checks** run for `codex/phase-0-bootstrap`, and download `lke-windows-x64-<commit>`. Extract the ZIP; it contains `lke.exe`, this guide, `SHA256SUMS.txt`, the Windows smoke script, and the routing benchmark script with its fixture guide. GitHub retains the test artifact for seven days. It is a preview binary, not a signed release.
 
 To build from source instead, install the Rust stable toolchain and run in PowerShell:
 
