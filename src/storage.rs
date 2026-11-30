@@ -201,6 +201,7 @@ pub struct GraphImportPlan {
     pub edges: usize,
     pub evidence_refs: usize,
     pub open_conflicts: usize,
+    pub requires_owner_review: bool,
     pub conflicts: Vec<String>,
     pub can_apply: bool,
 }
@@ -3394,10 +3395,13 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
         let mut revision_numbers = BTreeSet::new();
         let mut current_count = 0usize;
         let mut current_revision = 0i64;
+        let mut max_revision = 0i64;
         let mut current_state = String::new();
         for revision in &node.revisions {
             if revision.revision < 1
+                || revision.revision == i64::MAX
                 || revision.created_at < 0
+                || revision.evidence.is_empty()
                 || revision.title.trim().is_empty()
                 || revision.title.len() > 512
                 || revision.content.is_empty()
@@ -3420,6 +3424,7 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
             {
                 return Err(invalid("invalid or duplicate revision"));
             }
+            max_revision = max_revision.max(revision.revision);
             if revision.is_current {
                 current_count += 1;
                 current_revision = revision.revision;
@@ -3431,7 +3436,7 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
                 evidence_count = evidence_count.saturating_add(1);
             }
         }
-        if current_count != 1 {
+        if current_count != 1 || current_revision != max_revision {
             return Err(invalid("each node must have exactly one current revision"));
         }
         current_revision_by_node.insert(node.id.clone(), (current_revision, current_state));
@@ -3451,6 +3456,7 @@ fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize
             || !node_ids.contains(&edge.target_id)
             || !GRAPH_RELATIONS.contains(&edge.relation.as_str())
             || (edge.source_id == edge.target_id && edge.relation != "relates_to")
+            || edge.evidence.is_empty()
             || !edge_ids.insert(edge.id.clone())
         {
             return Err(invalid("invalid or duplicate edge"));
@@ -3788,6 +3794,7 @@ fn graph_import_plan_in_transaction(
         edges: bundle.edges.len(),
         evidence_refs,
         open_conflicts: bundle.conflicts.len(),
+        requires_owner_review: true,
         can_apply: conflicts.is_empty(),
         conflicts,
     })
@@ -3899,6 +3906,11 @@ pub fn graph_import_apply(
             ],
         )?;
         for revision in &node.revisions {
+            let imported_state = if revision.is_current && revision.state == "active" {
+                "draft"
+            } else {
+                revision.state.as_str()
+            };
             transaction.execute(
                 "INSERT INTO node_revisions(
                     scope_id,node_id,revision,title,content,content_sha256,
@@ -3911,8 +3923,8 @@ pub fn graph_import_apply(
                     revision.title,
                     revision.content,
                     revision.content_sha256,
-                    revision.verification,
-                    revision.state,
+                    "observed",
+                    imported_state,
                     revision.created_at,
                     if revision.is_current { 1_i64 } else { 0_i64 }
                 ],
@@ -4362,8 +4374,12 @@ pub fn write_as(p: &DataPaths, actor: &str, i: Write) -> Result<Memory, LkeError
                     "stale or missing expected revision".into(),
                 ));
             }
+            let next_revision = o
+                .revision
+                .checked_add(1)
+                .ok_or_else(|| LkeError::Quota("memory revision limit reached".into()))?;
             t.execute("UPDATE node_revisions SET is_current=0,state='superseded' WHERE scope_id=?1 AND node_id=?2 AND is_current=1",rusqlite::params![i.scope,o.id])?;
-            insert(&t, &i, &o.id, o.revision + 1, n)?
+            insert(&t, &i, &o.id, next_revision, n)?
         }
     } else {
         if i.expected_revision.is_some() {
