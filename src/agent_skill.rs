@@ -224,6 +224,124 @@ pub fn manifests_from_directory(
 }
 
 
+pub fn inspect_batch_directory(
+    directory: &Path,
+    pack_id_prefix: &str,
+    version: &str,
+    source_url: &str,
+    upstream_revision: &str,
+    license_identifier: &str,
+    license_text_sha256: Option<&str>,
+) -> Result<serde_json::Value, LkeError> {
+    let root = fs::symlink_metadata(directory)?;
+    if !root.file_type().is_dir() {
+        return Err(input_error(
+            "batch source must be a real directory, not a symlink",
+        ));
+    }
+
+    let mut skill_directories = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            return Err(input_error(
+                "batch source may contain only direct skill directories",
+            ));
+        }
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| input_error("skill directory names must be UTF-8"))?;
+        skill_directories.push((name, entry.path()));
+        if skill_directories.len() > 20 {
+            return Err(input_error(
+                "a batch may contain at most 20 skill directories",
+            ));
+        }
+    }
+    skill_directories.sort_by(|left, right| left.0.cmp(&right.0));
+    if skill_directories.is_empty() {
+        return Err(input_error("batch source contains no skill directories"));
+    }
+
+    let mut rows = Vec::with_capacity(skill_directories.len());
+    let mut valid_count = 0usize;
+    for (directory_name, path) in skill_directories {
+        let result = validate_name(&directory_name).and_then(|()| {
+            manifest_from_directory(
+                &path,
+                format!("{pack_id_prefix}-{directory_name}"),
+                version.to_string(),
+                source_url.to_string(),
+                upstream_revision.to_string(),
+                license_identifier.to_string(),
+                license_text_sha256.map(str::to_string),
+            )
+        });
+
+        match result {
+            Ok(manifest) => {
+                let skill = manifest.skills.first().ok_or_else(|| {
+                    LkeError::Integrity("generated manifest has no skill".into())
+                })?;
+                let resources: Vec<serde_json::Value> = manifest
+                    .resources
+                    .iter()
+                    .map(|resource| {
+                        serde_json::json!({
+                            "path": resource.path,
+                            "media_type": resource.media_type,
+                            "bytes": resource.content_text.len()
+                        })
+                    })
+                    .collect();
+                let resource_bytes = manifest
+                    .resources
+                    .iter()
+                    .map(|resource| resource.content_text.len())
+                    .sum::<usize>();
+                valid_count += 1;
+                rows.push(serde_json::json!({
+                    "directory": directory_name,
+                    "valid": true,
+                    "pack_id": manifest.pack_id,
+                    "skill_id": skill.id,
+                    "title": skill.title,
+                    "description_bytes": skill.description.len(),
+                    "instruction_bytes": skill.content_markdown.len(),
+                    "resource_count": manifest.resources.len(),
+                    "resource_bytes": resource_bytes,
+                    "estimated_manifest_text_bytes": skill.content_markdown.len().saturating_add(resource_bytes),
+                    "resources": resources
+                }));
+            }
+            Err(error) => rows.push(serde_json::json!({
+                "directory": directory_name,
+                "valid": false,
+                "error": error.to_string()
+            })),
+        }
+    }
+
+    Ok(serde_json::json!({
+        "schema_version": 1,
+        "mode": "read_only_agent_skills_folder_preflight",
+        "pack_id_prefix": pack_id_prefix,
+        "version": version,
+        "source_url": source_url,
+        "upstream_revision": upstream_revision,
+        "license_identifier": license_identifier,
+        "skill_count": rows.len(),
+        "valid_count": valid_count,
+        "invalid_count": rows.len().saturating_sub(valid_count),
+        "manifest_files_written": false,
+        "content_persisted": false,
+        "skill_text_included": false,
+        "skills": rows
+    }))
+}
+
+
 fn input_error(message: &str) -> LkeError {
     LkeError::Input(message.into())
 }
