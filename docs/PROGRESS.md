@@ -16,7 +16,7 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 - Linux/Windows CI passed for multi-active-pack inventory in run 46326249308, paged skill inventory in run 46326927534, and scope purge stale-hash/Master-protection/verified-backup coverage in run 46327557840.
 - The purge API and dashboard-route slice passed Linux/Windows CI in run 46327283430.
 - The full audit, exact-version revocation, provenance/search, and dashboard wiring commit `2919923` passed Linux and Windows CI in run 46328636097, including Clippy, tests, release builds, and seed validation.
-- The Windows preview ZIP workflow and client guide were added after that code run. A successful earlier artifact exists, but it predates exact-duplicate graph merge; use only a newer successful Windows artifact containing the merge feature. The merge commits' current workflow results are not yet recorded in this document.
+- The Windows preview ZIP workflow and client guide were added after that code run. Linux/Windows CI passed for the exact-duplicate merge and Windows preview packaging in run 46332417364. Artifact `lke-windows-x64-2b14b0024dd5c6947b361d442ed6f9770f1fc20f` (ID 15338721313, SHA-256 `ab4ddd32dd6b9bfa3512db8625a3edc9c8ce2a86ca6f9f12f11b74d2bedefd26`) includes the merge code and setup guide; it expires after seven days.
 - `docs/CLIENT_SETUP.md` now documents source build, test-binary download, project registration, and environment-based client configuration. These client configs are templates and have not been smoke-tested against installed apps.
 - No real project data was ingested and no client configuration was applied to a user's machine. Main remains unchanged; no release was created.
 ## Work log
@@ -30,14 +30,14 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 
 ## Next actions
 
-1. Resolve Linux/Windows CI and the Windows ZIP/checksum workflow for exact-duplicate graph merge; repair failures if any.
+1. Smoke-test the preview on Windows and the installed MCP clients; record actual results without ingesting sensitive data.
 2. Implement scoped skill exception/evaluation views and decide whether semantic graph merge is needed; keep exact merges hash-bound and owner-only.
 3. When actual apps and a browser are available, record the compatibility matrix and smoke-test initialization, tool discovery, scoped read/write, revocation, reconnect, and cross-agent handover. The guide is not evidence that these clients were tested.
 4. Continue release hardening: backup/restore drills, dependency/license audit, measured resource/soak results, benchmarks, and release checklist.
 
 ## Known gaps
 
-This is still a development branch, not a complete release. Remaining gates include actual MCP-client compatibility, browser smoke coverage, Windows packaging, performance and soak measurements, dependency/license review, native Agent Skills import/export, semantic multi-node merge/undo, and release hardening. Scope purge intentionally leaves its verified full-database backup in place; the owner must manage that backup's retention separately.
+This is still a development branch, not a complete release. The unsigned Windows preview package is available; remaining gates include actual MCP-client compatibility, browser smoke coverage, performance and soak measurements, dependency/license review, native Agent Skills import/export, semantic multi-node merge/undo, and release hardening. Scope purge intentionally leaves its verified full-database backup in place; the owner must manage that backup's retention separately.
 
 - 2026-11-30: Added schema v3 conflict candidates, scoped MCP reporting/listing, and owner dashboard resolution that keeps the current assertion or accepts a candidate under revision CAS. Conflicting writes and generic draft review cannot bypass owner resolution. Linux/Windows CI passed in run 42.
 
@@ -47,6 +47,6 @@ This is still a development branch, not a complete release. Remaining gates incl
 - 2026-11-30: Added owner-triggered retention preview and apply for old superseded revisions in personal/project scopes. The preview is bounded and hash-bound; apply revalidates candidates, excludes pinned/referenced history and Master, and creates a verified database backup before deleting revisions/evidence. Linux/Windows CI passed in run 46320530495.
 
 - 2026-11-30: Added multi-pack skill inventory, bounded pagination, metadata search, provenance/relationship display, exact-version rollback and revocation, owner audit feed, and scope purge with explicit phrase, stale-hash rejection, Master protection, and a verified full-database backup. The complete code commit passed Linux/Windows CI in run 46328636097.
-- 2026-11-30: Added the Windows preview ZIP workflow with checksum and setup guide, plus explicit Cursor/Codex/Claude Code setup instructions. Packaging/client workflow evidence is pending; actual client smoke testing remains outstanding.
-- 2026-11-30: Added exact-duplicate graph merge for Personal/Project scopes. Owner preview is hash-bound; apply checks an exact phrase, validates a full backup, preserves evidence and pins, rewires typed edges, archives the source, and records a bounded redirect for legacy IDs. Linux/Windows CI result for this merge slice is pending in the current progress snapshot; graph merge has no live undo.
+- 2026-11-30: Added the Windows preview ZIP workflow with checksum and setup guide, plus explicit Cursor/Codex/Claude Code setup instructions. The Windows packaging workflow passed in run 46332417364; actual client smoke testing remains outstanding.
+- 2026-11-30: Added exact-duplicate graph merge for Personal/Project scopes. Owner preview is hash-bound; apply checks an exact phrase, validates a full backup, preserves evidence and pins, rewires typed edges, archives the source, and records a bounded redirect for legacy IDs. Linux/Windows CI passed in run 46332417364 after correcting the test fixture to create valid scope evidence; graph merge has no live undo.
 - 2026-11-30: Project-context skill routing is optional and requires explicit Master read permission; routing content shares the serialized byte budget. No external pack or project data was activated/imported by this coding work.
