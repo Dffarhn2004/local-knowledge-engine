@@ -46,6 +46,16 @@ The **Delete scope data** panel supports Personal memory and registered project 
 
 The preview is bounded to 100,000 records and 64 MiB of serialized data; larger scopes fail closed. The backup contains the pre-purge database, including the records just removed. The dashboard discloses its path; delete that backup separately when its retention period ends. A stale preview must be regenerated before retrying.
 
+## Agent Skills export
+
+After an owner has activated and approved a skill, export it to a new directory under the destination parent:
+
+```powershell
+lke skill export "<active-skill-key>" .\\agent-skills
+```
+
+Use the exact stable key from the Master skill inventory. The command creates a new, private output folder and does not overwrite an existing skill folder. It writes `SKILL.md` and hash-validated text resources only. It does not export or run scripts. Imported skills retain their reviewed license identifier; LKE does not assign a license to original skills whose license state is undecided.
+
 ## Master Brain starter skills
 
 A fresh database stores the 15 original text-only starter candidates as inactive and keeps the 305 catalog topics as planned metadata. The dashboard lists the exact pack version and manifest hash. An owner may accept and activate the full bundled starter pack from the Master Brain panel; activation is a single transaction and validates the manifest, local-authored/text-only origin, dependency references, and acyclic requirements. `init` never activates skills.
