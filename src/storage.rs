@@ -8562,50 +8562,99 @@ mod tests {
                     .execute(
                         "INSERT INTO evidence(id,scope_id,source_ref,created_at)
                          VALUES(?1,?2,?3,?4)",
-                        rusqlite::params![evidence_id,project.scope,reference,now().expect("time")],
+                        rusqlite::params![
+                            evidence_id,
+                            project.scope,
+                            reference,
+                            now().expect("time")
+                        ],
                     )
                     .expect("insert edge evidence");
             }
             for (edge_id, source_id, target_id, evidence_id, relation) in [
-                (&source_edge_id,&duplicate.id,&neighbor.id,&source_edge_evidence,"uses"),
-                (&target_edge_id,&original.id,&neighbor.id,&target_edge_evidence,"uses"),
-                (&self_edge_id,&duplicate.id,&original.id,&self_edge_evidence,"depends_on"),
+                (
+                    &source_edge_id,
+                    &duplicate.id,
+                    &neighbor.id,
+                    &source_edge_evidence,
+                    "uses",
+                ),
+                (
+                    &target_edge_id,
+                    &original.id,
+                    &neighbor.id,
+                    &target_edge_evidence,
+                    "uses",
+                ),
+                (
+                    &self_edge_id,
+                    &duplicate.id,
+                    &original.id,
+                    &self_edge_evidence,
+                    "depends_on",
+                ),
             ] {
                 transaction
                     .execute(
                         "INSERT INTO edges(id,scope_id,source_id,target_id,relation,created_at)
                          VALUES(?1,?2,?3,?4,?5,?6)",
-                        rusqlite::params![edge_id,project.scope,source_id,target_id,relation,now().expect("time")],
+                        rusqlite::params![
+                            edge_id,
+                            project.scope,
+                            source_id,
+                            target_id,
+                            relation,
+                            now().expect("time")
+                        ],
                     )
                     .expect("insert edge");
                 transaction
                     .execute(
                         "INSERT INTO edge_evidence(scope_id,edge_id,evidence_id) VALUES(?1,?2,?3)",
-                        rusqlite::params![project.scope,edge_id,evidence_id],
+                        rusqlite::params![project.scope, edge_id, evidence_id],
                     )
                     .expect("attach edge evidence");
             }
             transaction.commit().expect("commit fixture edges");
         }
-        pin_node_after_dashboard_auth(&paths,&project.scope,&duplicate.id,"preserve duplicate pin")
-            .expect("pin duplicate");
+        pin_node_after_dashboard_auth(
+            &paths,
+            &project.scope,
+            &duplicate.id,
+            "preserve duplicate pin",
+        )
+        .expect("pin duplicate");
 
-        let first_preview = exact_duplicate_merge_candidates(&paths,&project.scope,20)
+        let first_preview = exact_duplicate_merge_candidates(&paths, &project.scope, 20)
             .expect("preview exact duplicates");
-        let pair = first_preview.iter().find(|item| {
-            let source = item["source_id"].as_str().unwrap_or("");
-            let target = item["target_id"].as_str().unwrap_or("");
-            (source==duplicate.id && target==original.id)
-                || (source==original.id && target==duplicate.id)
-        }).expect("find duplicate pair");
+        let pair = first_preview
+            .iter()
+            .find(|item| {
+                let source = item["source_id"].as_str().unwrap_or("");
+                let target = item["target_id"].as_str().unwrap_or("");
+                (source == duplicate.id && target == original.id)
+                    || (source == original.id && target == duplicate.id)
+            })
+            .expect("find duplicate pair");
         let source_id = pair["source_id"].as_str().expect("source ID").to_string();
         let target_id = pair["target_id"].as_str().expect("target ID").to_string();
-        let stale_hash = pair["expected_hash"].as_str().expect("preview hash").to_string();
-        let phrase = pair["confirmation_phrase"].as_str().expect("confirmation phrase").to_string();
+        let stale_hash = pair["expected_hash"]
+            .as_str()
+            .expect("preview hash")
+            .to_string();
+        let phrase = pair["confirmation_phrase"]
+            .as_str()
+            .expect("confirmation phrase")
+            .to_string();
 
         assert!(matches!(
             merge_exact_duplicate_after_dashboard_auth(
-                &paths,&project.scope,&source_id,&target_id,&stale_hash,"wrong phrase"
+                &paths,
+                &project.scope,
+                &source_id,
+                &target_id,
+                &stale_hash,
+                "wrong phrase"
             ),
             Err(LkeError::Input(_))
         ));
@@ -8615,23 +8664,31 @@ mod tests {
                 .execute(
                     "INSERT INTO edge_evidence(scope_id,edge_id,evidence_id)
                      VALUES(?1,?2,?3)",
-                    rusqlite::params![project.scope,source_edge_id,Uuid::new_v4().to_string()],
+                    rusqlite::params![project.scope, source_edge_id, Uuid::new_v4().to_string()],
                 )
                 .expect("change evidence after preview");
         }
         assert!(matches!(
             merge_exact_duplicate_after_dashboard_auth(
-                &paths,&project.scope,&source_id,&target_id,&stale_hash,&phrase
+                &paths,
+                &project.scope,
+                &source_id,
+                &target_id,
+                &stale_hash,
+                &phrase
             ),
             Err(LkeError::Conflict(_))
         ));
 
-        let refreshed = exact_duplicate_merge_candidates(&paths,&project.scope,20)
+        let refreshed = exact_duplicate_merge_candidates(&paths, &project.scope, 20)
             .expect("refresh exact duplicate preview");
-        let pair = refreshed.iter().find(|item| {
-            item["source_id"].as_str()==Some(source_id.as_str())
-                && item["target_id"].as_str()==Some(target_id.as_str())
-        }).expect("refreshed pair");
+        let pair = refreshed
+            .iter()
+            .find(|item| {
+                item["source_id"].as_str() == Some(source_id.as_str())
+                    && item["target_id"].as_str() == Some(target_id.as_str())
+            })
+            .expect("refreshed pair");
         let expected_hash = pair["expected_hash"].as_str().expect("fresh hash");
         let result = merge_exact_duplicate_after_dashboard_auth(
             &paths,
@@ -8640,37 +8697,45 @@ mod tests {
             &target_id,
             expected_hash,
             &phrase,
-        ).expect("merge exact duplicate");
-        let redirected = get(&paths,&project.scope,&source_id).expect("resolve old node ID");
-        assert_eq!(redirected.id,target_id);
-        assert!(is_pinned(&paths,&project.scope,&target_id).expect("target pin state"));
-        assert!(!is_pinned(&paths,&project.scope,&source_id).expect("source pin state"));
-        let neighbors = neighbors(&paths,&project.scope,&source_id,1,20).expect("follow redirect");
-        assert!(neighbors.iter().any(|item|item.node.id==neighbor.id));
+        )
+        .expect("merge exact duplicate");
+        let redirected = get(&paths, &project.scope, &source_id).expect("resolve old node ID");
+        assert_eq!(redirected.id, target_id);
+        assert!(is_pinned(&paths, &project.scope, &target_id).expect("target pin state"));
+        assert!(!is_pinned(&paths, &project.scope, &source_id).expect("source pin state"));
+        let neighbors =
+            neighbors(&paths, &project.scope, &source_id, 1, 20).expect("follow redirect");
+        assert!(neighbors.iter().any(|item| item.node.id == neighbor.id));
 
         let connection = open(&paths.database()).expect("open merged DB");
-        let merged_edge_count: i64 = connection.query_row(
-            "SELECT count(*) FROM edges
+        let merged_edge_count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM edges
              WHERE scope_id=?1 AND source_id=?2 AND target_id=?3 AND relation='uses'",
-            rusqlite::params![project.scope,target_id,neighbor.id],
-            |row| row.get(0),
-        ).expect("count merged edges");
-        assert_eq!(merged_edge_count,1);
-        let merged_edge_evidence: i64 = connection.query_row(
-            "SELECT count(*) FROM edge_evidence ee JOIN edges e
+                rusqlite::params![project.scope, target_id, neighbor.id],
+                |row| row.get(0),
+            )
+            .expect("count merged edges");
+        assert_eq!(merged_edge_count, 1);
+        let merged_edge_evidence: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM edge_evidence ee JOIN edges e
                ON e.scope_id=ee.scope_id AND e.id=ee.edge_id
              WHERE e.scope_id=?1 AND e.source_id=?2 AND e.target_id=?3 AND e.relation='uses'",
-            rusqlite::params![project.scope,target_id,neighbor.id],
-            |row| row.get(0),
-        ).expect("count merged edge evidence");
-        assert_eq!(merged_edge_evidence,3);
-        let self_evidence_preserved: i64 = connection.query_row(
-            "SELECT count(*) FROM revision_evidence
+                rusqlite::params![project.scope, target_id, neighbor.id],
+                |row| row.get(0),
+            )
+            .expect("count merged edge evidence");
+        assert_eq!(merged_edge_evidence, 3);
+        let self_evidence_preserved: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM revision_evidence
              WHERE scope_id=?1 AND node_id=?2 AND evidence_id=?3",
-            rusqlite::params![project.scope,target_id,self_edge_evidence],
-            |row| row.get(0),
-        ).expect("check self-loop evidence");
-        assert_eq!(self_evidence_preserved,1);
+                rusqlite::params![project.scope, target_id, self_edge_evidence],
+                |row| row.get(0),
+            )
+            .expect("check self-loop evidence");
+        assert_eq!(self_evidence_preserved, 1);
         let backup = PathBuf::from(result["backup_file"].as_str().expect("backup path"));
         assert!(backup.is_file());
         validate_database(&backup).expect("validate pre-merge backup");
