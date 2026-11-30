@@ -3584,7 +3584,15 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
               +(SELECT count(*) FROM conflicts WHERE scope_id=?1 AND state='open'),
             (SELECT count(*) FROM conflicts WHERE scope_id=?1 AND state='open')",
         [scope_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        },
     )?;
     if node_count > MAX_GRAPH_NODES as i64
         || edge_count > MAX_GRAPH_EDGES as i64
@@ -3708,7 +3716,9 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                 };
                 loaded_revisions = loaded_revisions.saturating_add(1);
                 if loaded_revisions > MAX_GRAPH_REVISIONS {
-                    return Err(LkeError::Quota("scope exceeds portable revision limits".into()));
+                    return Err(LkeError::Quota(
+                        "scope exceeds portable revision limits".into(),
+                    ));
                 }
                 let encoded_size = serde_json::to_vec(&revision)?.len();
                 add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
@@ -3723,7 +3733,9 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                 validate_portable_evidence(&evidence)?;
                 loaded_evidence = loaded_evidence.saturating_add(1);
                 if loaded_evidence > MAX_GRAPH_EVIDENCE_REFS {
-                    return Err(LkeError::Quota("scope exceeds portable evidence limits".into()));
+                    return Err(LkeError::Quota(
+                        "scope exceeds portable evidence limits".into(),
+                    ));
                 }
                 let encoded_size = serde_json::to_vec(&evidence)?.len();
                 add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
@@ -3783,7 +3795,9 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
                 validate_portable_evidence(&evidence)?;
                 loaded_evidence = loaded_evidence.saturating_add(1);
                 if loaded_evidence > MAX_GRAPH_EVIDENCE_REFS {
-                    return Err(LkeError::Quota("scope exceeds portable evidence limits".into()));
+                    return Err(LkeError::Quota(
+                        "scope exceeds portable evidence limits".into(),
+                    ));
                 }
                 let encoded_size = serde_json::to_vec(&evidence)?.len();
                 add_graph_export_budget(&mut estimated_bytes, encoded_size.saturating_add(1))?;
