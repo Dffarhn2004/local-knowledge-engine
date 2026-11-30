@@ -4,7 +4,7 @@ LKE is a Rust application for local, scoped knowledge shared by coding agents. I
 
 ## Status
 
-This is an active development branch, not a production release. Work is isolated on `codex/phase-0-bootstrap`; `main` is unchanged. The latest Agent Skills export changes have not been built or tested; the prior Linux/Windows CI run predates them. Actual Cursor, Codex, Claude Code, and browser smoke tests have not yet been recorded. Do not use it with important project data until the backup, security, and client-compatibility gates are complete.
+This is an active development branch, not a production release. Work is isolated on `codex/phase-0-bootstrap`; `main` is unchanged. The latest Agent Skills interchange and dashboard version-diff changes have not been built or tested; the prior Linux/Windows CI run predates them. Actual Cursor, Codex, Claude Code, and browser smoke tests have not yet been recorded. Do not use it with important project data until the backup, security, and client-compatibility gates are complete.
 
 ## Implemented
 
