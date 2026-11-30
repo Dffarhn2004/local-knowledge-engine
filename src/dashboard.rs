@@ -509,12 +509,12 @@ async fn node(
         Ok(v) => v,
         Err(e) => return store_error(e),
     };
-    let d = match storage::memory_details(&s.paths, &q.scope_id, &id, n.revision) {
+    let d = match storage::memory_details(&s.paths, &q.scope_id, &n.id, n.revision) {
         Ok(v) => v,
         Err(e) => return store_error(e),
     };
-    let history=match storage::node_revisions(&s.paths,&q.scope_id,&id,5){Ok(v)=>v.into_iter().map(|r|json!({"revision":r.revision,"title":r.title,"status":r.status,"verification":r.verification,"created_at":r.created_at,"sources":r.sources.into_iter().take(3).map(|s|s.chars().take(200).collect::<String>()).collect::<Vec<_>>()})).collect::<Vec<Value>>(),Err(e)=>return store_error(e)};
-    let pinned = match storage::is_pinned(&s.paths, &q.scope_id, &id) {
+    let history=match storage::node_revisions(&s.paths,&q.scope_id,&n.id,5){Ok(v)=>v.into_iter().map(|r|json!({"revision":r.revision,"title":r.title,"status":r.status,"verification":r.verification,"created_at":r.created_at,"sources":r.sources.into_iter().take(3).map(|s|s.chars().take(200).collect::<String>()).collect::<Vec<_>>()})).collect::<Vec<Value>>(),Err(e)=>return store_error(e)};
+    let pinned = match storage::is_pinned(&s.paths, &q.scope_id, &n.id) {
         Ok(value) => value,
         Err(error) => return store_error(error),
     };
