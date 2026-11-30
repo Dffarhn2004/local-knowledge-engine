@@ -150,6 +150,14 @@ struct RetentionApplyInput {
     scope_id: String,
     expected_hash: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphMergeInput {
+    scope_id: String,
+    target_id: String,
+    expected_hash: String,
+    confirmation: String,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
@@ -175,6 +183,11 @@ pub fn router(paths: DataPaths) -> Router {
             axum::routing::post(undo_compaction),
         )
         .route("/api/v1/maintenance/retention", get(retention_plans))
+        .route("/api/v1/maintenance/merges", get(merge_candidates))
+        .route(
+            "/api/v1/maintenance/merges/{source_id}/apply",
+            axum::routing::post(merge_exact_duplicate),
+        )
         .route(
             "/api/v1/maintenance/purge/preview",
             axum::routing::post(scope_purge_preview),
@@ -789,6 +802,41 @@ async fn purge_scope(
     match storage::purge_scope_after_dashboard_auth(
         &s.paths,
         &input.scope_id,
+        &input.expected_hash,
+        &input.confirmation,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn merge_candidates(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<CompactionQuery>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, false) {
+        return status_error(error);
+    }
+    match storage::exact_duplicate_merge_candidates(&s.paths, &q.scope_id, q.limit.unwrap_or(20)) {
+        Ok(candidates) => Json(json!({"data":{"candidates":candidates}})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn merge_exact_duplicate(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(source_id): Path<String>,
+    Json(input): Json<GraphMergeInput>,
+) -> Response {
+    if let Err(error) = auth(&s, &h, true) {
+        return status_error(error);
+    }
+    match storage::merge_exact_duplicate_after_dashboard_auth(
+        &s.paths,
+        &input.scope_id,
+        &source_id,
+        &input.target_id,
         &input.expected_hash,
         &input.confirmation,
     ) {
