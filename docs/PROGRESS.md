@@ -5,19 +5,18 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 | Phase | State | Evidence and remaining work |
 |---|---|---|
 | 0 Bootstrap | Complete | Offline seed validation and earlier Linux/Windows CI passed. The embedded registry contains 305 catalog targets, 15 inactive draft skills, and 15 source records. |
-| 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v7, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, conflict candidates with explicit owner resolution, owner pins, feedback, scoped statistics, and owner-reviewed same-node compaction with CAS apply/undo. Master seed is inserted offline and remains inactive until an explicit owner dashboard activation. Owner-triggered retention preview/apply with verified backup and owner-reviewed starter skill inventory/activation plus deterministic MCP routing are implemented. Multi-node graph compaction/redirects, import quarantine, license review, and full skill version/disable/rollback lifecycle remain. |
-| 2 MCP and handover | In progress | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, and bounded checkpoint schema. Actual Cursor/Codex/Claude Code smoke tests remain. |
-| 3 Dashboard | First vertical slice implemented; CI validated | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details, conflict/compaction/retention queues, and starter skill review/activation. Run `lke serve` and open `http://127.0.0.1:7890/`; dashboard behavior has not been manually smoke-tested. |
-| 4 Lifecycle and governance | In progress | Audit, quotas, verified backup, restore-to-scratch, conflict report/list/owner-resolution, owner-reviewed same-node compaction plan/apply/undo, owner-triggered retention preview/apply, skill feedback, and explicit activation of the original starter pack. Retention is manual; cross-node graph merge and full skill lifecycle remain. |
+| 1 Storage and Master Brain | Core implemented; governance in progress | SQLite migrations v1–v10, scoped memory/evidence, CAS/idempotency, FTS, project aliases, agent grants/revocation, quotas, backup/restore-to-scratch, conflict review, pins, feedback, statistics, same-node compaction with CAS undo, and owner-triggered retention. Master supports multiple active packs, searchable/paged owner inventory, text-only import quarantine, license review, hash-bound manifest correction, activation, ordered rollback, and exact-version revocation. Scope purge is hash-bound, backed up, and blocked for Master. Remaining lifecycle work includes multi-node graph merge/redirects and scoped skill exception/evaluation views. |
+| 2 MCP and handover | In progress | rmcp Streamable HTTP on loopback, scoped bearer credentials, request/body/rate limits, memory tools, bounded graph neighbors, checkpoint/session/handover tools, bounded checkpoint schema, and optional project-context skill routing under one byte budget. Actual Cursor/Codex/Claude Code smoke tests remain. |
+| 3 Dashboard | Implemented; latest feature checks pending | Embedded local page, owner token login, in-memory HttpOnly session cookie, CSRF-protected review, project statistics, bounded graph pages, evidence/revision details, conflict/compaction/retention queues, multi-pack skill inventory/import lifecycle, redacted audit feed, and scope purge preview/apply. Browser smoke testing remains outstanding. |
+| 4 Lifecycle and governance | In progress | Audit feed, quotas, verified backup, restore-to-scratch, conflict report/list/owner-resolution, same-node compaction plan/apply/undo, retention preview/apply, scope purge with stale-hash rejection, skill feedback, and explicit starter/imported skill lifecycle. Retention is manual; cross-node graph merge and full release gates remain. |
 | 5–7 Optional and release hardening | Not started | Embeddings, capture adapters, scoped import/export, Windows packaging, resource/soak tests, benchmark report, client compatibility matrix and release checklist remain. |
 
 ## Latest verification
 
-- Commit `9fbe863377b7632549d4e2cfa6eef76910d91be4`, workflow run `46313153602`: Linux and Windows format, clippy, tests and release build completed successfully for authenticated MCP session/checkpoint/handover tools.
-- Commit `258afdefae316d92b45a146f3ebda7c6ede40662`, workflow run `46313925054`: Linux and Windows checks passed after correcting the valid checkpoint test fixture; this branch includes bounded graph traversal.
-- Commit `964ca8dd232d4cf8ffd96e1f197e512887f51bef`, workflow run `46314214058`: clippy failed because dashboard storage APIs were added before their callers. The dashboard wiring is in commit `dec6d2416830fcb5fdc63f863b7992a2aaae0d66`; its new Linux/Windows run `46314979955` is pending.
-- No project/user data has been imported, no external skills activated, no client config edited, and no merge or release performed.
-
+- Linux/Windows CI passed for multi-active-pack inventory in run 46326249308, paged skill inventory in run 46326927534, and scope purge stale-hash/Master-protection/verified-backup coverage in run 46327557840.
+- The purge API and dashboard-route slice passed Linux/Windows CI in run 46327283430.
+- The latest changes for audit feed, version revocation, provenance/search, and the complete dashboard wiring are still in CI. Do not treat those changes as verified until the newest run completes.
+- No real project data was ingested and no MCP client configuration was edited. Main remains unchanged; no release was created.
 ## Work log
 
 - 2026-11-30: Reviewed repository instructions and v0.2 specifications; kept changes on the feature branch.
@@ -29,15 +28,14 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 
 ## Next actions
 
-1. Resolve Linux/Windows CI results for the dashboard commit and fix compiler, lint, or test findings.
-2. Exercise MCP initialization, list-tools, read, write, revoke, reconnect and cross-agent handover with the official SDK; document client-version smoke results separately.
-3. Add conflict reporting/listing and owner review, then compaction plan/apply/undo with CAS and failure-injection coverage.
-4. Add pinning and retention policies, bounded maintenance and scoped import/export quarantine.
-5. Extend dashboard with conflict, maintenance, agent and skill views; complete P0 gates before describing this as production-ready.
+1. Resolve current Linux/Windows CI for audit, skill revocation, purge UI, and inventory search; fix any failures.
+2. Run browser smoke checks and test MCP initialization, tool discovery, scoped read/write, revocation, reconnect, and cross-agent handover with real installed client versions.
+3. Finish bounded multi-node compaction/redirect behavior and native Agent Skills import/export if those remain in release scope.
+4. Complete Windows packaging, backup/restore drills, dependency/license review, resource/soak measurements, and benchmarks before calling the branch a release candidate.
 
 ## Known gaps
 
-This is still a development branch, not a complete release. Remaining release work includes actual MCP-client compatibility, dashboard browser smoke coverage, idempotency/audit cleanup policy, import/export quarantine and license governance, skill versioning/disable/rollback, context-envelope integration, Windows packaging, performance benchmarks, and release hardening. Keep these gaps visible until they have implementation and evidence.
+This is still a development branch, not a complete release. Remaining gates include actual MCP-client compatibility, browser smoke coverage, Windows packaging, performance and soak measurements, dependency/license review, native Agent Skills import/export, multi-node compaction, and release hardening. Scope purge intentionally leaves its verified full-database backup in place; the owner must manage that backup's retention separately.
 
 - 2026-11-30: Added schema v3 conflict candidates, scoped MCP reporting/listing, and owner dashboard resolution that keeps the current assertion or accepts a candidate under revision CAS. Conflicting writes and generic draft review cannot bypass owner resolution. Linux/Windows CI passed in run 42.
 
@@ -46,4 +44,5 @@ This is still a development branch, not a complete release. Remaining release wo
 - 2026-11-30: Added same-node compaction proposals from agents, bounded pending review, owner approve/reject, evidence-preserving revision creation, and CAS undo. Pinned or conflicted nodes are refused, and plans expire after 24 hours. Linux/Windows CI passed after a Clippy correction (run 46319425199).
 - 2026-11-30: Added owner-triggered retention preview and apply for old superseded revisions in personal/project scopes. The preview is bounded and hash-bound; apply revalidates candidates, excludes pinned/referenced history and Master, and creates a verified database backup before deleting revisions/evidence. Linux/Windows CI passed in run 46320530495.
 
-- 2026-11-30: Added owner-reviewed starter skill inventory and hash-bound activation, active-only MCP list/search/get/route/feedback tools, deterministic lexical scoring with serialized byte caps, and scoped skill feedback. Master read remains explicit per agent; activation never occurs during init. CI pending for this slice.
+- 2026-11-30: Added multi-pack skill inventory, bounded pagination, metadata search, provenance/relationship display, exact-version rollback and revocation, owner audit feed, and scope purge with explicit phrase, stale-hash rejection, Master protection, and a verified full-database backup. Multi-pack, pagination, and purge safety tests passed Linux/Windows CI; the newest audit/revocation/search/dashboard run is pending.
+- 2026-11-30: Project-context skill routing is optional and requires explicit Master read permission; routing content shares the serialized byte budget. No external pack or project data was activated/imported by this coding work.
