@@ -8306,6 +8306,151 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
     }))
 }
 
+#[derive(Debug)]
+struct SimilarityCandidateNode {
+    id: String,
+    key: String,
+    node_type: String,
+    title: String,
+    content: String,
+    content_sha256: String,
+    verification: String,
+    title_tokens: BTreeSet<String>,
+    content_tokens: BTreeSet<String>,
+}
+fn similarity_tokens(text: &str) -> BTreeSet<String> {
+    const STOP_WORDS: &[&str] = &[
+        "and", "are", "for", "from", "into", "the", "this", "that", "with",
+        "dan", "dari", "dengan", "untuk", "yang", "pada", "atau",
+    ];
+    text.split(|character: char| !character.is_alphanumeric())
+        .map(|token| token.chars().flat_map(char::to_lowercase).collect::<String>())
+        .filter(|token| token.chars().count() >= 3 && !STOP_WORDS.contains(&token.as_str()))
+        .take(128)
+        .collect()
+}
+fn token_jaccard(left: &BTreeSet<String>, right: &BTreeSet<String>) -> f64 {
+    if left.is_empty() || right.is_empty() {
+        return 0.0;
+    }
+    let intersection = left.intersection(right).count() as f64;
+    let union = left.union(right).count() as f64;
+    intersection / union
+}
+fn text_excerpt(text: &str, maximum_chars: usize) -> String {
+    text.chars().take(maximum_chars).collect()
+}
+pub fn text_similarity_candidates(
+    p: &DataPaths,
+    scope_id: &str,
+    limit: usize,
+) -> Result<serde_json::Value, LkeError> {
+    if scope_id.trim().is_empty() || !(1..=50).contains(&limit) {
+        return Err(LkeError::Input("invalid similarity candidate query".into()));
+    }
+    let connection = open(&p.database())?;
+    let plane: Option<String> = connection
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .optional()?;
+    let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
+    if plane == "master" {
+        return Err(LkeError::Conflict(
+            "project memory similarity review is unavailable for Master".into(),
+        ));
+    }
+    let rows = {
+        let mut statement = connection.prepare(
+            "SELECT n.id,n.canonical_key,n.node_type,r.title,r.content,r.content_sha256,r.verification
+             FROM nodes n JOIN node_revisions r
+               ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+             WHERE n.scope_id=?1 AND r.state='active'
+               AND NOT EXISTS(SELECT 1 FROM node_redirects d
+                 WHERE d.scope_id=n.scope_id AND (d.source_id=n.id OR d.target_id=n.id))
+               AND NOT EXISTS(SELECT 1 FROM conflicts c
+                 WHERE c.scope_id=n.scope_id AND c.node_id=n.id AND c.state='open')
+               AND NOT EXISTS(SELECT 1 FROM compaction_plans cp
+                 WHERE cp.scope_id=n.scope_id AND cp.node_id=n.id AND cp.state='proposed')
+             ORDER BY r.created_at DESC,n.id LIMIT 251",
+        )?;
+        let rows = statement.query_map([scope_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let truncated = rows.len() > 250;
+    let nodes = rows
+        .into_iter()
+        .take(250)
+        .map(|(id, key, node_type, title, content, content_sha256, verification)| {
+            SimilarityCandidateNode {
+                id,
+                key,
+                node_type,
+                title_tokens: similarity_tokens(&title),
+                content_tokens: similarity_tokens(&content),
+                title,
+                content,
+                content_sha256,
+                verification,
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut candidates = Vec::<(f64, serde_json::Value)>::new();
+    for left in 0..nodes.len() {
+        for right in left + 1..nodes.len() {
+            let a = &nodes[left];
+            let b = &nodes[right];
+            if a.node_type != b.node_type
+                || (a.title == b.title
+                    && a.content_sha256 == b.content_sha256
+                    && a.verification == b.verification)
+            {
+                continue;
+            }
+            let title_score = token_jaccard(&a.title_tokens, &b.title_tokens);
+            let content_score = token_jaccard(&a.content_tokens, &b.content_tokens);
+            let score = (title_score * 0.65) + (content_score * 0.35);
+            if score < 0.35 {
+                continue;
+            }
+            let candidate = serde_json::json!({
+                "source_id":a.id,
+                "source_key":a.key,
+                "source_title":a.title,
+                "source_excerpt":text_excerpt(&a.content, 320),
+                "target_id":b.id,
+                "target_key":b.key,
+                "target_title":b.title,
+                "target_excerpt":text_excerpt(&b.content, 320),
+                "node_type":a.node_type,
+                "score_percent":(score * 100.0).round() as u8,
+                "basis":"bounded local token overlap; owner review required"
+            });
+            candidates.push((score,candidate));
+        }
+    }
+    candidates.sort_by(|(left_score,left),(right_score,right)| {
+        right_score.total_cmp(left_score)
+            .then_with(|| left["source_id"].as_str().cmp(&right["source_id"].as_str()))
+            .then_with(|| left["target_id"].as_str().cmp(&right["target_id"].as_str()))
+    });
+    let candidates = candidates.into_iter().take(limit).map(|(_,candidate)| candidate).collect::<Vec<_>>();
+    Ok(serde_json::json!({
+        "candidates":candidates,
+        "scanned_nodes":nodes.len(),
+        "truncated":truncated,
+        "method":"local token overlap only; not an embedding or semantic verdict"
+    }))
+}
+
 pub fn exact_duplicate_merge_candidates(
     p: &DataPaths,
     scope_id: &str,
