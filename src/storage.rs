@@ -3344,16 +3344,16 @@ const GRAPH_RELATIONS: &[&str] = &[
     "derived_from",
 ];
 
-fn validate_portable_graph(
-    bundle: &PortableGraphBundle,
-) -> Result<(usize, usize), LkeError> {
+fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize), LkeError> {
     let invalid = |reason: &str| LkeError::Input(format!("invalid graph bundle: {reason}"));
     if bundle.format != GRAPH_BUNDLE_FORMAT
         || bundle.schema_version != GRAPH_BUNDLE_SCHEMA_VERSION
         || bundle.exported_at < 0
         || !matches!(bundle.source_plane.as_str(), "personal" | "project")
     {
-        return Err(invalid("unsupported format, version, timestamp, or source scope"));
+        return Err(invalid(
+            "unsupported format, version, timestamp, or source scope",
+        ));
     }
     if bundle.nodes.len() > MAX_GRAPH_NODES
         || bundle.edges.len() > MAX_GRAPH_EDGES
@@ -3376,9 +3376,13 @@ fn validate_portable_graph(
             || node.node_type.trim().is_empty()
             || node.node_type.len() > 64
             || node.created_at < 0
-            || [node.id.as_str(), node.canonical_key.as_str(), node.node_type.as_str()]
-                .iter()
-                .any(|value| value.as_bytes().contains(&0) || sensitive(value))
+            || [
+                node.id.as_str(),
+                node.canonical_key.as_str(),
+                node.node_type.as_str(),
+            ]
+            .iter()
+            .any(|value| value.as_bytes().contains(&0) || sensitive(value))
             || !node_ids.insert(node.id.clone())
             || !canonical_keys.insert(node.canonical_key.clone())
         {
@@ -3401,7 +3405,10 @@ fn validate_portable_graph(
                 || revision.content.as_bytes().contains(&0)
                 || sensitive(&revision.title)
                 || sensitive(&revision.content)
-                || !matches!(revision.verification.as_str(), "observed" | "owner_confirmed")
+                || !matches!(
+                    revision.verification.as_str(),
+                    "observed" | "owner_confirmed"
+                )
                 || !matches!(
                     revision.state.as_str(),
                     "draft" | "active" | "disputed" | "superseded" | "archived"
@@ -3514,7 +3521,9 @@ pub fn graph_export(p: &DataPaths, scope_id: &str) -> Result<String, LkeError> {
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
     let source_plane: Option<String> = transaction
-        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| row.get(0))
+        .query_row("SELECT plane FROM scopes WHERE id=?1", [scope_id], |row| {
+            row.get(0)
+        })
         .optional()?;
     let source_plane = source_plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
     if source_plane == "master" {
@@ -3702,7 +3711,8 @@ fn graph_import_plan_in_transaction(
             |row| row.get(0),
         )
         .optional()?;
-    let target_plane = target_plane.ok_or_else(|| LkeError::NotFound("target scope not found".into()))?;
+    let target_plane =
+        target_plane.ok_or_else(|| LkeError::NotFound("target scope not found".into()))?;
     if target_plane == "master" {
         return Err(LkeError::Forbidden(
             "graph imports into the Master registry are not allowed".into(),
@@ -3723,7 +3733,10 @@ fn graph_import_plan_in_transaction(
     let mut conflicts = Vec::new();
     for node in &bundle.nodes {
         if existing_keys.contains(&node.canonical_key) && conflicts.len() < 100 {
-            conflicts.push(format!("canonical key already exists: {}", node.canonical_key));
+            conflicts.push(format!(
+                "canonical key already exists: {}",
+                node.canonical_key
+            ));
         }
     }
     if existing_node_count.saturating_add(bundle.nodes.len() as i64) > MAX_GRAPH_NODES as i64
@@ -3823,9 +3836,10 @@ pub fn graph_import_apply(
         ));
     }
 
-    let backup_path = p
-        .backups
-        .join(format!("lke-before-graph-import-{}.sqlite3", Uuid::new_v4()));
+    let backup_path = p.backups.join(format!(
+        "lke-before-graph-import-{}.sqlite3",
+        Uuid::new_v4()
+    ));
     let backup_path_text = backup_path
         .to_str()
         .ok_or_else(|| LkeError::Input("backup path is not valid Unicode".into()))?;
@@ -3858,7 +3872,13 @@ pub fn graph_import_apply(
         transaction.execute(
             "INSERT INTO nodes(id,scope_id,canonical_key,node_type,created_at)
              VALUES(?1,?2,?3,?4,?5)",
-            rusqlite::params![new_id, target_scope, node.canonical_key, node.node_type, node.created_at],
+            rusqlite::params![
+                new_id,
+                target_scope,
+                node.canonical_key,
+                node.node_type,
+                node.created_at
+            ],
         )?;
         for revision in &node.revisions {
             transaction.execute(
@@ -3884,12 +3904,17 @@ pub fn graph_import_apply(
                 transaction.execute(
                     "INSERT INTO evidence(id,scope_id,source_ref,created_at)
                      VALUES(?1,?2,?3,?4)",
-                    rusqlite::params![evidence_id,target_scope,evidence.source_ref,evidence.created_at],
+                    rusqlite::params![
+                        evidence_id,
+                        target_scope,
+                        evidence.source_ref,
+                        evidence.created_at
+                    ],
                 )?;
                 transaction.execute(
                     "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
                      VALUES(?1,?2,?3,?4)",
-                    rusqlite::params![target_scope,new_id,revision.revision,evidence_id],
+                    rusqlite::params![target_scope, new_id, revision.revision, evidence_id],
                 )?;
             }
         }
@@ -3910,19 +3935,31 @@ pub fn graph_import_apply(
         transaction.execute(
             "INSERT INTO edges(id,scope_id,source_id,target_id,relation,created_at)
              VALUES(?1,?2,?3,?4,?5,?6)",
-            rusqlite::params![edge_id,target_scope,source_id,target_id,edge.relation,edge.created_at],
+            rusqlite::params![
+                edge_id,
+                target_scope,
+                source_id,
+                target_id,
+                edge.relation,
+                edge.created_at
+            ],
         )?;
         for evidence in &edge.evidence {
             let evidence_id = Uuid::new_v4().to_string();
             transaction.execute(
                 "INSERT INTO evidence(id,scope_id,source_ref,created_at)
                  VALUES(?1,?2,?3,?4)",
-                rusqlite::params![evidence_id,target_scope,evidence.source_ref,evidence.created_at],
+                rusqlite::params![
+                    evidence_id,
+                    target_scope,
+                    evidence.source_ref,
+                    evidence.created_at
+                ],
             )?;
             transaction.execute(
                 "INSERT INTO edge_evidence(scope_id,edge_id,evidence_id)
                  VALUES(?1,?2,?3)",
-                rusqlite::params![target_scope,edge_id,evidence_id],
+                rusqlite::params![target_scope, edge_id, evidence_id],
             )?;
         }
     }
