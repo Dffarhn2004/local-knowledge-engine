@@ -4166,7 +4166,7 @@ pub fn graph_import_apply(
                 evidence_id,
                 target_scope,
                 conflict.evidence.source_ref,
-                conflict.at
+                at
             ],
         )?;
         let conflict_id = Uuid::new_v4().to_string();
