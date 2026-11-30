@@ -46,6 +46,11 @@ pub fn manifest_from_directory(
     let file = read_bounded(&skill_path, MAX_SKILL_FILE_BYTES)?;
     let text = String::from_utf8(file)
         .map_err(|_| input_error("SKILL.md must contain UTF-8 text"))?;
+    if text.chars().any(|character| {
+        character.is_control() && !matches!(character, '\n' | '\r' | '\t')
+    }) {
+        return Err(input_error("SKILL.md contains unsupported control characters"));
+    }
     let (frontmatter_text, body) = split_frontmatter(&text)?;
     let frontmatter = parse_frontmatter(frontmatter_text)?;
     let name = frontmatter
