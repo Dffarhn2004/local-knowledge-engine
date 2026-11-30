@@ -36,6 +36,7 @@ Status: implementation continues on the isolated public branch `codex/phase-0-bo
 - 2026-11-30: Added a bounded bulk export of all active owner-approved skills to Agent Skills folders, with 500-skill/25 MiB caps and preflight refusal on existing targets. Build/tests were not run.
 - 2026-11-30: Added a read-only import version diff for active external packs, including skill, text-resource, source-revision, and license metadata changes. Build/tests were not run.
 - 2026-11-30: Added the same hash-checked, read-only version comparison to each dashboard quarantine card. Build/tests were not run.
+- 2026-11-30: Added a read-only labeled routing evaluation CLI for precision@4, recall, exact match, active label coverage, response bytes, and selected skill counts. It does not store fixture text or results; no fixture run or benchmark report exists yet.
 
 ## Next actions
 
