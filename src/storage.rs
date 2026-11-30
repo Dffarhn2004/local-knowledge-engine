@@ -7999,6 +7999,209 @@ pub fn list_active_skills(
         .collect())
 }
 
+
+#[derive(Debug, Clone)]
+pub struct AgentSkillExport {
+    pub directory_name: String,
+    pub skill_md: String,
+    pub resources: Vec<AgentSkillExportResource>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentSkillExportResource {
+    pub path: String,
+    pub content_text: String,
+}
+
+pub fn export_agent_skill(
+    p: &DataPaths,
+    stable_key: &str,
+) -> Result<AgentSkillExport, LkeError> {
+    if stable_key.trim().is_empty() || stable_key.len() > 128 {
+        return Err(LkeError::Input("invalid skill key".into()));
+    }
+    let connection = open(&p.database())?;
+    let skill = active_skill_by_id(&connection, stable_key)?
+        .ok_or_else(|| LkeError::NotFound("active skill not found or not owner-approved".into()))?;
+    let directory_name = agent_skill_directory_name(&skill.stable_key);
+    if skill.description.trim().is_empty() || skill.description.chars().count() > 1024 {
+        return Err(LkeError::Input(
+            "Agent Skills export requires a non-empty description of at most 1024 characters"
+                .into(),
+        ));
+    }
+    let body = agent_skill_body(&skill)?;
+    let license = skill
+        .content
+        .get("license_identifier")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.trim().is_empty());
+    let mut skill_md = format!(
+        "---\nname: {}\ndescription: {}\n",
+        directory_name,
+        yaml_double_quoted(&skill.description)
+    );
+    if let Some(license) = license {
+        if license.chars().count() > 500 {
+            return Err(LkeError::Integrity(
+                "stored skill license metadata exceeds export limits".into(),
+            ));
+        }
+        skill_md.push_str(&format!("license: {}\n", yaml_double_quoted(license)));
+    }
+    skill_md.push_str("metadata:\n");
+    for (key, value) in [
+        ("lke-stable-key", skill.stable_key.as_str()),
+        ("lke-version", skill.revision.as_str()),
+        (
+            "lke-origin",
+            skill.content.get("origin").and_then(serde_json::Value::as_str).unwrap_or("original"),
+        ),
+    ] {
+        skill_md.push_str(&format!(
+            "  {key}: {}\n",
+            yaml_double_quoted(value)
+        ));
+    }
+    skill_md.push_str("---\n\n");
+    skill_md.push_str(&body);
+    if !skill_md.ends_with('\n') {
+        skill_md.push('\n');
+    }
+    if skill_md.len() > 40 * 1024 {
+        return Err(LkeError::Quota(
+            "Agent Skills SKILL.md export exceeds 40 KiB".into(),
+        ));
+    }
+
+    let mut statement = connection.prepare(
+        "SELECT normalized_rel_path,media_type,content_sha256,content_text,byte_len
+         FROM master_skill_resources
+         WHERE skill_id=?1 AND version=?2
+         ORDER BY normalized_rel_path",
+    )?;
+    let mut rows = statement.query(rusqlite::params![skill.stable_key, skill.revision])?;
+    let mut resources = Vec::new();
+    let mut resource_bytes = 0usize;
+    while let Some(row) = rows.next()? {
+        if resources.len() >= 32 {
+            return Err(LkeError::Quota(
+                "Agent Skills export exceeds 32 text resources".into(),
+            ));
+        }
+        let path: String = row.get(0)?;
+        let media_type: String = row.get(1)?;
+        let expected_hash: String = row.get(2)?;
+        let content_text: String = row.get(3)?;
+        let byte_len: i64 = row.get(4)?;
+        if !safe_import_resource_path(&path)
+            || expected_resource_media_type(&path) != media_type
+            || byte_len < 0
+            || content_text.len() as i64 != byte_len
+            || content_text.len() > MAX_SKILL_RESOURCE_BYTES
+            || sha(content_text.as_bytes()) != expected_hash
+            || content_text.chars().any(|character| {
+                character.is_control() && !matches!(character, '\n' | '\r' | '\t')
+            })
+        {
+            return Err(LkeError::Integrity(
+                "stored skill resource failed export validation".into(),
+            ));
+        }
+        resource_bytes = resource_bytes.saturating_add(content_text.len());
+        if resource_bytes > 220 * 1024 {
+            return Err(LkeError::Quota(
+                "Agent Skills resources exceed the export size limit".into(),
+            ));
+        }
+        resources.push(AgentSkillExportResource { path, content_text });
+    }
+    Ok(AgentSkillExport {
+        directory_name,
+        skill_md,
+        resources,
+    })
+}
+
+fn agent_skill_directory_name(stable_key: &str) -> String {
+    let mut slug = String::new();
+    for character in stable_key.chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+        if slug.len() >= 55 {
+            break;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        slug.push_str("skill");
+    }
+    format!("{slug}-{}", &sha(stable_key.as_bytes())[..8])
+}
+
+fn yaml_double_quoted(value: &str) -> String {
+    let mut output = String::from("\"");
+    for character in value.chars() {
+        match character {
+            '\\' => output.push_str("\\\\"),
+            '"' => output.push_str("\\\""),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            character if character.is_control() && (character as u32) <= 0xffff => {
+                output.push_str(&format!("\\u{:04X}", character as u32));
+            }
+            character if character.is_control() => {
+                output.push_str(&format!("\\U{:08X}", character as u32));
+            }
+            character => output.push(character),
+        }
+    }
+    output.push('"');
+    output
+}
+
+fn agent_skill_body(skill: &ActiveSkill) -> Result<String, LkeError> {
+    if let Some(markdown) = skill
+        .content
+        .get("content_markdown")
+        .and_then(serde_json::Value::as_str)
+        .filter(|markdown| !markdown.trim().is_empty())
+    {
+        return Ok(markdown.to_string());
+    }
+    let mut body = format!("# {}\n\n{}\n", skill.title, skill.description);
+    for (key, heading) in [
+        ("triggers", "When to use"),
+        ("steps", "Instructions"),
+        ("anti_patterns", "Avoid"),
+        ("verification", "Verification"),
+        ("related", "Related skills"),
+    ] {
+        let Some(values) = skill.content.get(key).and_then(serde_json::Value::as_array) else {
+            continue;
+        };
+        if values.is_empty() {
+            continue;
+        }
+        body.push_str(&format!("\n## {heading}\n\n"));
+        for value in values {
+            let item = value.as_str().ok_or_else(|| {
+                LkeError::Integrity("stored skill contains a non-text list item".into())
+            })?;
+            body.push_str("- ");
+            body.push_str(item);
+            body.push('\n');
+        }
+    }
+    Ok(body)
+}
+
 pub fn get_active_skill(p: &DataPaths, stable_key: &str) -> Result<serde_json::Value, LkeError> {
     if stable_key.trim().is_empty() || stable_key.len() > 128 {
         return Err(LkeError::Input("invalid skill key".into()));
