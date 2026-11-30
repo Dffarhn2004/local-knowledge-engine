@@ -224,6 +224,10 @@ pub fn router(paths: DataPaths) -> Router {
             axum::routing::post(rollback_skill_import),
         )
         .route(
+            "/api/v1/skills/imports/{import_id}/revoke",
+            axum::routing::post(revoke_skill_import),
+        )
+        .route(
             "/api/v1/conflicts/{conflict_id}/resolve",
             axum::routing::post(resolve_conflict),
         )
@@ -720,6 +724,25 @@ async fn activate_skill_import(
         Err(error) => store_error(error),
     }
 }
+async fn revoke_skill_import(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+    Json(input): Json<SkillImportLifecycleInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    match storage::revoke_master_import_after_dashboard_auth(
+        &s.paths,
+        &import_id,
+        &input.expected_manifest_sha256,
+    ) {
+        Ok(result) => Json(json!({"data":result})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
 async fn rollback_skill_import(
     State(s): State<StateData>,
     h: HeaderMap,
