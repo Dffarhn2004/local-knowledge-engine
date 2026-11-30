@@ -5835,6 +5835,50 @@ pub fn master_skill_inventory(p: &DataPaths, limit: usize) -> Result<serde_json:
     }))
 }
 
+pub fn dashboard_audit_events(
+    p: &DataPaths,
+    scope_id: Option<&str>,
+    limit: usize,
+) -> Result<serde_json::Value, LkeError> {
+    if !(1..=100).contains(&limit) {
+        return Err(LkeError::Input("audit limit must be 1–100".into()));
+    }
+    let connection = open(&p.database())?;
+    if let Some(scope_id) = scope_id {
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scopes WHERE id=?1)",
+            [scope_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(LkeError::NotFound("scope not found".into()));
+        }
+    }
+    let mut statement = connection.prepare(
+        "SELECT e.id,e.scope_id,s.plane,e.action,e.object_id,e.created_at
+         FROM audit_events e JOIN scopes s ON s.id=e.scope_id
+         WHERE (?1 IS NULL OR e.scope_id=?1)
+         ORDER BY e.created_at DESC,e.id DESC LIMIT ?2",
+    )?;
+    let events = statement
+        .query_map(rusqlite::params![scope_id, limit as i64], |row| {
+            Ok(serde_json::json!({
+                "event_id":row.get::<_,String>(0)?,
+                "scope_id":row.get::<_,String>(1)?,
+                "plane":row.get::<_,String>(2)?,
+                "action":row.get::<_,String>(3)?,
+                "object_id":row.get::<_,Option<String>>(4)?,
+                "created_at":row.get::<_,i64>(5)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(serde_json::json!({
+        "events":events,
+        "truncated":events.len()==limit,
+        "metadata_redacted":true
+    }))
+}
+
 fn validate_skill_dependencies(skills: &[serde_json::Value]) -> Result<(), LkeError> {
     let mut graph = BTreeMap::<String, Vec<String>>::new();
     for skill in skills {
