@@ -1594,7 +1594,11 @@ mod tests {
         .await;
         assert_eq!(resource_result.status(), StatusCode::OK);
         let resource_result = json_body(resource_result).await;
-        assert!(!resource_result["result"]["isError"].as_bool().unwrap_or(false));
+        assert!(
+            !resource_result["result"]["isError"]
+                .as_bool()
+                .unwrap_or(false)
+        );
         let text = resource_result["result"]["content"][0]["text"]
             .as_str()
             .expect("MCP tool text result");
