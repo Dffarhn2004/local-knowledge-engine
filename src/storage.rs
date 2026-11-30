@@ -8212,7 +8212,7 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
     }
     let at = now()?;
     let changed = transaction.execute(
-        "UPDATE graph_merge_undo SET state='undone',undone_at=?3
+        "UPDATE graph_merge_undo SET state='undone',undone_at=?3,snapshot_json='{}'
          WHERE scope_id=?1 AND merge_id=?2 AND state='available' AND post_hash=?4",
         rusqlite::params![scope_id, merge_id, at, expected_hash],
     )?;
