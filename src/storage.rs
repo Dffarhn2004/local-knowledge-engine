@@ -5831,7 +5831,7 @@ fn safe_import_resource_path(value: &str) -> bool {
                 .unwrap_or("")
                 .to_ascii_lowercase()
                 .as_str(),
-            "md" | "txt" | "json" | "csv"
+            "md" | "txt" | "json" | "csv" | "yaml" | "yml" | "toml"
         )
 }
 
@@ -5847,6 +5847,7 @@ fn expected_resource_media_type(path: &str) -> &'static str {
         "txt" => "text/plain",
         "json" => "application/json",
         "csv" => "text/csv",
+        "yaml" | "yml" | "toml" => "text/plain",
         _ => "",
     }
 }
