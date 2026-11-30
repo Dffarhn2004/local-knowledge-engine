@@ -580,7 +580,7 @@ fn check_quota(
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
-           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))+length(CAST(evidence_ref AS BLOB))),0) FROM project_skill_links)",
+           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)",
         [],
         |r| r.get(0),
     )?;
@@ -3128,7 +3128,7 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
-           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))+length(CAST(evidence_ref AS BLOB))),0) FROM project_skill_links)",
+           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)",
         [],
         |row|row.get(0)
     )?;
@@ -6086,7 +6086,7 @@ fn scope_purge_snapshot(
                 FROM handovers WHERE scope_id=?1
             UNION ALL SELECT 'skill_feedback',json_array(feedback_id,skill_id,version,agent_id,useful,evidence_ref,reason,created_at)
                 FROM skill_feedback WHERE scope_id=?1
-            UNION ALL SELECT 'project_skill_links',json_array(link_id,skill_id,version,relation,evidence_ref,reason,state,created_at,updated_at)
+            UNION ALL SELECT 'project_skill_links',json_array(link_id,skill_id,version,relation,evidence_id,reason,state,created_at,updated_at)
                 FROM project_skill_links WHERE scope_id=?1
         ) ORDER BY kind,payload LIMIT 100001",
     )?;
@@ -7255,9 +7255,11 @@ pub fn project_skill_evaluation(
     };
     let exceptions = {
         let mut statement = connection.prepare(
-            "SELECT link_id,skill_id,version,evidence_ref,reason,state,created_at,updated_at
-             FROM project_skill_links WHERE scope_id=?1
-             ORDER BY CASE WHEN state='active' THEN 0 ELSE 1 END,updated_at DESC,link_id LIMIT ?2",
+            "SELECT l.link_id,l.skill_id,l.version,e.source_ref,l.reason,l.state,l.created_at,l.updated_at
+             FROM project_skill_links l JOIN evidence e
+               ON e.scope_id=l.scope_id AND e.id=l.evidence_id
+             WHERE l.scope_id=?1
+             ORDER BY CASE WHEN l.state='active' THEN 0 ELSE 1 END,l.updated_at DESC,l.link_id LIMIT ?2",
         )?;
         let rows = statement.query_map(rusqlite::params![scope_id, limit as i64], |row| {
             Ok(serde_json::json!({
@@ -7322,6 +7324,8 @@ pub fn create_project_skill_exception_after_dashboard_auth(
         || reason.trim().is_empty()
         || reason.len() > 1000
         || sensitive(reason)
+        || reason.chars().any(char::is_control)
+        || evidence_ref.chars().any(char::is_control)
         || reason.as_bytes().contains(&0)
     {
         return Err(LkeError::Input("invalid project skill exception".into()));
@@ -7362,6 +7366,20 @@ pub fn create_project_skill_exception_after_dashboard_auth(
             "an active project exception already exists for this skill revision".into(),
         ));
     }
+    let evidence_id: Option<String> = transaction
+        .query_row(
+            "SELECT id FROM evidence
+             WHERE scope_id=?1 AND source_ref=?2
+             ORDER BY created_at DESC,id LIMIT 1",
+            rusqlite::params![scope_id, evidence_ref],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let evidence_id = evidence_id.ok_or_else(|| {
+        LkeError::NotFound(
+            "evidence reference must match a source already recorded in this project".into(),
+        )
+    })?;
     check_quota(
         &transaction,
         scope_id,
@@ -7375,9 +7393,9 @@ pub fn create_project_skill_exception_after_dashboard_auth(
     let link_id = Uuid::new_v4().to_string();
     transaction.execute(
         "INSERT INTO project_skill_links(
-            link_id,scope_id,skill_id,version,relation,evidence_ref,reason,state,created_at,updated_at
+            link_id,scope_id,skill_id,version,relation,evidence_id,reason,state,created_at,updated_at
          ) VALUES(?1,?2,?3,?4,'exception',?5,?6,'active',?7,?7)",
-        rusqlite::params![link_id, scope_id, skill_id, version, evidence_ref, reason, at],
+        rusqlite::params![link_id, scope_id, skill_id, version, evidence_id, reason, at],
     )?;
     audit(
         &transaction,
@@ -8175,6 +8193,17 @@ mod tests {
         approve_bundled_skills_after_dashboard_auth(&paths, manifest).expect("activate starter");
 
         let task = "Debugging a failing Rust MCP test";
+        write(
+            &paths,
+            write_input(
+                &project.scope,
+                "project.debugging.policy",
+                "Project debugging policy",
+                "Use the project-specific debugging policy.",
+                "project-debug-policy",
+            ),
+        )
+        .expect("create project evidence");
         let before = route_skills(
             &paths,
             &project.scope,
@@ -8196,7 +8225,7 @@ mod tests {
             &project.scope,
             "workflow.systematic-debugging",
             "1.0.0",
-            "docs/debugging-policy.md#project-rule",
+            "src/config.rs:10",
             "Use the project's reviewed debugging workflow for Rust failures.",
         )
         .expect("create evidence-backed project exception");
@@ -8226,6 +8255,7 @@ mod tests {
         assert_eq!(evaluation["feedback"][0]["useful"], 0);
         assert_eq!(evaluation["feedback"][0]["not_useful"], 1);
         assert_eq!(evaluation["exceptions"][0]["id"], exception_id);
+        assert_eq!(evaluation["exceptions"][0]["evidence_ref"], "src/config.rs:10");
         assert_eq!(evaluation["metadata_is_project_scoped"], true);
         assert_eq!(evaluation["feedback_is_not_truth_or_approval"], true);
 

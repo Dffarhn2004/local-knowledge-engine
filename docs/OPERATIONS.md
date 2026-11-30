@@ -31,7 +31,7 @@ The merge carries revision and edge evidence to the surviving target, rewires an
 
 ## Project skill exceptions and evaluation
 
-The **Project skill evaluation & exceptions** panel only works for a registered project scope. It groups existing agent skill feedback by exact skill version and shows useful/not-useful counts; those counts are applicability evidence, not truth or approval. An owner can record an exception for an active reviewed skill version with a project evidence reference and reason. Exceptions are scoped to that project and exact version, audited, and applied to skill routing; they never change or disable the Master skill. Retraction is audited and allows that version to route again in the project. Personal scope and Master inventory are not affected.
+The **Project skill evaluation & exceptions** panel only works for a registered project scope. It groups existing agent skill feedback by exact skill version and shows useful/not-useful counts; those counts are applicability evidence, not truth or approval. An owner can record an exception for an active reviewed skill version with a source reference that already exists in that project's memory and a reason. Exceptions are scoped to that project and exact version, audited, and applied to skill routing; they never change or disable the Master skill. Retraction is audited and allows that version to route again in the project. Personal scope and Master inventory are not affected.
 
 ## Retention maintenance
 
