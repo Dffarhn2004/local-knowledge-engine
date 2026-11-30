@@ -322,6 +322,104 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
 
+            Some("manifests-valid-only") => {
+                let directory = arg(&mut a, "parent directory containing skill directories")?;
+                let pack_id_prefix = arg(&mut a, "pack id prefix")?;
+                let version = arg(&mut a, "pack version")?;
+                let source_url = arg(&mut a, "upstream HTTPS URL")?;
+                let upstream_revision = arg(&mut a, "upstream revision")?;
+                let license_identifier = arg(&mut a, "reviewed license identifier")?;
+                let output_parent = arg(&mut a, "output parent directory")?;
+                let license_text_sha256 = a.next();
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+
+                let (manifests, report) = agent_skill::manifests_from_directory_best_effort(
+                    std::path::Path::new(&directory),
+                    &pack_id_prefix,
+                    &version,
+                    &source_url,
+                    &upstream_revision,
+                    &license_identifier,
+                    license_text_sha256.as_deref(),
+                )?;
+                let mut outputs = Vec::with_capacity(manifests.len());
+                let mut skill_ids = std::collections::BTreeSet::new();
+                for manifest in &manifests {
+                    let skill_id = manifest
+                        .skills
+                        .first()
+                        .map(|skill| skill.id.as_str())
+                        .ok_or_else(|| error::LkeError::Integrity(
+                            "generated manifest has no skill".into(),
+                        ))?;
+                    if !skill_ids.insert(skill_id.to_string()) {
+                        return Err(error::LkeError::Integrity(
+                            "generated batch contains duplicate skill IDs".into(),
+                        ));
+                    }
+                    let content = serde_json::to_string_pretty(manifest)?;
+                    if content.len() > 256 * 1024 {
+                        return Err(error::LkeError::Quota(format!(
+                            "manifest for {skill_id} exceeds 256 KiB"
+                        )));
+                    }
+                    outputs.push((format!("{skill_id}.json"), content));
+                }
+                let report_content = serde_json::to_string_pretty(&report)?;
+                if report_content.len() > 2 * 1024 * 1024 {
+                    return Err(error::LkeError::Quota(
+                        "folder preflight report exceeds 2 MiB".into(),
+                    ));
+                }
+
+                let parent = std::path::PathBuf::from(output_parent);
+                std::fs::create_dir_all(&parent)?;
+                let target = parent.join("agent-skills-manifests");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    let mut builder = std::fs::DirBuilder::new();
+                    builder.mode(0o700);
+                    builder.create(&target)?;
+                }
+                #[cfg(not(unix))]
+                std::fs::DirBuilder::new().create(&target)?;
+
+                let mut created_files = Vec::with_capacity(outputs.len().saturating_add(1));
+                let write_result = (|| -> Result<(), error::LkeError> {
+                    for (name, content) in &outputs {
+                        let path = target.join(name);
+                        write_new_export_file(&path, content)?;
+                        created_files.push(path);
+                    }
+                    let report_path = target.join("REPORT.json");
+                    write_new_export_file(&report_path, &report_content)?;
+                    created_files.push(report_path);
+                    Ok(())
+                })();
+                if let Err(error) = write_result {
+                    for path in created_files.iter().rev() {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    let _ = std::fs::remove_dir(&target);
+                    return Err(error);
+                }
+
+                let valid = report.get("valid_count").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let invalid = report.get("invalid_count").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                println!(
+                    "generated={} skipped={} directory={}; inspect REPORT.json, then preview valid manifests before owner-dashboard submission",
+                    valid,
+                    invalid,
+                    target.display()
+                );
+                Ok(())
+            }
+
             Some("manifests") => {
                 let directory = arg(&mut a, "parent directory containing skill directories")?;
                 let pack_id_prefix = arg(&mut a, "pack id prefix")?;
@@ -786,7 +884,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests-valid-only <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
