@@ -1,7 +1,7 @@
 use crate::{error::LkeError, paths::DataPaths, storage};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Instant};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +82,7 @@ pub fn evaluate(
     let mut expected_count = 0usize;
     let mut available_expected_count = 0usize;
     let mut response_sizes = Vec::with_capacity(fixture.cases.len());
+    let mut route_latencies_us = Vec::with_capacity(fixture.cases.len());
     let mut usage = std::collections::BTreeMap::<String, usize>::new();
 
     for case in &fixture.cases {
@@ -112,6 +113,7 @@ pub fn evaluate(
             }
         }
 
+        let route_started = Instant::now();
         let route = storage::route_skills(
             paths,
             &fixture.scope_id,
@@ -121,6 +123,8 @@ pub fn evaluate(
             4,
             4096,
         )?;
+        let route_time_us = u64::try_from(route_started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        route_latencies_us.push(route_time_us);
         let selected = route
             .get("selected")
             .and_then(Value::as_array)
@@ -187,6 +191,7 @@ pub fn evaluate(
             "exact_match": exact_match,
             "unavailable_expected_skills": unavailable,
             "response_bytes": response_bytes,
+            "routing_time_us": route_time_us,
             "estimated_tokens": route.get("estimated_tokens"),
             "truncated": route.get("truncated"),
             "conflict_count": route.get("conflicts")
@@ -203,6 +208,17 @@ pub fn evaluate(
         .saturating_sub(1);
     let average_response_bytes =
         response_sizes.iter().sum::<usize>() as f64 / response_sizes.len() as f64;
+    route_latencies_us.sort_unstable();
+    let latency_percentile_index = |percent: usize| {
+        route_latencies_us
+            .len()
+            .saturating_mul(percent)
+            .div_ceil(100)
+            .saturating_sub(1)
+    };
+    let average_routing_time_us =
+        route_latencies_us.iter().map(|value| u128::from(*value)).sum::<u128>() as f64
+            / route_latencies_us.len() as f64;
     let mut usage_rows: Vec<_> = usage.into_iter().collect();
     usage_rows.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
 
@@ -223,7 +239,11 @@ pub fn evaluate(
             "expected_label_availability": if expected_count == 0 { None } else { Some(available_expected_count as f64 / expected_count as f64) },
             "average_response_bytes": average_response_bytes,
             "p95_response_bytes": response_sizes[p95_index],
-            "maximum_response_bytes": response_sizes.iter().max().copied().unwrap_or(0)
+            "maximum_response_bytes": response_sizes.iter().max().copied().unwrap_or(0),
+            "average_routing_time_us": average_routing_time_us,
+            "p50_routing_time_us": route_latencies_us[latency_percentile_index(50)],
+            "p95_routing_time_us": route_latencies_us[latency_percentile_index(95)],
+            "maximum_routing_time_us": route_latencies_us.iter().max().copied().unwrap_or(0)
         },
         "skill_usage": usage_rows.into_iter().map(|(key,count)| json!({"key":key,"selected_cases":count})).collect::<Vec<_>>(),
         "cases": report_cases,
@@ -233,6 +253,7 @@ pub fn evaluate(
             "Macro recall excludes cases with no expected skill labels.",
             "Macro precision excludes cases with neither expected labels nor selected skills; a case with expected labels and no selection has precision zero.",
             "Unavailable expected skills count as retrieval misses and are also reported separately.",
+            "Routing time measures the in-process routing call only; it excludes process startup, fixture loading, and client transport.",
             "This measures routing relevance and response size, not downstream task success or client compatibility."
         ]
     }))
