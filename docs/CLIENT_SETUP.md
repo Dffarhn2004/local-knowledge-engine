@@ -1,6 +1,6 @@
 # Windows quick start and MCP clients
 
-This is an early preview guide for the public feature branch `codex/phase-0-bootstrap`. The current Linux/Windows CI runs compile and test the code, but the client configurations below have not yet been smoke-tested against installed Cursor, Codex CLI, or Claude Code versions.
+This is an early preview guide for the public feature branch `codex/phase-0-bootstrap`. Linux/Windows CI compiles and tests the code, and Windows CI runs a packaged binary smoke check. Client setup syntax was cross-checked against official docs on 2026-11-30, but the examples have not been runtime-smoke-tested against installed Cursor, Codex CLI, or Claude Code versions.
 
 ## 1. Get the Windows binary or build it
 
@@ -80,9 +80,10 @@ Then set the credential and start Cursor from that same PowerShell session:
 ```powershell
 $env:LKE_CURSOR_TOKEN = Read-Host "Paste the Cursor agent credential"
 cursor .
+agent mcp list
 ```
 
-Cursor's environment-variable interpolation supports `${env:NAME}` in MCP headers. Restart Cursor after changing the environment or MCP configuration.
+Cursor's environment-variable interpolation supports `${env:NAME}` in MCP headers. `agent mcp list` shows whether the configured server is ready. Restart Cursor after changing the environment or MCP configuration.
 
 ### Codex CLI
 
@@ -122,7 +123,7 @@ $env:LKE_CLAUDE_TOKEN = Read-Host "Paste the Claude Code agent credential"
 claude
 ```
 
-Claude Code expands environment variables in HTTP headers in `.mcp.json`. The file contains only the variable name, not the credential.
+Claude Code expands environment variables in HTTP headers in `.mcp.json`. The file contains only the variable name, not the credential. Approve the project MCP server if prompted, then check `/mcp` inside Claude Code or run `claude mcp get lke` from PowerShell.
 
 ## 5. Verify and troubleshoot
 
