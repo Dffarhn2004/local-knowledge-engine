@@ -8443,9 +8443,9 @@ pub fn export_agent_skill(
     let mut resources = Vec::new();
     let mut resource_bytes = 0usize;
     while let Some(row) = rows.next()? {
-        if resources.len() >= 32 {
+        if resources.len() >= 100 {
             return Err(LkeError::Quota(
-                "Agent Skills export exceeds 32 text resources".into(),
+                "Agent Skills export exceeds 100 text resources".into(),
             ));
         }
         let path: String = row.get(0)?;
