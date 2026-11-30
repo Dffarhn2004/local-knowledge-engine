@@ -8,6 +8,14 @@ Use a local JSON fixture to measure deterministic skill routing against labeled 
 cargo run --locked -- skill evaluate .\routing-evaluation.json
 ```
 
+For a repeatable Windows run, use the collector after building or downloading `lke.exe`:
+
+```powershell
+.\scripts\benchmark-routing.ps1 -FixturePath .\routing-evaluation.json -LkeExecutable .\target\release\lke.exe -Repeats 5 -OutputPath .\routing-benchmark.json
+```
+
+It records one summary per process run, fixture and executable SHA-256 hashes, routing quality, in-process route latency, and total process wall time. It writes only aggregate evaluation output and refuses to overwrite the output file. The fixture remains local; task text is not copied into the report. Running this script is still required to produce measured results.
+
 The fixture scope must be `personal` or a registered project scope. Case IDs must be unique. Keep task descriptions representative of requests you actually want the router to handle; raw task text is read locally and is not included in the report.
 
 Use `lke skill list` to copy active stable keys into `expected_skills`. Inactive or unknown keys are reported as unavailable and count as retrieval misses.
