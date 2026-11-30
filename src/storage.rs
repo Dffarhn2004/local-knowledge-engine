@@ -7905,6 +7905,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(paths.root);
     }
 
+    #[test]
+    fn dashboard_audit_feed_is_bounded_and_redacts_metadata() {
+        let paths = fixture("audit-feed");
+        init(&paths).expect("initialize");
+        let mut connection = open(&paths.database()).expect("open database");
+        let transaction = connection.transaction().expect("start transaction");
+        audit(
+            &transaction,
+            "personal",
+            "fixture_audit_action",
+            "fixture-object",
+            now().expect("current time"),
+            r#"{"secret":"must not be returned"}"#,
+        )
+        .expect("record audit event");
+        transaction.commit().expect("commit audit event");
+
+        let feed = dashboard_audit_events(&paths, Some("personal"), 10).expect("audit feed");
+        let events = feed["events"].as_array().expect("events array");
+        let event = events
+            .iter()
+            .find(|event| event["action"] == "fixture_audit_action")
+            .expect("fixture audit event");
+        assert_eq!(event["object_id"], "fixture-object");
+        assert!(event.get("metadata").is_none());
+        assert_eq!(feed["metadata_redacted"], true);
+        assert!(matches!(
+            dashboard_audit_events(&paths, Some("missing-scope"), 10),
+            Err(LkeError::NotFound(_))
+        ));
+        let _ = std::fs::remove_dir_all(paths.root);
+    }
+
     fn sample_master_import() -> MasterImportInput {
         MasterImportInput {
             schema_version: 1,
