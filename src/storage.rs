@@ -8173,7 +8173,7 @@ pub fn undo_exact_duplicate_merge_after_dashboard_auth(
                     node.id,
                     revision.revision,
                     revision.state,
-                    i64::from(revision.is_current)
+                    if revision.is_current { 1_i64 } else { 0_i64 }
                 ],
             )?;
             if changed != 1 {
