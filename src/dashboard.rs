@@ -245,6 +245,10 @@ pub fn router(paths: DataPaths) -> Router {
             get(skill_import_detail),
         )
         .route(
+            "/api/v1/skills/imports/{import_id}/diff",
+            get(skill_import_diff),
+        )
+        .route(
             "/api/v1/skills/imports/{import_id}/review",
             axum::routing::post(review_skill_import),
         )
@@ -729,6 +733,19 @@ async fn skill_import_detail(
     }
     match storage::get_master_import_after_dashboard_auth(&s.paths, &import_id) {
         Ok(import) => Json(json!({"data":import})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+async fn skill_import_diff(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(import_id): Path<String>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    match storage::master_import_diff_after_dashboard_auth(&s.paths, &import_id) {
+        Ok(diff) => Json(json!({"data":diff})).into_response(),
         Err(error) => store_error(error),
     }
 }
