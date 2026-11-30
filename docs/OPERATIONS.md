@@ -48,7 +48,7 @@ The preview is bounded to 100,000 records and 64 MiB of serialized data; larger 
 
 ## Agent Skills export
 
-After an owner has activated and approved a skill, export it to a new directory under the destination parent:
+Use `lke skill list` to print active skills and their stable keys. After an owner has activated and approved a skill, export it to a new directory under the destination parent:
 
 ```powershell
 lke skill export "<active-skill-key>" .\\agent-skills
