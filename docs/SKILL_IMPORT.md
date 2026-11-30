@@ -44,7 +44,7 @@ Before generating files, audit a batch folder without writing manifests or persi
 lke skill inspect-folder .\\skills my-repo 1.0.0 "https://github.com/owner/repo/tree/<commit>/skills" "<commit>" MIT
 ```
 
-The report lists every valid skill and resource path with byte counts, and returns a per-directory error for invalid skills so one issue does not hide the rest of the batch. It excludes instruction and resource contents. This checks the same converter rules and provenance fields used by `lke skill manifests`; it does not check current quarantine duplicates or quota. Follow it with `lke skill manifests` and `lke skill preview-batch` when the folder is ready.
+The report lists every valid skill and resource path with byte counts, and returns a per-directory error for invalid skills so one issue does not hide the rest of the batch. It excludes instruction and resource contents. This checks the same converter rules and provenance fields used by `lke skill manifests`; it does not check current quarantine duplicates or quota. Follow it with `lke skill manifests` and `lke skill preview-batch` when the folder is ready. If some folders need changes and you want to prepare the others now, use `lke skill manifests-valid-only` with the same provenance arguments plus an output parent. It writes one manifest for each valid folder and a `REPORT.json` listing the skipped directories and validation errors. It never stages or activates them. Review the report, then run `lke skill preview` on each generated manifest before dashboard submission.
 
 
 To prepare a local folder for the existing quarantine flow, use:
