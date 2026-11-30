@@ -143,12 +143,15 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 let parent = std::path::PathBuf::from(destination);
                 std::fs::create_dir_all(&parent)?;
                 let target = parent.join(&export.directory_name);
-                let mut builder = std::fs::DirBuilder::new();
                 #[cfg(unix)]
-                {
+                let builder = {
                     use std::os::unix::fs::DirBuilderExt;
+                    let mut builder = std::fs::DirBuilder::new();
                     builder.mode(0o700);
-                }
+                    builder
+                };
+                #[cfg(not(unix))]
+                let builder = std::fs::DirBuilder::new();
                 builder.create(&target)?;
                 let write_result = (|| -> Result<(), error::LkeError> {
                     write_new_export_file(&target.join("SKILL.md"), &export.skill_md)?;
