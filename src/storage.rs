@@ -6077,6 +6077,30 @@ pub fn preview_master_import(
     }))
 }
 
+pub fn master_import_diff_after_dashboard_auth(
+    p: &DataPaths,
+    import_id: &str,
+) -> Result<serde_json::Value, LkeError> {
+    let detail = get_master_import_after_dashboard_auth(p, import_id)?;
+    let manifest_value = detail
+        .get("manifest")
+        .cloned()
+        .ok_or_else(|| LkeError::Integrity("staged import is missing its manifest".into()))?;
+    let manifest: MasterImportInput = serde_json::from_value(manifest_value)?;
+    let manifest_sha256 = detail
+        .get("manifest_sha256")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| LkeError::Integrity("staged import is missing its manifest hash".into()))?;
+    let canonical = validate_master_import(&manifest)?;
+    if sha(canonical.as_bytes()) != manifest_sha256 {
+        return Err(LkeError::Integrity(
+            "staged import manifest does not match its stored hash".into(),
+        ));
+    }
+    preview_master_import_diff(p, &manifest)
+}
+
+
 pub fn preview_master_import_diff(
     p: &DataPaths,
     input: &MasterImportInput,
