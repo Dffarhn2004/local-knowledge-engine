@@ -4,6 +4,16 @@ LKE supports a generic, opt-in command-line adapter that a user-controlled hook 
 
 Set the agent credential in the environment of the process that launches the hook. Pass only the environment variable's name to LKE; never pass the credential as a command-line argument. The agent must have a write grant for the selected project scope.
 
+## Create a summary file
+
+Generate a starter JSON file in the current directory. The command refuses to overwrite an existing file:
+
+~~~powershell
+& $Lke capture template .\session-summary.json
+~~~
+
+Edit the summary before passing it to checkpoint or end. The template is only a starting point; validation metadata must describe what actually happened.
+
 ## Start a session
 
 ~~~powershell
