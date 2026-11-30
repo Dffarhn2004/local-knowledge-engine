@@ -32,7 +32,7 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 3. Run actual applicable commands from `AGENTS.md`; capture exit codes and concise evidence. If a tool/platform is missing, record `BLOCKED`/`NOT RUN`, never infer success.
 4. Inspect the diff for scope leaks, secret exposure, unbounded work, panic-prone input paths, inaccurate docs, and generated artifacts.
 5. Update `docs/PROGRESS.md` with date, branch/commit if one exists, acceptance IDs, changed files, exact checks and outcomes, blockers, and next action.
-6. Keep changes local and reviewable. No push, merge, release, external import activation, real-data ingestion, destructive purge, or startup installation without authorization.
+6. Keep implementation commits isolated on `codex/phase-0-bootstrap`. Do not merge, release, install startup behavior, activate an external import, ingest real project data, or run destructive maintenance without the owner's separate explicit action.
 
 ## Current first-slice checklist
 
@@ -45,16 +45,16 @@ Prioritize a trustworthy slice over a polished mock: `lke init` validates and se
 - [x] Resolve a Cargo lockfile on Windows stable Rust 1.100.1 (21 packages, constrained by declared MSRV 1.85); lockfile is now included in the feature branch.
 - [x] Phase 0 formatter, clippy, unit tests, release build, and seed validation passed on Linux and Windows in remote CI (run 46303855993; repeated on later Phase 1 revisions).
 - [x] First Phase 1 vertical storage slice implemented: SQLite schema, scoped writes/search/review/relations, offline Master registry, and backup creation.
-- [ ] Complete Phase 1 test coverage and lifecycle gates; quota hardening currently has a compiler fix in progress after run 46308626254 identified a missing `LkeError::Quota` variant.
-- [ ] Implement MCP/handover, dashboard, restore, governance lifecycle, Windows packaging, and release acceptance evidence.
+- [x] Implemented scoped storage, MCP sessions/checkpoints/handover, authenticated dashboard, backup/restore-to-scratch, conflict/compaction/retention workflows, and the Master skill starter/import lifecycle on the feature branch.
+- [ ] Complete real browser/client smoke tests, Windows packaging, backup/restore drills, resource/soak measurements, dependency/license audit, and release acceptance evidence.
 
 ## Current execution status
 
-Development continues on `codex/phase-0-bootstrap`; `main` remains unchanged and no release has been created. The local execution environment has no Rust toolchain, so compilation and tests are verified by the repository's Linux/Windows GitHub Actions workflow.
+Development continues on `codex/phase-0-bootstrap`; `main` remains unchanged. The local environment has no Rust toolchain, so Linux and Windows GitHub Actions provide build and test evidence.
 
-- The v1–v5 storage, MCP, session, dashboard, conflict, pin/feedback, and same-node compaction slices passed Linux and Windows CI in run 46319425199. Schema v6 retention preview/apply passed Linux and Windows CI in run 46320530495.
-- Schema v7 owner-reviewed starter skill activation and active-only MCP routing/feedback is implemented in the working branch. Its CI is pending; do not treat this slice as verified until the workflow completes.
-- The implementation uses only synthetic fixtures. No external skill packs, real project data, client configuration edits, or startup hooks have been applied.
-- Actual browser and Cursor/Codex/Claude Code compatibility, import/license governance, skill activation/routing, Windows installer packaging, and benchmark/release gates remain open.
+- Linux/Windows CI passed for the original Phase 0/1 slices (runs 46303855993, 46319425199, 46320530495), owner skill routing/context integration (run 46323092285), multi-active-pack inventory (run 46326249308), skill pagination (run 46326927534), purge safety/backup (run 46327557840), and purge API routes (run 46327283430).
+- Audit feed, exact-version skill revocation, metadata search/provenance, and current dashboard changes are still in CI. Their latest result must be recorded before claiming those changes verified.
+- Work uses synthetic fixtures. No external pack, real project data, client configuration, startup hook, release, or merge to `main` has been applied.
+- Actual browser and Cursor/Codex/Claude Code compatibility, Windows installer/package, measured benchmarks, soak/resource limits, dependency/license audit, native Agent Skills interchange, and multi-node graph merge/redirect remain release gates.
 
-Continue with the next unfinished P0 requirement after CI feedback. Keep feature work isolated; do not merge to `main`, publish a release, install startup behavior, activate skills, or ingest real user data.
+Continue with the next unfinished requirement after CI feedback. Keep work on the feature branch and do not describe it as a production release.
