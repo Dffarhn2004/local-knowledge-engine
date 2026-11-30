@@ -296,6 +296,32 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 println!("{}", serde_json::to_string_pretty(&preview)?);
                 Ok(())
             }
+            Some("inspect-folder") => {
+                let directory = arg(&mut a, "parent directory containing skill directories")?;
+                let pack_id_prefix = arg(&mut a, "pack id prefix")?;
+                let version = arg(&mut a, "pack version")?;
+                let source_url = arg(&mut a, "upstream HTTPS URL")?;
+                let upstream_revision = arg(&mut a, "upstream revision")?;
+                let license_identifier = arg(&mut a, "reviewed license identifier")?;
+                let license_text_sha256 = a.next();
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let report = agent_skill::inspect_batch_directory(
+                    std::path::Path::new(&directory),
+                    &pack_id_prefix,
+                    &version,
+                    &source_url,
+                    &upstream_revision,
+                    &license_identifier,
+                    license_text_sha256.as_deref(),
+                )?;
+                println!("{}", serde_json::to_string_pretty(&report)?);
+                Ok(())
+            }
+
             Some("manifests") => {
                 let directory = arg(&mut a, "parent directory containing skill directories")?;
                 let pack_id_prefix = arg(&mut a, "pack id prefix")?;
@@ -760,7 +786,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke init | serve | doctor | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
