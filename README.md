@@ -23,6 +23,7 @@ This is an active development branch, not a production release. Work is isolated
 - Read-only batch Agent Skills folder preflight that reports all valid and invalid skill directories without writing manifests or printing skill contents.
 - Best-effort batch conversion writes manifests for valid Agent Skills folders and records skipped folders in a report, so one malformed skill does not block the rest.
 - Read-only routing evaluation reports retrieval metrics and route latency; `scripts/benchmark-routing.ps1` collects repeated Windows runs without copying task text.
+- `lke capture checkpoint` submits an explicit bounded session summary with a scoped agent token from an environment variable; it does not read transcripts or install client hooks.
 
 ## Build and start
 
