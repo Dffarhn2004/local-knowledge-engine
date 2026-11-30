@@ -54,7 +54,7 @@ cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --dr
 cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --apply
 ```
 
-The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
+The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Imported claims are marked observed, and current active memories become drafts for owner review. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
 
 ## External skill import
 
