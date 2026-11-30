@@ -8182,6 +8182,7 @@ mod tests {
                 scope_id: "personal".into(),
                 skill_id: "workflow.systematic-debugging".into(),
                 version: "1.0.0".into(),
+                task_type: None,
                 useful: true,
                 evidence_ref: Some("synthetic test passed".into()),
                 reason: Some("reproduction steps were useful".into()),
