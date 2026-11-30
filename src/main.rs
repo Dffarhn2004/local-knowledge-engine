@@ -157,7 +157,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 let content = serde_json::to_string_pretty(&manifest)?;
                 write_new_export_file(std::path::Path::new(&output), &content)?;
                 println!(
-                    "manifest={} skills={} resources={}; inspect and stage it through the owner dashboard",
+                    "manifest={} skills={} resources={}; submit through owner dashboard",
                     output,
                     manifest.skills.len(),
                     manifest.resources.len()
@@ -210,7 +210,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke skill export <active-skill-key> <output-parent-directory> | lke skill manifest <skill-directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-text-sha256>".into(),
+                concat!(\n                    "usage: lke skill export <active-skill-key> <output-parent-directory> | ",\n                    "skill manifest <directory> <pack-id> <version> <source-url> <revision> ",\n                    "<license> <output-json> [license-text-sha256]",\n                ).into(),
             )),
         },
         Some("master") => match a.next().as_deref() {
