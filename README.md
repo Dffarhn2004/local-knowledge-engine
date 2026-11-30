@@ -112,7 +112,7 @@ The repository’s 305 catalog entries are planned topics, not installed or endo
 
 ## Explicit session capture
 
-A user-controlled hook or wrapper can call the opt-in `lke capture start|checkpoint|end` commands to store bounded summaries and create a handover. Credentials are read from an environment variable; LKE does not harvest transcripts or install client hooks. See [docs/CAPTURE_ADAPTERS.md](docs/CAPTURE_ADAPTERS.md) for command examples and summary limits.
+A user-controlled hook or wrapper can call the opt-in `lke capture template|start|checkpoint|end|handover|handovers` commands to store bounded summaries and create or discover handovers. Credentials are read from an environment variable; LKE does not harvest transcripts or install client hooks. See [docs/CAPTURE_ADAPTERS.md](docs/CAPTURE_ADAPTERS.md) for command examples and summary limits.
 
 ## Project documents
 
