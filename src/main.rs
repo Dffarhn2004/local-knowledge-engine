@@ -347,8 +347,14 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                     license_text_sha256.as_deref(),
                 )?;
                 if let Some(fields) = report.as_object_mut() {
+                    fields.insert(
+                        "mode".into(),
+                        serde_json::json!("best_effort_agent_skills_manifest_generation"),
+                    );
                     fields.insert("manifest_files_written".into(), serde_json::json!(true));
                     fields.insert("manifest_output_directory".into(), serde_json::json!("manifests"));
+                    fields.insert("staged_in_lke".into(), serde_json::json!(false));
+                    fields.insert("activated".into(), serde_json::json!(false));
                 }
                 let mut outputs = Vec::with_capacity(manifests.len());
                 let mut skill_ids = std::collections::BTreeSet::new();
