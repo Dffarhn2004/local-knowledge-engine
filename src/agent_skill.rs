@@ -224,6 +224,11 @@ pub fn manifests_from_directory(
 }
 
 
+struct BatchFolderAudit {
+    manifests: Vec<MasterImportInput>,
+    report: serde_json::Value,
+}
+
 pub fn inspect_batch_directory(
     directory: &Path,
     pack_id_prefix: &str,
@@ -233,6 +238,48 @@ pub fn inspect_batch_directory(
     license_identifier: &str,
     license_text_sha256: Option<&str>,
 ) -> Result<serde_json::Value, LkeError> {
+    Ok(inspect_batch_directory_internal(
+        directory,
+        pack_id_prefix,
+        version,
+        source_url,
+        upstream_revision,
+        license_identifier,
+        license_text_sha256,
+    )?
+    .report)
+}
+
+pub fn manifests_from_directory_best_effort(
+    directory: &Path,
+    pack_id_prefix: &str,
+    version: &str,
+    source_url: &str,
+    upstream_revision: &str,
+    license_identifier: &str,
+    license_text_sha256: Option<&str>,
+) -> Result<(Vec<MasterImportInput>, serde_json::Value), LkeError> {
+    let audit = inspect_batch_directory_internal(
+        directory,
+        pack_id_prefix,
+        version,
+        source_url,
+        upstream_revision,
+        license_identifier,
+        license_text_sha256,
+    )?;
+    Ok((audit.manifests, audit.report))
+}
+
+fn inspect_batch_directory_internal(
+    directory: &Path,
+    pack_id_prefix: &str,
+    version: &str,
+    source_url: &str,
+    upstream_revision: &str,
+    license_identifier: &str,
+    license_text_sha256: Option<&str>,
+) -> Result<BatchFolderAudit, LkeError> {
     let root = fs::symlink_metadata(directory)?;
     if !root.file_type().is_dir() {
         return Err(input_error(
@@ -265,6 +312,7 @@ pub fn inspect_batch_directory(
     }
 
     let mut rows = Vec::with_capacity(skill_directories.len());
+    let mut manifests = Vec::with_capacity(skill_directories.len());
     let mut valid_count = 0usize;
     for (directory_name, path) in skill_directories {
         let result = validate_name(&directory_name).and_then(|()| {
@@ -314,6 +362,7 @@ pub fn inspect_batch_directory(
                     "estimated_manifest_text_bytes": skill.content_markdown.len().saturating_add(resource_bytes),
                     "resources": resources
                 }));
+                manifests.push(manifest);
             }
             Err(error) => rows.push(serde_json::json!({
                 "directory": directory_name,
@@ -323,7 +372,7 @@ pub fn inspect_batch_directory(
         }
     }
 
-    Ok(serde_json::json!({
+    let report = serde_json::json!({
         "schema_version": 1,
         "mode": "read_only_agent_skills_folder_preflight",
         "pack_id_prefix": pack_id_prefix,
@@ -338,9 +387,9 @@ pub fn inspect_batch_directory(
         "content_persisted": false,
         "skill_text_included": false,
         "skills": rows
-    }))
+    });
+    Ok(BatchFolderAudit { manifests, report })
 }
-
 
 fn input_error(message: &str) -> LkeError {
     LkeError::Input(message.into())
