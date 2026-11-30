@@ -736,6 +736,41 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
             )),
         },
         Some("capture") => match a.next().as_deref() {
+            Some("start") => {
+                let scope_id = arg(&mut a, "scope ID")?;
+                let goal = arg(&mut a, "session goal")?;
+                let idempotency_key = arg(&mut a, "idempotency key")?;
+                let token_env_name = arg(&mut a, "agent token environment variable name")?;
+                let branch = a.next();
+                let commit_sha = a.next();
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let data_paths = paths::DataPaths::resolve()?;
+                let auth = capture_agent_auth(&data_paths, &token_env_name)?;
+                let session = storage::session_start(
+                    &data_paths,
+                    &auth.agent_id,
+                    &scope_id,
+                    &goal,
+                    branch.as_deref(),
+                    commit_sha.as_deref(),
+                    &idempotency_key,
+                )?;
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "session_id": session.id,
+                        "scope_id": session.scope_id,
+                        "status": session.status,
+                        "latest_sequence": session.latest_sequence,
+                        "created_at": session.created_at
+                    })
+                );
+                Ok(())
+            }
             Some("checkpoint") => {
                 let scope_id = arg(&mut a, "scope ID")?;
                 let session_id = arg(&mut a, "session ID")?;
@@ -752,36 +787,10 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                         "unexpected argument {value}"
                     )));
                 }
-                if !valid_env_name(&token_env_name) {
-                    return Err(error::LkeError::Input(
-                        "agent token environment variable name is invalid".into(),
-                    ));
-                }
 
-                let token = std::env::var(&token_env_name).map_err(|_| {
-                    error::LkeError::Input(format!(
-                        "agent token environment variable {token_env_name} is not set"
-                    ))
-                })?;
                 let data_paths = paths::DataPaths::resolve()?;
-                let auth = storage::authorize_agent(&data_paths, &token)?;
-
-                let metadata = std::fs::symlink_metadata(&summary_path)?;
-                if !metadata.file_type().is_file() {
-                    return Err(error::LkeError::Input(
-                        "checkpoint summary must be a regular file, not a symlink".into(),
-                    ));
-                }
-                let mut input = Vec::new();
-                std::fs::File::open(&summary_path)?
-                    .take(16 * 1024 + 1)
-                    .read_to_end(&mut input)?;
-                if input.len() > 16 * 1024 {
-                    return Err(error::LkeError::Input(
-                        "checkpoint summary input exceeds 16 KiB".into(),
-                    ));
-                }
-                let summary: serde_json::Value = serde_json::from_slice(&input)?;
+                let auth = capture_agent_auth(&data_paths, &token_env_name)?;
+                let summary = capture_summary_json(&summary_path)?;
                 let checkpoint = storage::session_checkpoint(
                     &data_paths,
                     &auth.agent_id,
@@ -802,8 +811,54 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 );
                 Ok(())
             }
+            Some("end") => {
+                let scope_id = arg(&mut a, "scope ID")?;
+                let session_id = arg(&mut a, "session ID")?;
+                let expected_sequence = arg(&mut a, "expected checkpoint sequence")?
+                    .parse::<i64>()
+                    .map_err(|_| error::LkeError::Input(
+                        "checkpoint sequence must be a non-negative integer".into(),
+                    ))?;
+                let summary_path = arg(&mut a, "final summary JSON file")?;
+                let state = arg(&mut a, "session state (complete or partial)")?;
+                let idempotency_key = arg(&mut a, "idempotency key")?;
+                let token_env_name = arg(&mut a, "agent token environment variable name")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+
+                let data_paths = paths::DataPaths::resolve()?;
+                let auth = capture_agent_auth(&data_paths, &token_env_name)?;
+                let summary = capture_summary_json(&summary_path)?;
+                let result = storage::session_end(
+                    &data_paths,
+                    &auth.agent_id,
+                    storage::SessionEndRequest {
+                        scope_id,
+                        session_id,
+                        expected_sequence,
+                        summary,
+                        state,
+                        idempotency_key,
+                    },
+                )?;
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "session_id": result.session_id,
+                        "checkpoint_id": result.checkpoint_id,
+                        "handover_id": result.handover_id,
+                        "sequence": result.sequence,
+                        "state": result.state,
+                        "closed_at": result.closed_at
+                    })
+                );
+                Ok(())
+            }
             _ => Err(error::LkeError::Input(
-                "usage: lke capture checkpoint <scope-id> <session-id> <expected-sequence> <idempotency-key> <summary-json-file> <agent-token-env-name>".into(),
+                "usage: lke capture <start|checkpoint|end> ...; see docs/CAPTURE_ADAPTERS.md".into(),
             )),
         },
         Some("memory") => match a.next().as_deref() {
@@ -982,7 +1037,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke --version | init | serve | doctor | capture checkpoint <scope-id> <session-id> <expected-sequence> <idempotency-key> <summary-json-file> <agent-token-env-name> | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests-valid-only <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke --version | init | serve | doctor | capture <start|checkpoint|end> ... | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests-valid-only <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }
@@ -1003,6 +1058,40 @@ fn write_new_export_file(
     file.write_all(content.as_bytes())?;
     file.sync_all()?;
     Ok(())
+}
+fn capture_agent_auth(
+    data_paths: &paths::DataPaths,
+    token_env_name: &str,
+) -> Result<storage::AgentAuth, error::LkeError> {
+    if !valid_env_name(token_env_name) {
+        return Err(error::LkeError::Input(
+            "agent token environment variable name is invalid".into(),
+        ));
+    }
+    let token = std::env::var(token_env_name).map_err(|_| {
+        error::LkeError::Input(format!(
+            "agent token environment variable {token_env_name} is not set"
+        ))
+    })?;
+    storage::authorize_agent(data_paths, &token)
+}
+fn capture_summary_json(path: &str) -> Result<serde_json::Value, error::LkeError> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_file() {
+        return Err(error::LkeError::Input(
+            "session summary must be a regular file, not a symlink".into(),
+        ));
+    }
+    let mut input = Vec::new();
+    std::fs::File::open(path)?
+        .take(16 * 1024 + 1)
+        .read_to_end(&mut input)?;
+    if input.len() > 16 * 1024 {
+        return Err(error::LkeError::Input(
+            "session summary input exceeds 16 KiB".into(),
+        ));
+    }
+    Ok(serde_json::from_slice(&input)?)
 }
 fn valid_env_name(name: &str) -> bool {
     let mut bytes = name.bytes();
