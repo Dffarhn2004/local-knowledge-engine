@@ -55,6 +55,12 @@ $resolvedFixture = $fixtureItem.FullName
 $command = Get-Command -Name $LkeExecutable -CommandType Application -ErrorAction Stop
 $executablePath = $command.Source
 $executableHash = (Get-FileHash -LiteralPath $executablePath -Algorithm SHA256).Hash.ToLowerInvariant()
+$versionOutput = @(& $executablePath --version 2>&1)
+$versionExitCode = $LASTEXITCODE
+$lkeVersion = $null
+if ($versionExitCode -eq 0) {
+    $lkeVersion = [string]::Join(" ", $versionOutput).Trim()
+}
 $fixtureHash = (Get-FileHash -LiteralPath $resolvedFixture -Algorithm SHA256).Hash.ToLowerInvariant()
 
 $targetPath = [System.IO.Path]::GetFullPath($OutputPath)
@@ -154,6 +160,7 @@ $report = [PSCustomObject]@{
     fixture_bytes = [long]$fixtureItem.Length
     fixture_sha256 = $fixtureHash
     executable_sha256 = $executableHash
+    lke_version = $lkeVersion
     repeats = $Repeats
     environment = [PSCustomObject]@{
         operating_system = $osCaption
