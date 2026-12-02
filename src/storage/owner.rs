@@ -2,7 +2,7 @@
 
 use super::db::{audit, check_quota, now, open, safe_evidence_ref, sensitive, sha};
 use super::master::project_skill_evaluation;
-use super::memory::get;
+use super::memory::{get, memory_details};
 use super::ops::backup;
 use super::retrieval::upsert_embedding_for_memory;
 use super::types::*;
@@ -175,6 +175,115 @@ pub fn owner_list_memories(
     let next_offset = ((end as i64) < total && !memories.is_empty()).then_some(end);
     Ok(OwnerMemoryPage {
         memories,
+        total,
+        next_offset,
+    })
+}
+
+const MAX_DRAFT_PAGE: usize = 10;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviousRevision {
+    pub revision: i64,
+    pub title: String,
+    pub content: String,
+    pub verification: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DraftItem {
+    pub id: String,
+    pub kind: String,
+    pub revision: i64,
+    pub title: String,
+    pub content: String,
+    pub verification: String,
+    pub created_at: i64,
+    pub pinned: bool,
+    pub sources: Vec<String>,
+    /// Present when the draft replaced earlier text of the same memory.
+    pub previous: Option<PreviousRevision>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DraftPage {
+    pub drafts: Vec<DraftItem>,
+    pub total: i64,
+    pub next_offset: Option<usize>,
+}
+
+/// Drafts of one scope with everything needed to judge them, oldest first.
+pub fn owner_list_drafts(
+    p: &DataPaths,
+    scope_id: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<DraftPage, LkeError> {
+    if !valid_id(scope_id) || offset > 1_000_000 || !(1..=MAX_DRAFT_PAGE).contains(&limit) {
+        return Err(LkeError::Input("invalid draft list request".into()));
+    }
+    let connection = open(&p.database())?;
+    let total: i64 = connection.query_row(
+        "SELECT count(*) FROM node_revisions r
+         JOIN scopes s ON s.id=r.scope_id AND s.plane<>'master'
+         WHERE r.scope_id=?1 AND r.is_current=1 AND r.state='draft'",
+        [scope_id],
+        |row| row.get(0),
+    )?;
+    let mut statement = connection.prepare(
+        "SELECT n.id,n.node_type,r.revision,r.title,r.content,r.verification,r.created_at,
+                EXISTS(SELECT 1 FROM memory_pins m WHERE m.scope_id=n.scope_id AND m.node_id=n.id)
+         FROM nodes n
+         JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
+         JOIN scopes s ON s.id=n.scope_id AND s.plane<>'master'
+         WHERE n.scope_id=?1 AND r.state='draft'
+         ORDER BY r.created_at,n.id
+         LIMIT ?2 OFFSET ?3",
+    )?;
+    let mut drafts = statement
+        .query_map(
+            rusqlite::params![scope_id, limit as i64, offset as i64],
+            |row| {
+                Ok(DraftItem {
+                    id: row.get(0)?,
+                    kind: row.get(1)?,
+                    revision: row.get(2)?,
+                    title: row.get(3)?,
+                    content: row.get(4)?,
+                    verification: row.get(5)?,
+                    created_at: row.get(6)?,
+                    pinned: row.get::<_, i64>(7)? == 1,
+                    sources: Vec::new(),
+                    previous: None,
+                })
+            },
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut earlier = connection.prepare(
+        "SELECT revision,title,content,verification FROM node_revisions
+         WHERE scope_id=?1 AND node_id=?2 AND revision<?3
+         ORDER BY revision DESC LIMIT 1",
+    )?;
+    for draft in &mut drafts {
+        draft.sources = memory_details(p, scope_id, &draft.id, draft.revision)?.sources;
+        draft.previous = earlier
+            .query_row(
+                rusqlite::params![scope_id, draft.id, draft.revision],
+                |row| {
+                    Ok(PreviousRevision {
+                        revision: row.get(0)?,
+                        title: row.get(1)?,
+                        content: row.get(2)?,
+                        verification: row.get(3)?,
+                    })
+                },
+            )
+            .optional()?;
+    }
+    let end = offset.saturating_add(drafts.len());
+    let next_offset = ((end as i64) < total && !drafts.is_empty()).then_some(end);
+    Ok(DraftPage {
+        drafts,
         total,
         next_offset,
     })

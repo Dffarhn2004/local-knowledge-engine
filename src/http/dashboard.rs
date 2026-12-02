@@ -424,6 +424,7 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/api/v1/memories", get(memories).post(create_memory))
         .route("/api/v1/memory-stats", get(scope_memory_stats))
+        .route("/api/v1/drafts", get(drafts))
         .route("/api/v1/agents", get(agents).post(create_agent))
         .route(
             "/api/v1/agents/{agent_id}/skills",
@@ -1499,6 +1500,17 @@ async fn scope_memory_stats(
         return status_error(v);
     }
     data(storage::memory_stats(&s.paths, &q.scope_id))
+}
+async fn drafts(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    data(storage::owner_list_drafts(
+        &s.paths,
+        &q.scope_id,
+        q.offset.unwrap_or(0),
+        q.limit.unwrap_or(10),
+    ))
 }
 async fn create_memory(
     State(s): State<StateData>,

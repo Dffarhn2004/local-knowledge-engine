@@ -816,6 +816,66 @@ fn owner_written_memory_is_active_searchable_scoped_and_deduplicated() {
 }
 
 #[test]
+fn draft_queue_shows_evidence_and_previous_text_within_one_scope() {
+    let p = fixture("draft-queue");
+    init(&p).expect("init");
+    let first = write(&p, write_input("personal", "k1", "Satu", "isi lama", "d1")).expect("first");
+    review_after_dashboard_auth(&p, "personal", &first.id, 1).expect("confirm");
+    let mut update = write_input("personal", "k1", "Satu", "isi baru", "d2");
+    update.expected_revision = Some(1);
+    write(&p, update).expect("update");
+    let second =
+        write(&p, write_input("personal", "k2", "Dua", "draf kedua", "d3")).expect("second");
+
+    let page = owner_list_drafts(&p, "personal", 0, 10).expect("drafts");
+    assert_eq!(page.total, 2);
+    let changed = page
+        .drafts
+        .iter()
+        .find(|d| d.id == first.id)
+        .expect("changed");
+    assert_eq!(
+        (changed.revision, changed.content.as_str()),
+        (2, "isi baru")
+    );
+    assert!(!changed.sources.is_empty());
+    let previous = changed.previous.as_ref().expect("previous");
+    assert_eq!(
+        (previous.content.as_str(), previous.verification.as_str()),
+        ("isi lama", "owner_confirmed")
+    );
+    let fresh = page
+        .drafts
+        .iter()
+        .find(|d| d.id == second.id)
+        .expect("fresh");
+    assert!(fresh.previous.is_none());
+
+    let one = owner_list_drafts(&p, "personal", 0, 1).expect("paged");
+    assert_eq!((one.drafts.len(), one.next_offset), (1, Some(1)));
+    assert_eq!(
+        owner_list_drafts(&p, "master", 0, 10)
+            .expect("master")
+            .total,
+        0
+    );
+    for limit in [0, 11] {
+        assert!(matches!(
+            owner_list_drafts(&p, "personal", 0, limit),
+            Err(LkeError::Input(_))
+        ));
+    }
+    review_after_dashboard_auth(&p, "personal", &second.id, 1).expect("confirm second");
+    assert_eq!(
+        owner_list_drafts(&p, "personal", 0, 10)
+            .expect("after")
+            .total,
+        1
+    );
+    let _ = std::fs::remove_dir_all(p.root);
+}
+
+#[test]
 fn master_read_grant_is_owner_issued_read_only_and_removable() {
     let p = fixture("master-grant");
     init(&p).expect("init");
