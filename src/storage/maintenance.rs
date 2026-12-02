@@ -1,10 +1,7 @@
 //! Owner-triggered, resource-aware maintenance jobs.
 //! No background service or boot task starts work automatically.
 
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
-};
+use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use uuid::Uuid;
 
@@ -88,7 +85,10 @@ pub fn inventory_maintenance_limits() -> serde_json::Value {
     })
 }
 
-pub fn probe_resource_policy(p: &DataPaths, force_override: bool) -> Result<ResourcePolicySnapshot, LkeError> {
+pub fn probe_resource_policy(
+    p: &DataPaths,
+    force_override: bool,
+) -> Result<ResourcePolicySnapshot, LkeError> {
     let mut reasons = Vec::new();
     let battery_on_battery = probe_on_battery();
     let low_memory = probe_low_memory();
@@ -190,11 +190,7 @@ fn probe_on_battery() -> Option<bool> {
                 }
             }
         }
-        if saw_battery {
-            Some(discharging)
-        } else {
-            None
-        }
+        if saw_battery { Some(discharging) } else { None }
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
@@ -203,10 +199,10 @@ fn probe_on_battery() -> Option<bool> {
 }
 
 fn probe_low_memory() -> Option<bool> {
-    if let Ok(root) = DataPaths::resolve() {
-        if root.run.join("resource-low-memory").is_file() {
-            return Some(true);
-        }
+    if let Ok(root) = DataPaths::resolve()
+        && root.run.join("resource-low-memory").is_file()
+    {
+        return Some(true);
     }
     #[cfg(target_os = "linux")]
     {
@@ -231,10 +227,10 @@ fn probe_low_memory() -> Option<bool> {
 }
 
 fn probe_high_load() -> Option<bool> {
-    if let Ok(root) = DataPaths::resolve() {
-        if root.run.join("resource-high-load").is_file() {
-            return Some(true);
-        }
+    if let Ok(root) = DataPaths::resolve()
+        && root.run.join("resource-high-load").is_file()
+    {
+        return Some(true);
     }
     #[cfg(target_os = "linux")]
     {
@@ -306,10 +302,7 @@ pub fn create_maintenance_job_after_dashboard_auth(
     let created_at = now()?;
     let id = Uuid::new_v4().to_string();
     let (state, defer_reason) = if kind != "inventory" && !policy.allow_heavy_work {
-        (
-            "deferred",
-            Some(policy.reasons.join("; ")),
-        )
+        ("deferred", Some(policy.reasons.join("; ")))
     } else {
         ("queued", None)
     };
@@ -648,8 +641,12 @@ fn run_retention_batches(
                 "resource_policy":policy
             }));
         }
-        let plan =
-            propose_retention_plan_after_dashboard_auth(p, &job.scope_id, older_than_days, keep_revisions)?;
+        let plan = propose_retention_plan_after_dashboard_auth(
+            p,
+            &job.scope_id,
+            older_than_days,
+            keep_revisions,
+        )?;
         if plan.candidate_count == 0 {
             update_progress(p, &job.scope_id, &job.id, batch_index, batch_index)?;
             break;

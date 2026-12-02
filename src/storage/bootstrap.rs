@@ -1,16 +1,8 @@
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
-};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use std::{
-    path::Path,
-    time::Duration,
-};
-use super::db::{
-    migrate, now, open, sha, LATEST_SCHEMA_VERSION, MIGRATIONS,
-};
+use super::db::{LATEST_SCHEMA_VERSION, MIGRATIONS, migrate, now, open, sha};
 use super::types::*;
+use crate::{error::LkeError, paths::DataPaths};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use std::{path::Path, time::Duration};
 
 pub fn init(p: &DataPaths) -> Result<Init, LkeError> {
     p.create()?;
@@ -209,4 +201,3 @@ pub fn doctor(p: &DataPaths) -> Result<String, LkeError> {
     validate_database(&p.database())?;
     Ok("ok".into())
 }
-

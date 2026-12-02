@@ -1,7 +1,6 @@
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
-};
+use super::bootstrap::validate_database;
+use super::db::{audit, now, open};
+use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup};
 use sha2::{Digest, Sha256};
 use std::{
@@ -10,10 +9,6 @@ use std::{
     time::Duration,
 };
 use uuid::Uuid;
-use super::db::{
-    audit, now, open,
-};
-use super::bootstrap::validate_database;
 
 pub fn dashboard_audit_events(
     p: &DataPaths,
@@ -117,6 +112,10 @@ pub(crate) fn scope_purge_snapshot(
                 FROM semantic_reviews WHERE scope_id=?1
             UNION ALL SELECT 'maintenance_jobs',json_array(job_id,kind,state,batch_size,progress_done,progress_total,created_at,updated_at,completed_at)
                 FROM maintenance_jobs WHERE scope_id=?1
+            UNION ALL SELECT 'chat_threads',json_array(thread_id,title,created_at,updated_at)
+                FROM chat_threads WHERE scope_id=?1
+            UNION ALL SELECT 'chat_messages',json_array(thread_id,seq,role,body,provider,proposals,created_at)
+                FROM chat_messages WHERE scope_id=?1
         ) ORDER BY kind,payload LIMIT 100001",
     )?;
     let mut rows = statement.query([scope_id])?;
@@ -214,6 +213,8 @@ pub fn purge_scope_after_dashboard_auth(
         "conflicts",
         "semantic_reviews",
         "maintenance_jobs",
+        "chat_messages",
+        "chat_threads",
         "graph_merge_undo",
         "compaction_operations",
         "compaction_plans",
@@ -389,4 +390,3 @@ pub fn restore_to_scratch(
     }
     Ok(target)
 }
-

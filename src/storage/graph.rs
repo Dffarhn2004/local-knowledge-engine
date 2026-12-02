@@ -1,15 +1,10 @@
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
-};
+use super::db::{audit, check_quota, now, open, safe_evidence_ref, sensitive, sha};
+use super::types::*;
+use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use uuid::Uuid;
-use super::db::{
-    audit, check_quota, now, open, safe_evidence_ref, sensitive, sha,
-};
-use super::types::*;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub(crate) struct GraphMergeSnapshot {
@@ -50,8 +45,8 @@ pub(crate) struct GraphMergeEdgeSnapshot {
     pub(crate) evidence_ids: Vec<String>,
 }
 
-use super::ops::backup;
 use super::memory::{memory_details, resolve_node_redirect};
+use super::ops::backup;
 
 pub(crate) const GRAPH_BUNDLE_FORMAT: &str = "lke.portable-graph";
 pub(crate) const GRAPH_BUNDLE_SCHEMA_VERSION: u8 = 1;
@@ -79,7 +74,9 @@ pub(crate) const GRAPH_RELATIONS: &[&str] = &[
     "derived_from",
 ];
 
-pub(crate) fn validate_portable_graph(bundle: &PortableGraphBundle) -> Result<(usize, usize), LkeError> {
+pub(crate) fn validate_portable_graph(
+    bundle: &PortableGraphBundle,
+) -> Result<(usize, usize), LkeError> {
     let invalid = |reason: &str| LkeError::Input(format!("invalid graph bundle: {reason}"));
     if bundle.format != GRAPH_BUNDLE_FORMAT
         || bundle.schema_version != GRAPH_BUNDLE_SCHEMA_VERSION
@@ -1078,7 +1075,6 @@ pub fn node_revisions(
     Ok(revisions)
 }
 
-
 pub fn neighbors(
     p: &DataPaths,
     scope_id: &str,
@@ -1204,7 +1200,6 @@ pub fn neighbors(
     }
     Ok(output)
 }
-
 
 pub(crate) fn graph_merge_snapshot(
     connection: &Connection,
@@ -2240,4 +2235,3 @@ pub fn merge_exact_duplicate_after_dashboard_auth(
         "backup_contains_pre_merge_data":true,"created_at":at
     }))
 }
-

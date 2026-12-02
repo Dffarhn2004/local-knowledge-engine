@@ -1,4 +1,4 @@
-use crate::{error::LkeError, paths::DataPaths, storage};
+use crate::{chat, error::LkeError, paths::DataPaths, storage};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -11,7 +11,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -23,6 +26,10 @@ const SESSION_TTL: Duration = Duration::from_secs(1800);
 struct StateData {
     paths: DataPaths,
     sessions: Arc<Mutex<Sessions>>,
+    /// Only one agent process runs at a time.
+    chat_busy: Arc<AtomicBool>,
+    /// Only one sign-in window at a time.
+    login_busy: Arc<AtomicBool>,
 }
 #[derive(Default)]
 struct Sessions {
@@ -196,6 +203,39 @@ struct MaintenanceJobActionInput {
     resource_override: Option<bool>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MemoryQuery {
+    scope_id: String,
+    query: Option<String>,
+    state: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorrectionInput {
+    scope_id: String,
+    expected_revision: i64,
+    title: String,
+    content: String,
+    source_ref: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveInput {
+    scope_id: String,
+    expected_revision: i64,
+    reason: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoutePreviewInput {
+    scope_id: String,
+    task: String,
+    task_type: Option<String>,
+}
+
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
         .route("/", get(index))
@@ -246,10 +286,7 @@ pub fn router(paths: DataPaths) -> Router {
             "/api/v1/maintenance/jobs",
             get(maintenance_jobs).post(create_maintenance_job),
         )
-        .route(
-            "/api/v1/maintenance/jobs/limits",
-            get(maintenance_limits),
-        )
+        .route("/api/v1/maintenance/jobs/limits", get(maintenance_limits))
         .route(
             "/api/v1/maintenance/jobs/resource-policy",
             get(maintenance_resource_policy),
@@ -347,6 +384,41 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/api/v1/nodes/{node_id}", get(node))
         .route(
+            "/api/v1/nodes/{node_id}/correct",
+            axum::routing::post(correct_memory),
+        )
+        .route(
+            "/api/v1/nodes/{node_id}/archive",
+            axum::routing::post(archive_memory),
+        )
+        .route(
+            "/api/v1/nodes/{node_id}/restore",
+            axum::routing::post(restore_memory),
+        )
+        .route("/api/v1/memories", get(memories))
+        .route("/api/v1/memory-stats", get(scope_memory_stats))
+        .route("/api/v1/agents", get(agents))
+        .route(
+            "/api/v1/agents/{agent_id}/revoke",
+            axum::routing::post(revoke_agent),
+        )
+        .route("/api/v1/backups", get(backups).post(create_backup))
+        .route("/api/v1/chat", axum::routing::post(chat_message))
+        .route("/api/v1/chat/providers", get(chat_providers))
+        .route("/api/v1/chat/threads", get(chat_threads))
+        .route(
+            "/api/v1/chat/threads/{thread_id}",
+            get(chat_thread).delete(delete_chat_thread),
+        )
+        .route(
+            "/api/v1/chat/providers/{provider}/login",
+            axum::routing::post(chat_login),
+        )
+        .route(
+            "/api/v1/skills/route-preview",
+            axum::routing::post(route_preview),
+        )
+        .route(
             "/api/v1/nodes/{node_id}/review",
             axum::routing::post(review),
         )
@@ -354,6 +426,8 @@ pub fn router(paths: DataPaths) -> Router {
         .with_state(StateData {
             paths,
             sessions: Arc::new(Mutex::new(Sessions::default())),
+            chat_busy: Arc::new(AtomicBool::new(false)),
+            login_busy: Arc::new(AtomicBool::new(false)),
         })
 }
 
@@ -609,8 +683,12 @@ async fn node(
         Ok(v) => v,
         Err(e) => return store_error(e),
     };
-    let history=match storage::node_revisions(&s.paths,&q.scope_id,&n.id,5){Ok(v)=>v.into_iter().map(|r|json!({"revision":r.revision,"title":r.title,"status":r.status,"verification":r.verification,"created_at":r.created_at,"sources":r.sources.into_iter().take(3).map(|s|s.chars().take(200).collect::<String>()).collect::<Vec<_>>()})).collect::<Vec<Value>>(),Err(e)=>return store_error(e)};
+    let history=match storage::node_revisions(&s.paths,&q.scope_id,&n.id,5){Ok(v)=>v.into_iter().map(|r|json!({"revision":r.revision,"title":r.title,"content":r.content,"status":r.status,"verification":r.verification,"created_at":r.created_at,"sources":r.sources.into_iter().take(3).map(|s|s.chars().take(200).collect::<String>()).collect::<Vec<_>>()})).collect::<Vec<Value>>(),Err(e)=>return store_error(e)};
     let pinned = match storage::is_pinned(&s.paths, &q.scope_id, &n.id) {
+        Ok(value) => value,
+        Err(error) => return store_error(error),
+    };
+    let relations = match storage::owner_node_relations(&s.paths, &q.scope_id, &n.id, 20) {
         Ok(value) => value,
         Err(error) => return store_error(error),
     };
@@ -620,7 +698,7 @@ async fn node(
         .take(5)
         .map(|v| v.chars().take(200).collect::<String>())
         .collect::<Vec<_>>();
-    Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history,"pinned":pinned}})).into_response()
+    Json(json!({"data":{"node":n,"kind":d.node_type,"verification":d.verification,"sources":sources,"revisions":history,"pinned":pinned,"relations":relations}})).into_response()
 }
 async fn compactions(
     State(s): State<StateData>,
@@ -1135,11 +1213,7 @@ async fn cancel_maintenance_job(
     if let Err(error) = auth(&s, &h, true) {
         return status_error(error);
     }
-    match storage::cancel_maintenance_job_after_dashboard_auth(
-        &s.paths,
-        &input.scope_id,
-        &job_id,
-    ) {
+    match storage::cancel_maintenance_job_after_dashboard_auth(&s.paths, &input.scope_id, &job_id) {
         Ok(job) => Json(json!({"data":job})).into_response(),
         Err(error) => store_error(error),
     }
@@ -1361,6 +1435,296 @@ async fn review(
         Err(e) => store_error(e),
     }
 }
+fn data<T: serde::Serialize>(result: Result<T, LkeError>) -> Response {
+    match result {
+        Ok(value) => Json(json!({"data":value})).into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+async fn memories(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<MemoryQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    data(storage::owner_list_memories(
+        &s.paths,
+        &q.scope_id,
+        q.query.as_deref().unwrap_or(""),
+        q.state.as_deref().unwrap_or(""),
+        q.offset.unwrap_or(0),
+        q.limit.unwrap_or(25),
+    ))
+}
+async fn scope_memory_stats(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<ScopeQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    data(storage::memory_stats(&s.paths, &q.scope_id))
+}
+async fn correct_memory(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<CorrectionInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(
+        storage::correct_memory_after_dashboard_auth(
+            &s.paths,
+            &input.scope_id,
+            &id,
+            input.expected_revision,
+            &input.title,
+            &input.content,
+            input.source_ref.as_deref(),
+        )
+        .map(|node| json!({"node":node})),
+    )
+}
+async fn archive_memory(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<ArchiveInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(
+        storage::archive_memory_after_dashboard_auth(
+            &s.paths,
+            &input.scope_id,
+            &id,
+            input.expected_revision,
+            &input.reason,
+        )
+        .map(|()| json!({"archived":true,"node_id":id})),
+    )
+}
+async fn restore_memory(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<Review>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(
+        storage::restore_memory_after_dashboard_auth(
+            &s.paths,
+            &input.scope_id,
+            &id,
+            input.expected_revision,
+        )
+        .map(|()| json!({"restored":true,"node_id":id})),
+    )
+}
+async fn agents(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    data(storage::owner_list_agents(&s.paths, 100))
+}
+async fn revoke_agent(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(storage::agent_revoke(&s.paths, &id).map(|()| json!({"revoked":true,"agent_id":id})))
+}
+async fn backups(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    data(storage::owner_list_backups(&s.paths))
+}
+async fn create_backup(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(storage::backup_after_dashboard_auth(&s.paths).map(|name| json!({"name":name})))
+}
+/// Read-only routing explanation. Nothing is stored and the task text is not logged.
+async fn route_preview(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<RoutePreviewInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(storage::route_skills(
+        &s.paths,
+        &input.scope_id,
+        &input.task,
+        None,
+        input.task_type.as_deref(),
+        5,
+        8192,
+    ))
+}
+
+async fn chat_threads(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Query(q): Query<ScopeQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    data(storage::list_chat_threads(&s.paths, &q.scope_id))
+}
+async fn chat_thread(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ScopeQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    data(storage::chat_thread_messages(&s.paths, &q.scope_id, &id))
+}
+async fn delete_chat_thread(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ScopeQuery>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(
+        storage::delete_chat_after_dashboard_auth(&s.paths, &q.scope_id, &id)
+            .map(|()| json!({"deleted":true,"thread_id":id})),
+    )
+}
+struct ChatSlot(Arc<AtomicBool>);
+impl Drop for ChatSlot {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+async fn chat_providers(State(s): State<StateData>, h: HeaderMap) -> Response {
+    if let Err(v) = auth(&s, &h, false) {
+        return status_error(v);
+    }
+    let (claude, codex) = tokio::join!(
+        chat::status(chat::Provider::Claude),
+        chat::status(chat::Provider::Codex)
+    );
+    Json(json!({"data":[claude,codex]})).into_response()
+}
+async fn chat_login(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(provider): Path<String>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    let Some(provider) = chat::parse_provider(&provider) else {
+        return store_error(LkeError::Input("unknown chat provider".into()));
+    };
+    if s.login_busy.swap(true, Ordering::AcqRel) {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "LOGIN_BUSY",
+            "another sign-in is still open",
+        );
+    }
+    let slot = ChatSlot(s.login_busy.clone());
+    match chat::start_login(provider).await {
+        Ok(child) => {
+            tokio::spawn(async move {
+                let _slot = slot;
+                chat::finish_login(child).await;
+            });
+            Json(json!({"data":{"started":true}})).into_response()
+        }
+        Err(_) => err(
+            StatusCode::BAD_GATEWAY,
+            "LOGIN_FAILED",
+            "sign-in could not start; use the terminal command instead",
+        ),
+    }
+}
+async fn chat_message(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<chat::ChatRequest>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    if s.chat_busy.swap(true, Ordering::AcqRel) {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "CHAT_BUSY",
+            "another chat request is still running",
+        );
+    }
+    // Released when the request finishes or the browser disconnects.
+    let _slot = ChatSlot(s.chat_busy.clone());
+    let error = match chat::chat(&s.paths, input).await {
+        Ok(reply) => return Json(json!({"data":reply})).into_response(),
+        Err(error) => error,
+    };
+    let (status, code, message) = match error {
+        chat::ChatError::Storage(error) => return store_error(error),
+        chat::ChatError::ConsentRequired => (
+            StatusCode::BAD_REQUEST,
+            "CONSENT_REQUIRED",
+            "agree to send this scope to the agent first",
+        ),
+        chat::ChatError::Unavailable => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AGENT_UNAVAILABLE",
+            "the agent program was not found or could not start",
+        ),
+        chat::ChatError::Timeout => (
+            StatusCode::GATEWAY_TIMEOUT,
+            "AGENT_TIMEOUT",
+            "the agent did not answer in time",
+        ),
+        chat::ChatError::Failed => (
+            StatusCode::BAD_GATEWAY,
+            "AGENT_FAILED",
+            "the agent failed; check that it is logged in and has quota left",
+        ),
+        chat::ChatError::TooLarge => (
+            StatusCode::BAD_GATEWAY,
+            "AGENT_OUTPUT_TOO_LARGE",
+            "the agent answer was too large",
+        ),
+        chat::ChatError::NotSubscribed => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AGENT_NOT_SUBSCRIBED",
+            "sign in to this agent with a subscription first",
+        ),
+        chat::ChatError::UnexpectedTool => (
+            StatusCode::BAD_GATEWAY,
+            "AGENT_USED_TOOL",
+            "the answer was discarded because the agent tried to use a tool",
+        ),
+    };
+    err(status, code, message)
+}
+
 fn store_error(e: LkeError) -> Response {
     match e {
         LkeError::Input(_) => err(

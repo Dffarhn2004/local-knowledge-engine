@@ -1,5 +1,5 @@
-use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Debug)]
 pub struct Init {
@@ -500,7 +500,6 @@ pub(crate) type MasterImportActivationRow = (
     Option<String>,
 );
 
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SearchHit {
     pub memory: Memory,
@@ -568,4 +567,3 @@ pub struct SkillFeedbackRecord {
 pub(crate) fn unknown_skill_task_type() -> String {
     "unknown".into()
 }
-

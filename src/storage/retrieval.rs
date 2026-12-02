@@ -1,18 +1,15 @@
+use super::db::{audit, now, open, sha};
+use super::types::*;
 use crate::{
-    retrieval::embedding::{self, LocalEncoder},
     error::LkeError,
     paths::DataPaths,
+    retrieval::embedding::{self, LocalEncoder},
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
-use super::db::{
-    audit, now, open, sha,
-};
-use super::types::*;
-
 
 pub(crate) fn lexical_search(
     connection: &Connection,
@@ -62,7 +59,6 @@ pub(crate) fn lexical_search(
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
-
 
 pub fn search(
     p: &DataPaths,
@@ -301,9 +297,8 @@ pub fn embedding_model_status(p: &DataPaths) -> Result<serde_json::Value, LkeErr
         }))
     })?;
     let models = rows.collect::<Result<Vec<_>, _>>()?;
-    let indexed: i64 = connection.query_row("SELECT count(*) FROM embedding_vectors", [], |r| {
-        r.get(0)
-    })?;
+    let indexed: i64 =
+        connection.query_row("SELECT count(*) FROM embedding_vectors", [], |r| r.get(0))?;
     Ok(serde_json::json!({
         "models":models,
         "indexed_vectors":indexed,
@@ -381,7 +376,10 @@ pub fn embedding_model_install(
     }))
 }
 
-pub fn embedding_model_activate(p: &DataPaths, model_key: &str) -> Result<serde_json::Value, LkeError> {
+pub fn embedding_model_activate(
+    p: &DataPaths,
+    model_key: &str,
+) -> Result<serde_json::Value, LkeError> {
     if model_key.trim().is_empty() || model_key.len() > 200 {
         return Err(LkeError::Input("invalid embedding model key".into()));
     }
@@ -468,7 +466,10 @@ pub fn embedding_model_deactivate(p: &DataPaths) -> Result<serde_json::Value, Lk
     }))
 }
 
-pub fn embedding_model_remove(p: &DataPaths, model_key: &str) -> Result<serde_json::Value, LkeError> {
+pub fn embedding_model_remove(
+    p: &DataPaths,
+    model_key: &str,
+) -> Result<serde_json::Value, LkeError> {
     if model_key.trim().is_empty() || model_key.len() > 200 {
         return Err(LkeError::Input("invalid embedding model key".into()));
     }
@@ -492,7 +493,10 @@ pub fn embedding_model_remove(p: &DataPaths, model_key: &str) -> Result<serde_js
         "DELETE FROM embedding_vectors WHERE model_key=?1",
         [model_key],
     )?;
-    transaction.execute("DELETE FROM embedding_models WHERE model_key=?1", [model_key])?;
+    transaction.execute(
+        "DELETE FROM embedding_models WHERE model_key=?1",
+        [model_key],
+    )?;
     let pack_dir = PathBuf::from(&install_path);
     if pack_dir.starts_with(&p.models) && pack_dir.exists() {
         fs_remove_dir_all_bounded(&pack_dir)?;
@@ -620,7 +624,7 @@ pub(crate) fn upsert_embedding_for_memory(
     paths: &DataPaths,
     memory: &Memory,
 ) -> Result<(), LkeError> {
-    let Some(encoder) = active_encoder(&*transaction, paths)? else {
+    let Some(encoder) = active_encoder(transaction, paths)? else {
         return Ok(());
     };
     if memory.state != "active" && memory.state != "draft" && memory.state != "disputed" {
@@ -648,4 +652,3 @@ pub(crate) fn upsert_embedding_for_memory(
     )?;
     Ok(())
 }
-

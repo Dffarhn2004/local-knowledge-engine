@@ -26,7 +26,7 @@ Use this map to resume work without rediscovering the repository structure.
 | Capture hooks | src/capture/, adapters/ | opt-in Cursor/Codex/Claude bridges; never reads transcripts |
 | MCP transport | src/mcp/ | loopback HTTP, tool schemas, auth/grants, bounded responses |
 | Owner dashboard HTTP | src/http/ | router, owner login, API authorization, CSRF and scope-protected handlers |
-| Dashboard UI | assets/dashboard.html | embedded UI; graph, conflicts, semantic reviews, skills, maintenance jobs, models, merge undo, similarity |
+| Dashboard UI | assets/dashboard.html | embedded UI with five fragment-routed destinations (Overview, Knowledge, Reviews, Skills, Maintenance); see DASHBOARD_FEATURE_MAP.md |
 | Optional embeddings encoder | src/retrieval/embedding.rs | local hashed_ngram pack format; no network download |
 | Skill parsing and interchange | src/agent_skill.rs | Agent Skills folder validation, bounded resources, manifest conversion |
 | Routing evaluation | src/routing_eval.rs, scripts/benchmark-routing.ps1 | offline fixture evaluation and Windows measurement script |

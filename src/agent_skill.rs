@@ -87,32 +87,32 @@ pub fn manifest_from_directory(
         return Err(input_error("compatibility must be at most 500 characters"));
     }
     let license_identifier = license_identifier.trim().to_string();
-    if let Some(frontmatter_license) = frontmatter.license.as_deref() {
-        if frontmatter_license != license_identifier {
-            return Err(input_error(
-                "provided license must exactly match the SKILL.md license field",
-            ));
-        }
+    if let Some(frontmatter_license) = frontmatter.license.as_deref()
+        && frontmatter_license != license_identifier
+    {
+        return Err(input_error(
+            "provided license must exactly match the SKILL.md license field",
+        ));
     }
 
     let mut content_markdown = body.trim().to_string();
     if content_markdown.is_empty() {
         return Err(input_error("SKILL.md body must contain instructions"));
     }
-    if let Some(compatibility) = frontmatter.compatibility {
-        if !compatibility.trim().is_empty() {
-            content_markdown.push_str("\n\n## Compatibility\n\n");
-            content_markdown.push_str(compatibility.trim());
-        }
+    if let Some(compatibility) = frontmatter.compatibility
+        && !compatibility.trim().is_empty()
+    {
+        content_markdown.push_str("\n\n## Compatibility\n\n");
+        content_markdown.push_str(compatibility.trim());
     }
-    if let Some(allowed_tools) = frontmatter.allowed_tools {
-        if !allowed_tools.trim().is_empty() {
-            content_markdown.push_str("\n\n## Declared allowed tools\n\n");
-            content_markdown.push_str(allowed_tools.trim());
-            content_markdown.push_str(
-                "\n\nThis declaration is informational; LKE does not grant or execute tools.",
-            );
-        }
+    if let Some(allowed_tools) = frontmatter.allowed_tools
+        && !allowed_tools.trim().is_empty()
+    {
+        content_markdown.push_str("\n\n## Declared allowed tools\n\n");
+        content_markdown.push_str(allowed_tools.trim());
+        content_markdown.push_str(
+            "\n\nThis declaration is informational; LKE does not grant or execute tools.",
+        );
     }
     if !frontmatter.metadata.is_empty() {
         content_markdown.push_str("\n\n## Agent Skills metadata\n\n");
@@ -410,7 +410,7 @@ fn split_frontmatter(text: &str) -> Result<(&str, &str), LkeError> {
         .ok_or_else(|| input_error("SKILL.md must start with YAML frontmatter"))?;
     let mut consumed = 0usize;
     for line in after_open.split_inclusive('\n') {
-        let line_text = line.trim_end_matches(|character| character == '\r' || character == '\n');
+        let line_text = line.trim_end_matches(['\r', '\n']);
         if line_text == "---" {
             let body_start = consumed + line.len();
             return Ok((&after_open[..consumed], &after_open[body_start..]));
@@ -440,13 +440,12 @@ fn parse_frontmatter(text: &str) -> Result<Frontmatter, LkeError> {
         if line.trim().is_empty() || line.trim_start().starts_with('#') {
             continue;
         }
-        if line.starts_with("  ") {
+        if let Some(entry) = line.strip_prefix("  ") {
             if !metadata_mode || line.starts_with("   ") {
                 return Err(input_error(
                     "only a simple two-space metadata mapping is supported",
                 ));
             }
-            let entry = &line[2..];
             let (key, value) = entry
                 .split_once(':')
                 .ok_or_else(|| input_error("invalid metadata mapping"))?;
@@ -552,9 +551,7 @@ fn parse_yaml_block_scalar(
     let mut previous_line: Option<&str> = None;
     for current in &block_lines {
         if let Some(previous) = previous_line {
-            if !folded {
-                output.push('\n');
-            } else if current.is_empty() {
+            if !folded || current.is_empty() {
                 output.push('\n');
             } else if previous.is_empty() {
                 // A blank line already contributed the paragraph break.

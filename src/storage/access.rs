@@ -1,11 +1,9 @@
+use super::db::{audit, canonical_root, now, open, sha};
+use super::types::*;
 use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use std::path::Path;
 use uuid::Uuid;
-use super::db::{
-    audit, canonical_root, now, open, sha,
-};
-use super::types::*;
 
 pub fn agent_issue(p: &DataPaths, scope: &str, name: &str) -> Result<IssuedAgent, LkeError> {
     if name.trim().is_empty() || name.len() > 100 || name.contains('\0') {
@@ -282,4 +280,3 @@ pub fn project_alias(p: &DataPaths, project_id: &str, path: &str) -> Result<Proj
     t.commit()?;
     Ok(project)
 }
-

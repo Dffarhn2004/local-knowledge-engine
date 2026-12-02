@@ -151,10 +151,12 @@ pub fn run_hook(client: CaptureClient) -> Result<(), LkeError> {
         })?
     };
     // Explicitly refuse transcript harvesting even if a caller tries to force it.
-    if let Some(path) = event.transcript_path.as_deref() {
-        if !path.trim().is_empty() {
-            // Documented: field is ignored. Do not open.
-        }
+    if event
+        .transcript_path
+        .as_deref()
+        .is_some_and(|path| !path.trim().is_empty())
+    {
+        // Documented: field is ignored. Do not open.
     }
     let action = classify_action(client, &event);
     if action == HookAction::Ignore {
@@ -203,8 +205,8 @@ pub fn run_hook(client: CaptureClient) -> Result<(), LkeError> {
 
     let client_session = client_session_id(client, &event)?;
     let state_path = state_file_path(&data_paths, client, &client_session)?;
-    let min_interval = env_i64("LKE_CAPTURE_MIN_INTERVAL_SECS", DEFAULT_MIN_INTERVAL_SECS)?
-        .clamp(60, 86_400);
+    let min_interval =
+        env_i64("LKE_CAPTURE_MIN_INTERVAL_SECS", DEFAULT_MIN_INTERVAL_SECS)?.clamp(60, 86_400);
     let min_bytes_delta =
         env_u64("LKE_CAPTURE_MIN_BYTES_DELTA", DEFAULT_MIN_BYTES_DELTA)?.clamp(1, 16 * 1024);
 
@@ -282,8 +284,14 @@ pub fn run_hook(client: CaptureClient) -> Result<(), LkeError> {
                         return Ok(());
                     }
                 };
-            if !cadence_allows(&state, now_secs()?, summary_bytes, &summary_sha, min_interval, min_bytes_delta)
-            {
+            if !cadence_allows(
+                &state,
+                now_secs()?,
+                summary_bytes,
+                &summary_sha,
+                min_interval,
+                min_bytes_delta,
+            ) {
                 print_result(HookResult {
                     client: client.as_str().into(),
                     action: "checkpoint".into(),
@@ -601,9 +609,8 @@ fn load_summary_if_present(
             "session summary input exceeds 16 KiB".into(),
         ));
     }
-    let value: serde_json::Value = serde_json::from_slice(&input).map_err(|_| {
-        LkeError::Input("session summary must be valid JSON object text".into())
-    })?;
+    let value: serde_json::Value = serde_json::from_slice(&input)
+        .map_err(|_| LkeError::Input("session summary must be valid JSON object text".into()))?;
     let digest = format!("{:x}", Sha256::digest(&input));
     Ok(Some((value, input.len() as u64, digest)))
 }

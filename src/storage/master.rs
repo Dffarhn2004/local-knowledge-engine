@@ -1,16 +1,13 @@
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
+use super::db::{
+    audit, check_idempotency_quota, check_quota, ensure_agent_grant_tx, idempotency_replay,
+    idempotency_store, now, open, safe_evidence_ref, sensitive, sha, validate_idempotency_key,
+    validate_session_actor_scope,
 };
+use super::types::*;
+use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use uuid::Uuid;
-use super::db::{
-    audit, check_idempotency_quota, check_quota, ensure_agent_grant_tx,
-    idempotency_replay, idempotency_store, now, open, safe_evidence_ref, sensitive, sha,
-    validate_idempotency_key, validate_session_actor_scope,
-};
-use super::types::*;
 
 pub fn master_counts(p: &DataPaths) -> Result<(i64, i64, i64, i64), LkeError> {
     let c = open(&p.database())?;
@@ -3074,5 +3071,3 @@ pub fn master_search(p: &DataPaths, query: &str) -> Result<Vec<MasterHit>, LkeEr
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
-
-

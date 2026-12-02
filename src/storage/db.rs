@@ -15,18 +15,24 @@ pub(crate) const MIGRATION_4: &str = include_str!("../../migrations/0004_feedbac
 pub(crate) const MIGRATION_5: &str = include_str!("../../migrations/0005_compaction.sql");
 pub(crate) const MIGRATION_6: &str = include_str!("../../migrations/0006_retention.sql");
 pub(crate) const MIGRATION_7: &str = include_str!("../../migrations/0007_skill_feedback.sql");
-pub(crate) const MIGRATION_8: &str = include_str!("../../migrations/0008_master_import_quarantine.sql");
-pub(crate) const MIGRATION_9: &str = include_str!("../../migrations/0009_master_pack_lifecycle.sql");
-pub(crate) const MIGRATION_10: &str = include_str!("../../migrations/0010_master_pack_activation_history.sql");
+pub(crate) const MIGRATION_8: &str =
+    include_str!("../../migrations/0008_master_import_quarantine.sql");
+pub(crate) const MIGRATION_9: &str =
+    include_str!("../../migrations/0009_master_pack_lifecycle.sql");
+pub(crate) const MIGRATION_10: &str =
+    include_str!("../../migrations/0010_master_pack_activation_history.sql");
 pub(crate) const MIGRATION_11: &str = include_str!("../../migrations/0011_node_redirects.sql");
 pub(crate) const MIGRATION_12: &str = include_str!("../../migrations/0012_project_skill_links.sql");
-pub(crate) const MIGRATION_13: &str = include_str!("../../migrations/0013_skill_feedback_task_type.sql");
-pub(crate) const MIGRATION_14: &str = include_str!("../../migrations/0014_master_skill_resources.sql");
+pub(crate) const MIGRATION_13: &str =
+    include_str!("../../migrations/0013_skill_feedback_task_type.sql");
+pub(crate) const MIGRATION_14: &str =
+    include_str!("../../migrations/0014_master_skill_resources.sql");
 pub(crate) const MIGRATION_15: &str = include_str!("../../migrations/0015_graph_merge_undo.sql");
 pub(crate) const MIGRATION_16: &str = include_str!("../../migrations/0016_embeddings.sql");
 pub(crate) const MIGRATION_17: &str = include_str!("../../migrations/0017_semantic_reviews.sql");
 pub(crate) const MIGRATION_18: &str = include_str!("../../migrations/0018_maintenance_jobs.sql");
-pub(crate) const MIGRATIONS: [(i64, &str); 18] = [
+pub(crate) const MIGRATION_19: &str = include_str!("../../migrations/0019_chat_history.sql");
+pub(crate) const MIGRATIONS: [(i64, &str); 19] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -45,8 +51,9 @@ pub(crate) const MIGRATIONS: [(i64, &str); 18] = [
     (16, MIGRATION_16),
     (17, MIGRATION_17),
     (18, MIGRATION_18),
+    (19, MIGRATION_19),
 ];
-pub(crate) const LATEST_SCHEMA_VERSION: i64 = 18;
+pub(crate) const LATEST_SCHEMA_VERSION: i64 = 19;
 
 pub(crate) fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -195,7 +202,7 @@ pub(crate) fn check_quota(
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
-           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)",
+           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)+(SELECT COALESCE(sum(length(CAST(body AS BLOB))),0) FROM chat_messages)",
         [],
         |r| r.get(0),
     )?;
@@ -230,7 +237,10 @@ pub(crate) fn check_quota(
     }
     Ok(())
 }
-pub(crate) fn check_idempotency_quota(t: &rusqlite::Transaction<'_>, scope: &str) -> Result<(), LkeError> {
+pub(crate) fn check_idempotency_quota(
+    t: &rusqlite::Transaction<'_>,
+    scope: &str,
+) -> Result<(), LkeError> {
     let (count, bytes): (i64, i64) = t.query_row(
         "SELECT count(*),COALESCE(sum(length(CAST(result_json AS BLOB))),0) FROM idempotency WHERE scope_id=?1",
         [scope],
@@ -263,7 +273,6 @@ pub(crate) fn audit(
     )?;
     Ok(())
 }
-
 
 pub(crate) fn validate_idempotency_key(key: &str) -> Result<(), LkeError> {
     if key.is_empty()
@@ -503,4 +512,3 @@ pub(crate) fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
             .fold(0_u8, |diff, (a, b)| diff | (a ^ b))
             == 0
 }
-

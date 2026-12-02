@@ -1,5 +1,6 @@
 mod agent_skill;
 mod capture;
+mod chat;
 mod error;
 mod http;
 mod mcp;

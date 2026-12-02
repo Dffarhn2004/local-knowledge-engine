@@ -1,12 +1,12 @@
+use super::db::{
+    audit, ensure_agent_grant_tx, idempotency_replay, idempotency_store, now, open, sha,
+    validate_idempotency_key, validate_session_actor_scope, validate_session_metadata,
+    validate_session_summary,
+};
+use super::types::*;
 use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use uuid::Uuid;
-use super::db::{
-    audit, ensure_agent_grant_tx, idempotency_replay, idempotency_store,
-    now, open, sha, validate_idempotency_key, validate_session_actor_scope,
-    validate_session_metadata, validate_session_summary,
-};
-use super::types::*;
 
 pub(crate) fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     Ok(SessionRecord {
@@ -22,7 +22,6 @@ pub(crate) fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRe
         updated_at: row.get(9)?,
     })
 }
-
 
 pub(crate) fn session_by_id(
     transaction: &rusqlite::Transaction<'_>,
@@ -474,4 +473,3 @@ pub fn get_handover(
         created_at,
     })
 }
-

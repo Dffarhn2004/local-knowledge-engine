@@ -15,6 +15,7 @@ This is a continuation map, not a release sign-off. `main` contains substantial 
 - Exact duplicate graph merge with hash-bound undo; owner semantic review objects (keep both / contradiction / author merged).
 - Resource-aware owner-triggered maintenance jobs with cancel/progress and best-effort deferral policy.
 - A bounded text-overlap candidate panel that remains a lexical heuristic (not an auto-merge).
+- A complete owner-dashboard redesign handoff is documented in [DASHBOARD_REDESIGN_BRIEF.md](DASHBOARD_REDESIGN_BRIEF.md), including feature mapping, safety guardrails, and acceptance criteria. The redesign is coded (see [DASHBOARD_FEATURE_MAP.md](DASHBOARD_FEATURE_MAP.md)); only limited browser QA against a mock server has run; QA on the real binary is NOT RUN.
 
 The most recent broad verified CI run is older than the current branch. See [PROGRESS.md](PROGRESS.md) and [VALIDATION_MATRIX.md](VALIDATION_MATRIX.md) for the exact boundary.
 

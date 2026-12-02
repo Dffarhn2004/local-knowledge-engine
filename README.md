@@ -4,7 +4,7 @@ LKE is a Rust application for local, scoped knowledge shared by coding agents. I
 
 ## Status
 
-This is an active development branch, not a production release. Work is isolated on `codex/phase-0-bootstrap`; `main` is unchanged. Recent Agent Skills import/export, routing evaluation, and dashboard version-diff changes have not been built or tested; the prior Linux/Windows CI run predates them. Actual Cursor, Codex, Claude Code, and browser smoke tests have not yet been recorded. Do not use it with important project data until the backup, security, and client-compatibility gates are complete.
+This is an active development branch, not a production release. Work continues on `main`. Code added since the last verified Linux/Windows CI run, including the latest owner-dashboard features, has not passed the quality gates; see [docs/PROGRESS.md](docs/PROGRESS.md). Actual Cursor, Codex, Claude Code, and browser smoke tests have not yet been recorded. Do not use it with important project data until the backup, security, and client-compatibility gates are complete.
 
 ## Implemented
 
@@ -133,6 +133,7 @@ A user-controlled hook or wrapper can call the opt-in `lke capture template|star
 - [SKILL_ENGINE.md](SKILL_ENGINE.md): skill registry, routing, lifecycle, and import contract.
 - [MCP_SPEC.md](MCP_SPEC.md): MCP tools and client setup.
 - [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md): Windows preview binary and MCP client quick start.
+- [docs/DASHBOARD_REDESIGN_BRIEF.md](docs/DASHBOARD_REDESIGN_BRIEF.md): complete dashboard UX handoff and acceptance checklist.
 - [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md): scoped graph export/import format, validation, and limits.
 - [SECURITY.md](SECURITY.md): threat model and defensive controls.
 - [ROADMAP.md](ROADMAP.md): implementation phases and release gates.

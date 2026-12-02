@@ -1,17 +1,14 @@
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
-};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use std::collections::HashSet;
-use uuid::Uuid;
 use super::db::{
-    audit, check_idempotency_quota, check_quota, ensure_agent_grant_tx,
+    audit, check_idempotency_quota, check_quota, constant_time_equal, ensure_agent_grant_tx,
     idempotency_replay, idempotency_store, now, open, safe_evidence_ref, sensitive, sha,
-    validate_idempotency_key, validate_session_actor_scope, constant_time_equal,
+    validate_idempotency_key, validate_session_actor_scope,
 };
 use super::retrieval::upsert_embedding_for_memory;
 use super::types::*;
+use crate::{error::LkeError, paths::DataPaths};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use std::collections::HashSet;
+use uuid::Uuid;
 
 pub fn write(p: &DataPaths, i: Write) -> Result<Memory, LkeError> {
     write_as(p, "owner-cli", i)
@@ -93,6 +90,11 @@ pub fn write_as(p: &DataPaths, actor: &str, i: Write) -> Result<Memory, LkeError
             if o.state == "disputed" {
                 return Err(LkeError::Conflict(
                     "memory has open conflict candidates; owner resolution is required".into(),
+                ));
+            }
+            if o.state == "archived" {
+                return Err(LkeError::Conflict(
+                    "memory is archived; the owner must restore it first".into(),
                 ));
             }
             if i.expected_revision != Some(o.revision) {
@@ -266,7 +268,6 @@ pub fn memory_details(
     })
 }
 
-
 pub fn review(
     p: &DataPaths,
     scope: &str,
@@ -328,6 +329,11 @@ pub(crate) fn review_inner(
     if state == "disputed" {
         return Err(LkeError::Conflict(
             "disputed memory requires an explicit conflict decision".into(),
+        ));
+    }
+    if state == "archived" {
+        return Err(LkeError::Conflict(
+            "archived memory must be restored before review".into(),
         ));
     }
     let n = now()?;
@@ -1003,5 +1009,3 @@ pub fn relate_as(p: &DataPaths, actor: &str, input: RelationWrite) -> Result<Str
     t.commit()?;
     Ok(edge_id)
 }
-
-

@@ -1,18 +1,15 @@
 //! Owner-reviewed semantic / similarity candidate decisions.
 //! Heuristic candidates stay read-only until the owner opens a review object.
 
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
-};
+use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use uuid::Uuid;
 
 use super::db::{audit, now, open, safe_evidence_ref, sensitive, sha};
 use super::graph::{similarity_tokens, text_excerpt};
+use super::memory::{relate_as, write_as};
 use super::ops::backup;
 use super::types::Write;
-use super::memory::{relate_as, write_as};
 
 const MAX_OPEN_REVIEWS: i64 = 50;
 const MAX_DECISION_NOTE: usize = 2000;
@@ -68,6 +65,7 @@ pub(crate) fn pair_order(left: &str, right: &str) -> (String, String) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn semantic_stale_hash(
     scope_id: &str,
     left_id: &str,
@@ -92,26 +90,25 @@ pub(crate) fn semantic_stale_hash(
     ))?))
 }
 
+type CurrentPairSnapshot = (
+    i64,
+    String,
+    String,
+    String,
+    bool,
+    i64,
+    String,
+    String,
+    String,
+    bool,
+);
+
 fn load_current_pair(
     connection: &rusqlite::Connection,
     scope_id: &str,
     left_node_id: &str,
     right_node_id: &str,
-) -> Result<
-    (
-        i64,
-        String,
-        String,
-        String,
-        bool,
-        i64,
-        String,
-        String,
-        String,
-        bool,
-    ),
-    LkeError,
-> {
+) -> Result<CurrentPairSnapshot, LkeError> {
     let left: Option<(i64, String, String, String, i64)> = connection
         .query_row(
             "SELECT r.revision,r.title,r.content,r.content_sha256,
@@ -459,7 +456,7 @@ pub fn resolve_semantic_review_after_dashboard_auth(
 
     let mut connection = open(&p.database())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let review: Option<(
+    type OpenReviewRow = (
         String,
         String,
         i64,
@@ -469,7 +466,8 @@ pub fn resolve_semantic_review_after_dashboard_auth(
         String,
         i64,
         String,
-    )> = transaction
+    );
+    let review: Option<OpenReviewRow> = transaction
         .query_row(
             "SELECT left_node_id,right_node_id,left_revision,left_content_sha256,
                     right_revision,right_content_sha256,candidate_basis,score_percent,stale_state_hash

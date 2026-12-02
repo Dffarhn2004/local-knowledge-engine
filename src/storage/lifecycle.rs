@@ -1,20 +1,14 @@
-use crate::{
-    error::LkeError,
-    paths::DataPaths,
-};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use std::{
-    collections::HashSet,
-    path::PathBuf,
-};
-use uuid::Uuid;
 use super::db::{
-    audit, check_idempotency_quota, check_quota, ensure_agent_grant_tx,
-    idempotency_replay, idempotency_store, now, open, sensitive, sha,
-    validate_idempotency_key, validate_session_actor_scope, constant_time_equal,
+    audit, check_idempotency_quota, check_quota, constant_time_equal, ensure_agent_grant_tx,
+    idempotency_replay, idempotency_store, now, open, sensitive, sha, validate_idempotency_key,
+    validate_session_actor_scope,
 };
 use super::ops::backup;
 use super::types::*;
+use crate::{error::LkeError, paths::DataPaths};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use std::{collections::HashSet, path::PathBuf};
+use uuid::Uuid;
 
 pub fn owner_token_matches(p: &DataPaths, token: &str) -> Result<bool, LkeError> {
     if token.is_empty() || token.len() > 1024 {
@@ -1463,7 +1457,7 @@ pub fn memory_stats(p: &DataPaths, scope_id: &str) -> Result<MemoryStats, LkeErr
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
-           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)",
+           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)+(SELECT COALESCE(sum(length(CAST(body AS BLOB))),0) FROM chat_messages)",
         [],
         |row|row.get(0)
     )?;
@@ -1549,4 +1543,3 @@ pub fn dashboard_stats(p: &DataPaths) -> Result<DashboardStats, LkeError> {
         database_bytes,
     })
 }
-
