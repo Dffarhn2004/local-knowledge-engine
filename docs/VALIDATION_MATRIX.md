@@ -99,7 +99,7 @@ Record each command and exit code. Do not turn a missing tool or platform into a
 - Configure Cursor, Codex CLI, and Claude Code with test credentials; verify initialize, tool discovery, scoped read/write, revoke, reconnect, and session handover.
 - Test any client-specific capture hook only after its config is reviewed and installed manually.
 - Run bounded performance and soak measurements on representative local data; record OS, CPU, RAM, disk, power state, commit, fixture hash, and response sizes.
-- Review security headers, CSRF, scope isolation, secret redaction, backup retention, and model-offline behavior.
+- Verify automatic session bootstrap on the exact loopback origin, rejection of cross-site session bootstrap, CSRF-protected mutations, scope isolation, secret redaction, backup retention, and model-offline behavior. Confirm dashboard token entry is absent and same-user local process access is documented.
 - Build the Windows ZIP, validate its checksum, confirm it contains current docs/scripts/binary, and record expiry.
 
 ## Acceptance rule

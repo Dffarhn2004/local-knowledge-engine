@@ -20,7 +20,7 @@ If you downloaded the artifact, extract it and set `$Lke` to the extracted `lke.
 
 ## 2. Initialize and register a test project
 
-Use a synthetic or non-sensitive project for the first run. Initialization stores data under `%LOCALAPPDATA%\LKE` and prints the owner token once:
+Use a synthetic or non-sensitive project for the first run. Initialization stores data under `%LOCALAPPDATA%\LKE` and does not issue an owner token:
 
 ```powershell
 & $Lke init
@@ -67,7 +67,7 @@ Keep this foreground process running while using a client:
 & $Lke serve
 ```
 
-The dashboard is at [http://127.0.0.1:7890/](http://127.0.0.1:7890/). Sign in with the owner token from `lke init`. The MCP endpoint is `http://127.0.0.1:7890/mcp`; use this exact host because the server checks the Host header. Do not use `localhost`.
+The dashboard is at [http://127.0.0.1:7890/](http://127.0.0.1:7890/). It opens directly and creates a temporary browser session automatically. The MCP endpoint is `http://127.0.0.1:7890/mcp`; use this exact host because the server checks the Host header. Do not use `localhost`.
 
 ## 4. Connect a client
 

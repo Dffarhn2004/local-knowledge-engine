@@ -4,7 +4,6 @@ use std::path::PathBuf;
 #[derive(Debug)]
 pub struct Init {
     pub db: PathBuf,
-    pub token: Option<String>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Project {

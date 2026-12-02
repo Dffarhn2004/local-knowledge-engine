@@ -1,0 +1,29 @@
+<!-- Chat -->
+<section class="view" data-view="chat" aria-labelledby="h-chat" hidden>
+  <div class="page-head">
+    <h2 id="h-chat" tabindex="-1">Chat</h2>
+    <p>Assistant bawaan menggunakan Codex. Assistant hanya mengusulkan; data berubah setelah Anda konfirmasi.</p>
+  </div>
+  <div class="chat-layout">
+    <div class="panel">
+      <button id="chat-new" type="button" class="primary">+ Chat baru</button>
+      <ul id="chat-list" class="rows" aria-label="Daftar chat"></ul>
+      <p class="hint">Riwayat disimpan di database lokal per memori dan ikut di backup. Kartu usulan tidak disimpan.</p>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <h3 id="chat-title">Chat baru</h3>
+        <select id="chat-provider" aria-label="Agent yang membantu"></select>
+        <button id="chat-delete" type="button">Hapus chat</button>
+      </div>
+      <p class="applies" data-applies="scope"></p>
+      <label class="check"><input id="chat-consent" type="checkbox"> <span id="chat-consent-text">Saya setuju pesan dan cuplikan memori terpilih dikirim ke penyedia agent</span></label>
+      <label class="check" id="chat-personal-row"><input id="chat-personal" type="checkbox"> <span>Izinkan memori pribadi dikirim</span></label>
+      <div id="chat-log"></div>
+      <form id="chat-form" class="list chat-form">
+        <textarea id="chat-input" rows="3" maxlength="4000" placeholder="Contoh: ringkas memori tentang backup, atau ketik mode gelap" aria-label="Pesan"></textarea>
+        <div class="bar"><button id="chat-send" type="submit" class="primary">Kirim</button><span id="chat-status" class="hint" role="status"></span></div>
+      </form>
+    </div>
+  </div>
+</section>

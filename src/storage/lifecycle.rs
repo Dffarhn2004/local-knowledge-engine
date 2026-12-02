@@ -1,6 +1,6 @@
 use super::db::{
-    audit, check_idempotency_quota, check_quota, constant_time_equal, ensure_agent_grant_tx,
-    idempotency_replay, idempotency_store, now, open, sensitive, sha, validate_idempotency_key,
+    audit, check_idempotency_quota, check_quota, ensure_agent_grant_tx, idempotency_replay,
+    idempotency_store, now, open, sensitive, sha, validate_idempotency_key,
     validate_session_actor_scope,
 };
 use super::ops::backup;
@@ -9,24 +9,6 @@ use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::{collections::HashSet, path::PathBuf};
 use uuid::Uuid;
-
-pub fn owner_token_matches(p: &DataPaths, token: &str) -> Result<bool, LkeError> {
-    if token.is_empty() || token.len() > 1024 {
-        return Ok(false);
-    }
-    let connection = open(&p.database())?;
-    let stored: Option<String> = connection
-        .query_row(
-            "SELECT value FROM metadata WHERE key='owner_token_sha256'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let supplied = sha(token.as_bytes());
-    Ok(stored
-        .as_deref()
-        .is_some_and(|value| constant_time_equal(value.as_bytes(), supplied.as_bytes())))
-}
 
 pub(crate) const MAX_RETENTION_CANDIDATES: i64 = 200;
 

@@ -1,12 +1,12 @@
 # Dashboard feature-to-screen map
 
-Source: `assets/dashboard.html`, redesigned 2026-12-01 per [DASHBOARD_REDESIGN_BRIEF.md](DASHBOARD_REDESIGN_BRIEF.md). This is a source audit. Limited browser QA with synthetic data is recorded under "Verification state"; no Rust build, test, or CI run has covered this revision.
+Source: `assets/dashboard/` fragments, stylesheet, and ordered feature scripts assembled and served by `src/http/dashboard.rs`, redesigned per [DASHBOARD_REDESIGN_BRIEF.md](DASHBOARD_REDESIGN_BRIEF.md). This is a source audit. Check the dated verification entry below for the exact static and Rust checks; full visual browser QA remains outstanding.
 
-Persistent shell: scope selector (Personal memory plus a "Projects" group), Personal/Project badge, Refresh all, Sign out, and five destinations. Routes are URL fragments (`#/reviews/conflicts`), so refresh and back/forward keep the destination.
+Persistent shell: scope selector (Personal memory plus a "Projects" group), Personal/Project badge, theme switch, Refresh all, and seven destinations. Owner session starts automatically on the loopback UI. Routes are URL fragments (`#/reviews/conflicts`), so refresh and back/forward keep the destination.
 
 | Capability | Screen (route) | Handler | API |
 |---|---|---|---|
-| Owner login, session restore, sign out | Login, shell | form submit, startup, logout | `GET/POST/DELETE /session` |
+| Owner session bootstrap | Shell | startup | `GET /session`; expiring HttpOnly cookie and CSRF token |
 | Project list and scope selection | Shell | `loadProjects` | `GET /projects` |
 | Store metrics | Overview `#/overview` | `loadStats` | `GET /stats` |
 | Next-step links and queue counts | Overview, navigation | `renderPending` | derived from the list calls below |
@@ -89,3 +89,9 @@ Agent & chat screen: `GET /api/v1/chat/providers`, `POST /api/v1/chat`. Proposal
 Supersedes the combined screen above. `#/chat`: up to 20 in-memory conversations per page, each bound to its scope, with its own consent. `#/agents`: provider login status (`GET /api/v1/chat/providers`), browser sign-in started by the CLI (`POST /api/v1/chat/providers/{provider}/login`, one at a time, 5 minute limit), and MCP credentials. Account email and organization are not returned.
 
 Update 2026-12-02: chats are saved (ADR-024), superseding the in-memory note above. `GET /api/v1/chat/threads`, `GET`/`DELETE /api/v1/chat/threads/{id}`.
+
+## Modular refresh (2026-12-03)
+
+The page is assembled from seven view fragments under assets/dashboard/views/, document/shell wrappers, style.css, and seven ordered classic scripts under assets/dashboard/js/ (shared dashboard state remains in the core script environment). The Rust router embeds these files, serves same-origin CSS/JS routes, and removes inline-script permission from CSP. Styling uses shared semantic light/dark tokens and distinct navigation, page headings, metric groups, task cards, forms, and responsive layouts. Empty external-skill source metadata gets an inline accessible explanation before a request; external source and license claims must be verified and are never invented. API behavior and write confirmations remain unchanged.
+
+Windows evidence: cargo fmt --all -- --check, Clippy with -D warnings, and cargo test --workspace --locked (60 passed) succeeded; release build succeeded in target/codex-dashboard. HTTP smoke returned 200 for /, /health, the stylesheet, and all seven scripts, and confirmed all seven view sections and same-origin script CSP. Ordered scripts compiled together without binding collisions. The screenshot's audit-memori draft reproduced 400 request is invalid; its generated source URL, upstream revision, and license fields are empty, which violates the manifest contract. Browser visual review after the server update, mobile viewport, keyboard/focus, contrast, and assistive-technology checks remain NOT RUN.

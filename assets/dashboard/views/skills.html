@@ -1,0 +1,91 @@
+<!-- Skills -->
+<section class="view" data-view="skills" aria-labelledby="h-skills" hidden>
+  <div class="page-head">
+    <h2 id="h-skills" tabindex="-1">Skill</h2>
+    <p>Panduan teks untuk agent. Isinya hanya saran dan tidak pernah dijalankan.</p>
+  </div>
+  <nav class="subnav" aria-label="Bagian skill">
+    <a href="#/skills/library" data-tab="library">Pustaka Master Brain <span id="badge-starter" class="count"></span></a>
+    <a href="#/skills/imports" data-tab="imports">Impor luar <span id="badge-imports" class="count"></span></a>
+    <a href="#/skills/project" data-tab="project">Masukan &amp; pengecualian proyek</a>
+  </nav>
+
+  <div class="panel" data-panel="library">
+    <div class="panel-head">
+      <h3>Skill Master Brain</h3>
+      <input id="skill-filter" type="search" maxlength="128" placeholder="Cari skill" aria-label="Cari judul atau deskripsi skill">
+      <button id="refresh-skills" type="button">Muat ulang</button>
+    </div>
+    <details class="learn"><summary>Pelajari</summary><p class="help">15 skill teks bawaan awalnya nonaktif dan harus diaktifkan oleh pemilik. Paket terpasang dan yang bisa ditinjau tampil di bawah; 305 topik katalog hanyalah rencana, bukan skill terpasang.</p></details>
+    <p class="applies">Master Brain: dipakai bersama semua memori</p>
+    <div id="master-skills" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="imports">
+    <div class="panel-head">
+      <h3>Karantina skill luar</h3>
+      <button id="refresh-skill-imports" type="button">Muat ulang</button>
+    </div>
+    <p class="warning">Setiap paket tetap dikarantina sampai Anda memeriksa isinya dan mengonfirmasi lisensinya.</p>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Persetujuan lisensi tidak mengaktifkan paket: tinjauan, aktivasi, rollback, dan pencabutan adalah langkah terpisah.</p></details>
+    <p class="applies">Master Brain: dipakai bersama semua memori</p>
+    <details id="import-form" class="form-block">
+      <summary>Impor atau perbaiki manifest paket skill</summary>
+      <div class="body">
+        <p class="help">Tempel manifest JSON versi 1 untuk paket skill teks. LKE tidak mengambil URL sumber, tidak membongkar arsip, dan tidak menjalankan isi impor. Validasi tidak menyimpan apa pun; tahap karantina hanya membuat catatan karantina.</p>
+        <label class="field">Manifest JSON paket skill
+          <textarea id="skill-import-json" rows="10" placeholder="Tempel manifest JSON lengkap di sini. Maksimal 256 KiB." aria-describedby="import-hint skill-import-preview"></textarea>
+        </label>
+        <div class="bar">
+          <button id="validate-skill-import" type="button" class="primary">Validasi tanpa menyimpan</button>
+          <button id="stage-skill-import" type="button" disabled aria-describedby="import-hint">Masukkan ke karantina</button>
+          <button id="update-staged-import" type="button" disabled aria-describedby="import-hint">Perbarui versi karantina</button>
+          <button id="cancel-staged-import" type="button" disabled aria-describedby="import-hint">Batalkan koreksi</button>
+        </div>
+        <p id="import-hint" class="hint"></p>
+        <pre id="skill-import-preview" class="content" aria-label="Hasil validasi" role="status" aria-live="polite"></pre>
+      </div>
+    </details>
+    <div id="skill-imports" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="project">
+    <div class="panel-head">
+      <h3>Evaluasi dan pengecualian proyek</h3>
+      <button id="refresh-skill-evaluation" type="button">Muat ulang</button>
+    </div>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Jumlah hasil bersifat privat per proyek dan dikelompokkan menurut kategori tugas tetap. Masukan tidak menyimpan teks tugas mentah. Pengecualian berlaku untuk versi skill aktif yang persis, memerlukan referensi bukti proyek, dan tidak mengubah status Master atau proyek lain.</p></details>
+    <p class="applies" data-applies="scope"></p>
+    <details class="form-block">
+      <summary>Catat pengecualian proyek</summary>
+      <div class="body">
+        <p class="help">Versi skill terpilih berhenti dipakai hanya untuk proyek ini.</p>
+        <div class="fields">
+          <label class="field">Skill aktif <select id="skill-exception-skill"></select></label>
+          <label class="field">Referensi sumber memori yang sudah ada <input id="skill-exception-evidence" maxlength="512" placeholder="src/config.php#section"></label>
+          <label class="field wide">Alasan skill ini tidak berlaku <input id="skill-exception-reason" maxlength="1000" placeholder="Alasan khusus proyek"></label>
+        </div>
+        <div><button id="add-skill-exception" type="button" class="primary">Catat pengecualian</button></div>
+      </div>
+    </details>
+    <details class="form-block">
+      <summary>Uji pemilihan skill</summary>
+      <div class="body">
+        <p class="help">Lihat skill mana yang akan dipilih untuk sebuah tugas beserta alasannya. Tidak menyimpan apa pun.</p>
+        <div class="fields">
+          <label class="field wide">Deskripsi tugas <input id="route-task" maxlength="1000" placeholder="Contoh: perbaiki tes login yang gagal"></label>
+          <label class="field">Jenis tugas <select id="route-type">
+            <option value="">Tidak ditentukan</option><option value="implement">Implementasi</option><option value="review">Tinjauan</option>
+            <option value="debug">Debug</option><option value="design">Desain</option><option value="test">Tes</option><option value="plan">Rencana</option>
+          </select></label>
+        </div>
+        <div><button id="route-preview" type="button" class="primary">Uji pemilihan</button></div>
+        <div id="route-result" class="list" tabindex="-1"></div>
+      </div>
+    </details>
+    <h4>Masukan hasil</h4>
+    <div id="skill-evaluation" class="list" tabindex="-1"></div>
+    <h4>Pengecualian proyek</h4>
+    <div id="skill-exceptions" class="list" tabindex="-1"></div>
+  </div>
+</section>

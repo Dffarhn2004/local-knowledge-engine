@@ -1,0 +1,87 @@
+<!-- Reviews -->
+<section class="view" data-view="reviews" aria-labelledby="h-reviews" hidden>
+  <div class="page-head">
+    <h2 id="h-reviews" tabindex="-1">Tinjauan</h2>
+    <p>Konfirmasi draf, lalu setujui atau tolak usulan perubahan memori.</p>
+  </div>
+  <nav class="subnav" aria-label="Antrean tinjauan">
+    <a href="#/reviews/drafts" data-tab="drafts">Draf <span id="badge-drafts" class="count"></span></a>
+    <a href="#/reviews/conflicts" data-tab="conflicts">Konflik <span id="badge-conflicts" class="count"></span></a>
+    <a href="#/reviews/compactions" data-tab="compactions">Pemadatan <span id="badge-compactions" class="count"></span></a>
+    <a href="#/reviews/semantic" data-tab="semantic">Keputusan makna <span id="badge-semantic" class="count"></span></a>
+    <a href="#/reviews/similarity" data-tab="similarity">Mirip <span id="badge-similarity" class="count"></span></a>
+    <a href="#/reviews/merges" data-tab="merges">Duplikat &amp; batalkan <span id="badge-merges" class="count"></span></a>
+  </nav>
+
+  <div class="panel" data-panel="drafts">
+    <div class="panel-head">
+      <h3>Draf menunggu konfirmasi</h3>
+      <button id="refresh-drafts" type="button">Muat ulang</button>
+    </div>
+    <p class="hint">Draf tidak muncul di pencarian agent sampai Anda mengonfirmasinya. Baca isi dan buktinya dulu.</p>
+    <p class="applies" data-applies="scope"></p>
+    <div id="drafts" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="conflicts">
+    <div class="panel-head">
+      <h3>Antrean konflik</h3><span class="badge warn">Mengubah data</span>
+      <button id="refresh-conflicts" type="button">Muat ulang</button>
+    </div>
+    <p class="warning">Keputusan langsung diterapkan begitu tombol ditekan.</p>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Sebuah usulan bertentangan dengan pernyataan yang berlaku. Mempertahankan yang lama berarti mengonfirmasinya; menerima usulan membuat revisi baru yang dikonfirmasi pemilik.</p></details>
+    <p class="applies" data-applies="scope"></p>
+    <div id="conflicts" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="compactions">
+    <div class="panel-head">
+      <h3>Usulan pemadatan</h3><span class="badge info">Bisa dibatalkan</span>
+      <button id="refresh-compactions" type="button">Muat ulang</button>
+    </div>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Agent mengusulkan penulisan ulang satu memori agar lebih ringkas. Menyetujui membuat revisi baru dan menyimpan revisi lama untuk dibatalkan.</p></details>
+    <p class="applies" data-applies="scope"></p>
+    <div id="compactions" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="semantic">
+    <div class="panel-head">
+      <h3>Antrean keputusan makna</h3><span class="badge warn">Bisa mengubah data</span>
+      <button id="refresh-semantic-reviews" type="button">Muat ulang</button>
+    </div>
+    <p class="warning">Keputusan kontradiksi dan gabungan menulis ulang data; cadangan terverifikasi dibuat lebih dulu.</p>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Setiap tinjauan mengikat ID kandidat, revisi, bukti, teks keputusan, dan hash penjaga data usang. Kemiripan tidak pernah menggabungkan otomatis. Pertahankan keduanya tidak mengubah apa pun.</p></details>
+    <p class="applies" data-applies="scope"></p>
+    <div id="semantic-reviews" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="similarity">
+    <div class="panel-head">
+      <h3>Memori yang mirip</h3><span class="badge">Perkiraan · tidak mengubah memori</span>
+      <button id="refresh-similarities" type="button">Cari kandidat</button>
+    </div>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Saran ini berdasarkan kesamaan teks terbatas pada memori aktif. Ini bukan embedding, bukan penilaian makna, dan tidak menggabungkan otomatis. Buka tinjauan pemilik untuk mempertahankan keduanya, menandai kontradiksi, atau menulis gabungan beserta bukti.</p></details>
+    <p class="applies" data-applies="scope"></p>
+    <div id="similarities" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="merges">
+    <div class="panel-head">
+      <h3>Gabungkan duplikat persis</h3><span class="badge warn">Mengubah data</span>
+      <button id="refresh-merges" type="button">Cari duplikat</button>
+    </div>
+    <p class="warning">Penggabungan membuat cadangan penuh database yang terverifikasi dan snapshot untuk dibatalkan.</p>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Hanya memori aktif dengan tipe, judul, hash isi, dan kelas verifikasi yang identik yang ditawarkan. Master Brain tidak ikut.</p></details>
+    <p class="applies" data-applies="scope"></p>
+    <div id="merges" class="list" tabindex="-1"></div>
+  </div>
+  <div class="panel" data-panel="merges">
+    <div class="panel-head">
+      <h3>Batalkan penggabungan</h3><span class="badge info">Dijaga hash</span>
+      <button id="refresh-merge-undos" type="button">Muat ulang</button>
+    </div>
+    <p class="warning">Cadangan terverifikasi dibuat sebelum pemulihan.</p>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Pembatalan hanya diizinkan selama memori, revisi, bukti, sematan, dan relasi terkait belum berubah sejak digabung; bila sudah berubah, permintaan ditolak dengan aman.</p></details>
+    <div id="merge-undos" class="list" tabindex="-1"></div>
+  </div>
+</section>

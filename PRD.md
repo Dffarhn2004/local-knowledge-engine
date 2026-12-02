@@ -13,7 +13,7 @@ MUST be Rust-first, native compiled, local persistence, loopback-only by default
 ## 4. Requirements
 | ID | Priority | Behavior | Acceptance |
 |---|---|---|---|
-| FR-01 | P0 | Init local store, schema and owner token; serve/stop/doctor | Fresh install works without internet after build; second instance refuses or attaches safely |
+| FR-01 | P0 | Init local store and schema; serve/stop/doctor with automatic loopback owner session | Fresh install works without internet after build; dashboard needs no manually entered owner token; second instance refuses or attaches safely |
 | FR-02 | P0 | Register project UUID and normalized repo root; aliases for worktrees | Unregistered/ambiguous root fails closed; no implicit cross-project access |
 | FR-03 | P0 | Create typed nodes, revisions, edges and sources atomically | Foreign keys, uniqueness and scope invariants survive rollback |
 | FR-04 | P0 | Exact dedup and revision CAS, idempotent writes | Retries do not duplicate or overwrite newer versions |

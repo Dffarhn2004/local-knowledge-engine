@@ -1,7 +1,7 @@
 use super::db::{
-    audit, check_idempotency_quota, check_quota, constant_time_equal, ensure_agent_grant_tx,
-    idempotency_replay, idempotency_store, now, open, safe_evidence_ref, sensitive, sha,
-    validate_idempotency_key, validate_session_actor_scope,
+    audit, check_idempotency_quota, check_quota, ensure_agent_grant_tx, idempotency_replay,
+    idempotency_store, now, open, safe_evidence_ref, sensitive, sha, validate_idempotency_key,
+    validate_session_actor_scope,
 };
 use super::retrieval::upsert_embedding_for_memory;
 use super::types::*;
@@ -268,50 +268,23 @@ pub fn memory_details(
     })
 }
 
-pub fn review(
-    p: &DataPaths,
-    scope: &str,
-    id: &str,
-    revision: i64,
-    owner_token: &str,
-) -> Result<Memory, LkeError> {
-    review_inner(p, scope, id, revision, Some(owner_token))
-}
-
 pub fn review_after_dashboard_auth(
     p: &DataPaths,
     scope: &str,
     id: &str,
     revision: i64,
 ) -> Result<Memory, LkeError> {
-    review_inner(p, scope, id, revision, None)
+    review_as_owner(p, scope, id, revision)
 }
 
-pub(crate) fn review_inner(
+pub fn review_as_owner(
     p: &DataPaths,
     scope: &str,
     id: &str,
     revision: i64,
-    owner_token: Option<&str>,
 ) -> Result<Memory, LkeError> {
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if let Some(owner_token) = owner_token {
-        let stored: Option<String> = t
-            .query_row(
-                "SELECT value FROM metadata WHERE key='owner_token_sha256'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let supplied = sha(owner_token.as_bytes());
-        if !stored
-            .as_deref()
-            .is_some_and(|value| constant_time_equal(value.as_bytes(), supplied.as_bytes()))
-        {
-            return Err(LkeError::Input("owner token is invalid".into()));
-        }
-    }
     let current: Option<(i64, String)> = t
         .query_row(
             "SELECT revision,state FROM node_revisions WHERE scope_id=?1 AND node_id=?2 AND is_current=1",

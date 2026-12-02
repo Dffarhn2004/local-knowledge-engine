@@ -25,8 +25,8 @@ Use this map to resume work without rediscovering the repository structure.
 | Migration SQL | migrations/*.sql | ordered, checksummed schema changes; current latest is v18 |
 | Capture hooks | src/capture/, adapters/ | opt-in Cursor/Codex/Claude bridges; never reads transcripts |
 | MCP transport | src/mcp/ | loopback HTTP, tool schemas, auth/grants, bounded responses |
-| Owner dashboard HTTP | src/http/ | router, owner login, API authorization, CSRF and scope-protected handlers |
-| Dashboard UI | assets/dashboard.html | embedded UI with five fragment-routed destinations (Overview, Knowledge, Reviews, Skills, Maintenance); see DASHBOARD_FEATURE_MAP.md |
+| Owner dashboard HTTP | src/http/ | router, automatic loopback browser session, API authorization, CSRF and scope-protected handlers |
+| Dashboard UI | `assets/dashboard/` and `src/http/dashboard.rs` | embedded page assembled from seven view fragments; local CSS and ordered feature scripts are served through same-origin routes; see DASHBOARD_FEATURE_MAP.md |
 | Optional embeddings encoder | src/retrieval/embedding.rs | local hashed_ngram pack format; no network download |
 | Skill parsing and interchange | src/agent_skill.rs | Agent Skills folder validation, bounded resources, manifest conversion |
 | Routing evaluation | src/routing_eval.rs, scripts/benchmark-routing.ps1 | offline fixture evaluation and Windows measurement script |

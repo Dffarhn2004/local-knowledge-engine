@@ -48,9 +48,6 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         Some("init") => {
             let r = storage::init(&paths::DataPaths::resolve()?)?;
             println!("initialized {}", r.db.display());
-            if let Some(t) = r.token {
-                println!("owner token (shown once): {t}");
-            }
             Ok(())
         }
         Some("doctor") => {
@@ -1113,19 +1110,11 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 let revision = arg(&mut a, "revision")?
                     .parse::<i64>()
                     .map_err(|_| error::LkeError::Input("revision must be integer".into()))?;
-                let mut token = Vec::new();
-                std::io::stdin().lock().take(1025).read_to_end(&mut token)?;
-                if token.len() > 1024 {
-                    return Err(error::LkeError::Input("owner token too long".into()));
-                }
-                let token = std::str::from_utf8(&token)
-                    .map_err(|_| error::LkeError::Input("owner token must be UTF-8".into()))?;
-                let m = storage::review(
+                let m = storage::review_as_owner(
                     &paths::DataPaths::resolve()?,
                     &scope,
                     &id,
                     revision,
-                    token.trim(),
                 )?;
                 println!("reviewed {} revision {} is active", m.id, m.revision);
                 Ok(())

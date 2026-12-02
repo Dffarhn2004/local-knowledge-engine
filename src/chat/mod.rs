@@ -1,4 +1,4 @@
-//! Owner-initiated chat through a locally installed agent CLI (ADR-023).
+//! Owner-initiated dashboard chat through the locally installed Codex CLI (ADR-026).
 //!
 //! The CLI uses the owner's own subscription login; LKE never reads or stores it. The agent gets
 //! no tools: LKE puts a bounded, single-scope excerpt into the prompt and receives text back.
@@ -93,16 +93,14 @@ Skills are global (Master Brain). The only per-project setting is an exception t
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
-    Claude,
     Codex,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 2] = [Provider::Claude, Provider::Codex];
+    pub const ALL: [Provider; 1] = [Provider::Codex];
 
     pub fn id(self) -> &'static str {
         match self {
-            Self::Claude => "claude",
             Self::Codex => "codex",
         }
     }
@@ -163,7 +161,6 @@ impl From<LkeError> for ChatError {
 /// Native executables only: script shims would route arguments through a command interpreter.
 pub fn locate(provider: Provider) -> Option<PathBuf> {
     let override_name = match provider {
-        Provider::Claude => "LKE_CLAUDE_BIN",
         Provider::Codex => "LKE_CODEX_BIN",
     };
     if let Some(path) = std::env::var_os(override_name) {
@@ -177,7 +174,7 @@ pub fn locate(provider: Provider) -> Option<PathBuf> {
             .map(|directory| directory.join(&file))
             .find(|candidate| candidate.is_file())
     });
-    if on_path.is_some() || provider != Provider::Codex {
+    if on_path.is_some() {
         return on_path;
     }
     // The Codex desktop app ships its CLI in a versioned folder that is not on PATH.
@@ -192,23 +189,6 @@ pub fn locate(provider: Provider) -> Option<PathBuf> {
 
 fn arguments(provider: Provider) -> Vec<String> {
     let fixed: &[&str] = match provider {
-        Provider::Claude => &[
-            "-p",
-            "--safe-mode",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--setting-sources",
-            "",
-            "--disable-slash-commands",
-            "--no-session-persistence",
-            "--permission-mode",
-            "dontAsk",
-            "--output-format",
-            "json",
-            "--system-prompt",
-            "Follow the instructions in the user message exactly.",
-        ],
         Provider::Codex => &[
             "exec",
             "--skip-git-repo-check",
@@ -277,17 +257,6 @@ pub struct ProviderStatus {
     pub plan: Option<String>,
 }
 
-fn parse_claude_status(stdout: &str) -> (bool, bool, Option<String>) {
-    let value: Value = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
-    let logged_in = value["loggedIn"].as_bool() == Some(true);
-    let subscription = logged_in && value["authMethod"] == "claude.ai";
-    let plan = value["subscriptionType"]
-        .as_str()
-        .filter(|plan| plan.len() <= 32)
-        .map(str::to_string);
-    (logged_in, subscription, plan)
-}
-
 fn parse_codex_status(success: bool, output: &str) -> (bool, bool, Option<String>) {
     let logged_in = success && output.contains("Logged in");
     let subscription = logged_in && output.contains("Logged in using ChatGPT");
@@ -309,7 +278,6 @@ pub async fn status(provider: Provider) -> ProviderStatus {
     result.available = true;
     let mut command = agent_command(&binary);
     match provider {
-        Provider::Claude => command.args(["auth", "status", "--json"]),
         Provider::Codex => command.args(["login", "status"]),
     };
     command.stdin(Stdio::null());
@@ -319,16 +287,12 @@ pub async fn status(provider: Provider) -> ProviderStatus {
     let limit = MAX_STATUS_BYTES as usize;
     let mut text =
         String::from_utf8_lossy(&output.stdout[..output.stdout.len().min(limit)]).into_owned();
-    (result.logged_in, result.subscription, result.plan) = match provider {
-        Provider::Claude => parse_claude_status(&text),
-        Provider::Codex => {
-            // Codex reports its status on standard error.
-            text.push_str(&String::from_utf8_lossy(
-                &output.stderr[..output.stderr.len().min(limit)],
-            ));
-            parse_codex_status(output.status.success(), &text)
-        }
-    };
+    // Codex reports its status on standard error.
+    text.push_str(&String::from_utf8_lossy(
+        &output.stderr[..output.stderr.len().min(limit)],
+    ));
+    (result.logged_in, result.subscription, result.plan) =
+        parse_codex_status(output.status.success(), &text);
     result
 }
 
@@ -341,7 +305,6 @@ pub async fn start_login(provider: Provider) -> Result<tokio::process::Child, Ch
     let binary = locate(provider).ok_or(ChatError::Unavailable)?;
     let mut command = agent_command(&binary);
     match provider {
-        Provider::Claude => command.args(["auth", "login", "--claudeai"]),
         Provider::Codex => command.arg("login"),
     };
     command
@@ -412,21 +375,7 @@ async fn run_agent(
     let stdout = tokio::time::timeout(AGENT_TIMEOUT, exchange)
         .await
         .map_err(|_| ChatError::Timeout)??;
-    match provider {
-        Provider::Claude => parse_claude(&stdout),
-        Provider::Codex => parse_codex(&stdout),
-    }
-}
-
-fn parse_claude(stdout: &str) -> Result<String, ChatError> {
-    let value: Value = serde_json::from_str(stdout.trim()).map_err(|_| ChatError::Failed)?;
-    if value["is_error"].as_bool() != Some(false) {
-        return Err(ChatError::Failed);
-    }
-    value["result"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or(ChatError::Failed)
+    parse_codex(&stdout)
 }
 
 /// Rejects the whole answer if Codex reports any activity other than messages and reasoning.
@@ -685,7 +634,7 @@ mod tests {
     fn request(scope: &str, consent: bool, allow_personal: bool) -> ChatRequest {
         ChatRequest {
             scope_id: scope.into(),
-            provider: "claude".into(),
+            provider: "codex".into(),
             message: "hello".into(),
             thread_id: None,
             consent,
@@ -725,15 +674,10 @@ mod tests {
     }
 
     #[test]
-    fn only_subscription_logins_are_accepted() {
-        let claude = r#"{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro"}"#;
-        assert_eq!(
-            parse_claude_status(claude),
-            (true, true, Some("pro".into()))
-        );
-        let key = r#"{"loggedIn":true,"authMethod":"api_key"}"#;
-        assert_eq!(parse_claude_status(key), (true, false, None));
-        assert_eq!(parse_claude_status("garbage"), (false, false, None));
+    fn dashboard_assistant_is_codex_only_and_requires_subscription_login() {
+        assert_eq!(Provider::ALL.map(Provider::id), ["codex"]);
+        assert_eq!(parse_provider("claude"), None);
+        assert_eq!(parse_provider("codex"), Some(Provider::Codex));
         assert!(parse_codex_status(true, "Logged in using ChatGPT").1);
         assert!(!parse_codex_status(true, "Logged in using an API key").1);
         assert!(!parse_codex_status(false, "Not logged in").0);
@@ -759,12 +703,6 @@ mod tests {
 
     #[test]
     fn restrictions_and_billing_variables_are_fixed() {
-        let claude = arguments(Provider::Claude);
-        assert!(
-            claude
-                .windows(2)
-                .any(|w| w[0] == "--tools" && w[1].is_empty())
-        );
         let codex = arguments(Provider::Codex);
         assert!(
             codex

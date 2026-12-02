@@ -943,8 +943,7 @@ fn master_read_grant_is_owner_issued_read_only_and_removable() {
 #[test]
 fn graph_neighbors_are_scoped_depth_bounded_and_hide_drafts() {
     let p = fixture("graph-neighbors");
-    let initialized = init(&p).expect("init");
-    let owner = initialized.token.expect("owner token");
+    init(&p).expect("init");
     let project_root = p.root.join("graph-project");
     std::fs::create_dir_all(&project_root).expect("project directory");
     let project = project(&p, project_root.to_str().expect("utf-8"), Some("graph"))
@@ -966,7 +965,7 @@ fn graph_neighbors_are_scoped_depth_bounded_and_hide_drafts() {
     let beta = create("graph.beta", "graph-beta");
     let gamma = create("graph.gamma", "graph-gamma");
     for node in [&alpha, &beta, &gamma] {
-        review(&p, &project.scope, &node.id, node.revision, &owner)
+        review_after_dashboard_auth(&p, &project.scope, &node.id, node.revision)
             .expect("activate graph fixture");
     }
     relate(
@@ -1227,10 +1226,25 @@ fn session_scope_revocation_and_secret_summaries_are_rejected() {
 #[test]
 fn init_seeds_master_once_and_owner_review_activates_scoped_memory() {
     let p = fixture("seed");
-    let first = init(&p).expect("init");
-    let token = first.token.expect("one-time owner token");
-    let second = init(&p).expect("idempotent init");
-    assert!(second.token.is_none());
+    init(&p).expect("init");
+    open(&p.database())
+        .expect("open database")
+        .execute(
+            "INSERT INTO metadata(key,value) VALUES('owner_token_sha256','legacy-hash')",
+            [],
+        )
+        .expect("insert legacy owner-token verifier");
+    init(&p).expect("idempotent init");
+    let connection = open(&p.database()).expect("database");
+    let owner_token_count: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM metadata WHERE key='owner_token_sha256'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("no legacy owner token");
+    assert_eq!(owner_token_count, 0);
+    drop(connection);
     assert_eq!(master_counts(&p).expect("counts"), (305, 15, 15, 0));
     assert!(
         master_search(&p, "visual hierarchy")
@@ -1250,7 +1264,8 @@ fn init_seeds_master_once_and_owner_review_activates_scoped_memory() {
     };
     let created = write(&p, input).expect("write");
     assert_eq!(created.state, "draft");
-    let active = review(&p, &created.scope, &created.id, created.revision, &token).expect("review");
+    let active = review_after_dashboard_auth(&p, &created.scope, &created.id, created.revision)
+        .expect("review");
     assert_eq!(active.state, "active");
     assert_eq!(
         search(&p, "personal", "Midtrans", false, 8)

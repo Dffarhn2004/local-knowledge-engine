@@ -34,17 +34,20 @@ Read-only manifest validation, quarantine staging, content inspection, version c
 
 Local embedding model status and lifecycle, resource policy probe, owner-triggered maintenance jobs and cancellation, retention preview/apply, scope-purge preview/apply, and audit activity.
 
-The dashboard is an owner control surface, not an agent-facing workspace. The owner token login, scoped project selector, explicit confirmations, hash/CAS checks, verified-backup notices, and audit visibility are part of the product behavior.
+The dashboard is an owner control surface, not an agent-facing workspace. The owner session is created automatically on the loopback UI; scoped project selection, explicit confirmations, hash/CAS checks, verified-backup notices, and audit visibility remain part of the product behavior.
 
 ## Proposed information architecture
 
-Use a small persistent navigation with five destinations. Show one destination at a time; do not keep every workflow expanded in one scrolling page.
+Use a small persistent navigation with seven destinations, reflecting the later chat and MCP-agent screens. Show one destination at a time; do not keep every workflow expanded in one scrolling page.
 
 1. **Overview** — a concise status summary, selected scope, and clear links to the main tasks. Keep only the most useful four or five metrics prominent. Put technical counts such as edge count and database bytes in a quieter secondary area.
 2. **Knowledge** — graph explorer and the selected node inspector. Keep search, pagination, and scope visible. Present evidence, revision history, pin state, and draft review in the inspector rather than as unrelated page-wide panels.
 3. **Reviews** — conflict queue, similarity candidates, semantic review queue, compaction proposals, exact-duplicate merges, and available undo actions. Clearly label what is heuristic, what changes data, and what remains reversible.
 4. **Skills** — Master Brain packs and skills, original starter-pack approval, external quarantine/import lifecycle, project outcome feedback, and project exceptions. Separate owner review from activation and routing status.
 5. **Maintenance** — embedding model controls, resource policy and jobs, retention, scope purge, and audit activity. Keep destructive or storage-impacting actions visually distinct and behind the existing preview/confirmation sequence.
+
+6. **Chat** -- saved, scope-bound Codex conversations with explicit consent and owner-confirmed proposals.
+7. **Agents** -- Codex subscription-login status and scoped MCP credential management. Credentials remain displayed only once.
 
 Keep the project selector and sign-out action in the persistent shell. Personal memory should be named plainly and must remain visually distinct from project scopes. Avoid adding Settings or Agent-management controls unless the backend already exposes the required behavior.
 
@@ -74,7 +77,7 @@ Keep the project selector and sign-out action in the persistent shell. Personal 
 
 1. Inspect all dashboard markup, handlers, API calls, and current project CSS. Produce a feature-to-destination map using the inventory above; record any backend capability that is not currently represented.
 2. Introduce the persistent shell, navigation, destination containers, active/selected state, and a concise overview. Preserve existing DOM IDs or update every corresponding handler in the same change.
-3. Move existing panels into the five destinations without changing their API contract. Verify every operation remains reachable before adding new visual treatments.
+3. Move existing panels into the seven destinations without changing their API contract. Verify every operation remains reachable before adding new visual treatments.
 4. Reduce density within Skills and Reviews using compact cards, progressive disclosure, and clear action grouping. Keep safety explanations adjacent to the action they govern.
 5. Refine responsive layouts, keyboard flow, focus management, accessibility announcements, and empty/error/loading states.
 6. Update the dashboard source map and progress notes. Run repository gates only when the owner has entered the verification phase; perform browser visual QA with synthetic data and never use real project data for destructive-flow checks.

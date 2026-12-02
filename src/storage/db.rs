@@ -503,12 +503,3 @@ pub(crate) fn idempotency_store<T: Serialize>(
     )?;
     Ok(())
 }
-
-pub(crate) fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
-    left.len() == right.len()
-        && left
-            .iter()
-            .zip(right)
-            .fold(0_u8, |diff, (a, b)| diff | (a ^ b))
-            == 0
-}

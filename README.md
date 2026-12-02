@@ -12,6 +12,7 @@ This is an active development branch, not a production release. Work continues o
 - Personal and project scopes, registered worktrees, agent credentials and per-scope grants.
 - Evidence-backed memory revisions, search, bounded graph traversal, sessions, checkpoints, and handovers.
 - Authenticated loopback MCP and an embedded owner dashboard.
+- The dashboard's built-in assistant uses Codex only. Claude Code, Cursor, and other compatible coding clients connect separately as scoped MCP clients.
 - Conflict review, owner pins, scoped feedback, bounded compaction with CAS undo, owner-triggered retention, redacted audit activity, and hash-bound scope purge with a verified backup.
 - Owner-triggered exact-duplicate graph merge for Personal/Project scopes, with a hash-bound preview, verified pre-merge backup, evidence/edge/pin transfer, and old-ID redirects.
 - Versioned portable JSON graph export/import for Personal/Project scopes, with schema and content-hash validation, a dry-run, collision checks, a verified pre-import backup, and no executable payload.
@@ -38,7 +39,7 @@ cargo run --locked -- doctor
 cargo run --locked -- serve
 ```
 
-The first `init` prints the owner token once. Keep it private. The local dashboard and MCP endpoint bind to loopback; the dashboard is at [http://127.0.0.1:7890/](http://127.0.0.1:7890/).
+`lke init` prepares the local store without issuing an owner token. Open the dashboard at [http://127.0.0.1:7890/](http://127.0.0.1:7890/) while `lke serve` is running; it creates a browser session automatically on loopback. MCP coding agents still use separate scoped credentials.
 
 Register a project before granting an agent access:
 

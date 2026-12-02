@@ -1,0 +1,105 @@
+<!-- Maintenance -->
+<section class="view" data-view="maintenance" aria-labelledby="h-maintenance" hidden>
+  <div class="page-head">
+    <h2 id="h-maintenance" tabindex="-1">Perawatan</h2>
+    <p>Jalankan perawatan, bersihkan data lama setelah pratinjau, dan cek aktivitas.</p>
+  </div>
+  <nav class="subnav" aria-label="Bagian perawatan">
+    <a href="#/maintenance/jobs" data-tab="jobs">Tugas</a>
+    <a href="#/maintenance/model" data-tab="model">Model embedding</a>
+    <a href="#/maintenance/retention" data-tab="retention">Retensi</a>
+    <a href="#/maintenance/purge" data-tab="purge">Hapus data</a>
+    <a href="#/maintenance/backup" data-tab="backup">Backup &amp; kuota</a>
+    <a href="#/maintenance/audit" data-tab="audit">Riwayat aktivitas</a>
+  </nav>
+
+  <div class="panel" data-panel="jobs">
+    <div class="panel-head">
+      <h3>Tugas perawatan</h3>
+      <button id="refresh-maintenance-jobs" type="button">Muat ulang</button>
+    </div>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Hanya dijalankan oleh pemilik, tanpa layanan latar belakang. Tugas berat ditunda saat memakai baterai, memori rendah, beban tinggi, atau database sibuk, kecuali Anda menyalakan override sekali pakai.</p></details>
+    <p class="applies" data-applies="scope"></p>
+    <div class="bar">
+      <label for="maintenance-kind">Jenis tugas</label>
+      <select id="maintenance-kind">
+        <option value="inventory">Inventaris</option>
+        <option value="noop_probe">Uji coba (tanpa perubahan)</option>
+        <option value="retention_apply">Terapkan retensi (menghapus data)</option>
+      </select>
+      <button id="create-maintenance-job" type="button" class="primary">Antrekan tugas</button>
+    </div>
+    <p id="maintenance-retention-note" class="hint" hidden></p>
+    <details class="form-block">
+      <summary id="override-summary">Override sumber daya (mati)</summary>
+      <div class="body">
+        <label class="check"><input id="maintenance-override" type="checkbox"> Override sekali pakai (berlaku untuk tugas yang diantrekan dan dijalankan selama dicentang)</label>
+        <div><button id="probe-resources" type="button">Periksa sumber daya</button></div>
+        <pre id="maintenance-policy" class="content" aria-label="Hasil pemeriksaan sumber daya"></pre>
+      </div>
+    </details>
+    <div id="maintenance-jobs" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="model">
+    <div class="panel-head">
+      <h3>Model embedding lokal</h3>
+      <button id="refresh-models" type="button">Muat ulang</button>
+    </div>
+    <details class="learn"><summary>Pelajari</summary><p class="help">Pencarian hibrida offline yang opsional. Paket dipasang dari folder lokal saja; LKE tidak pernah mengunduh model. Pencarian leksikal dipakai bila tidak ada model aktif. Tray, pendaftaran startup, dan peringkas inferensi ditunda untuk v1.</p></details>
+    <p class="applies">Berlaku untuk seluruh penyimpanan lokal</p>
+    <div id="models" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel danger-zone" data-panel="retention">
+    <div class="panel-head">
+      <h3>Pembersihan retensi</h3><span class="badge bad">Permanen setelah diterapkan</span>
+      <button id="refresh-retention" type="button">Muat ulang</button>
+    </div>
+    <p class="warning">Menghapus revisi lama yang sudah digantikan pada memori pribadi dan proyek. Riwayat terbaru disimpan, fakta yang disematkan atau dirujuk dilewati, dan cadangan database terverifikasi dibuat lebih dulu. Master Brain tidak ikut. Pratinjau tidak menghapus apa pun.</p>
+    <p class="applies" data-applies="scope"></p>
+    <div class="bar">
+      <label class="check">Lebih lama dari (hari) <input id="retention-days" type="number" min="30" max="3650" value="365"></label>
+      <label class="check">Simpan revisi <input id="retention-keep" type="number" min="1" max="50" value="5"></label>
+      <button id="retention-preview" type="button" class="primary">Pratinjau pembersihan</button>
+    </div>
+    <div id="retention" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel danger-zone" data-panel="purge">
+    <div class="panel-head">
+      <h3>Hapus data memori terpilih</h3><span class="badge bad">Permanen</span>
+    </div>
+    <p class="warning">Menghapus permanen fakta, bukti, relasi, masukan, konflik, sesi tersimpan, serah terima, rencana perawatan, dan catatan audit pada memori terpilih. Pendaftaran proyek dan izin agent tetap ada. Cadangan penuh database dibuat lebih dulu; cadangan itu masih berisi data ini dan harus dihapus terpisah saat masa simpannya habis.</p>
+    <p class="applies" data-applies="scope"></p>
+    <div><button id="purge-preview" type="button">Pratinjau penghapusan</button></div>
+    <div id="purge-preview-result" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="backup">
+    <div class="panel-head">
+      <h3>Backup</h3>
+      <button id="refresh-backups" type="button">Muat ulang</button>
+      <button id="create-backup" type="button" class="primary">Buat backup</button>
+    </div>
+    <p class="hint">Backup berisi seluruh database, termasuk data semua proyek. Untuk memeriksa hasil pulihan, jalankan <code>lke restore &lt;file&gt;</code>: salinannya dibuat di folder scratch dan database aktif tidak diganti.</p>
+    <div id="backup-list" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="backup">
+    <div class="panel-head"><h3>Kuota penyimpanan</h3></div>
+    <p class="hint">Batas saat ini tetap di dalam program dan belum bisa diubah dari dashboard.</p>
+    <p class="applies" data-applies="scope"></p>
+    <div id="quota" class="list" tabindex="-1"></div>
+  </div>
+
+  <div class="panel" data-panel="audit">
+    <div class="panel-head">
+      <h3>Aktivitas terbaru</h3>
+      <button id="refresh-audit" type="button">Muat ulang</button>
+    </div>
+    <p class="hint">Menampilkan aksi dan ID objek terbaru. Metadata audit disembunyikan agar isi sensitif tidak tampil.</p>
+    <p class="applies">Semua memori</p>
+    <div id="audit-events" class="list" tabindex="-1"></div>
+  </div>
+</section>

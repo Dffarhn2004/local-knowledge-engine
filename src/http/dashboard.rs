@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -21,6 +21,19 @@ use std::{
 const HOST: &str = "127.0.0.1:7890";
 const ORIGIN: &str = "http://127.0.0.1:7890";
 const SESSION_TTL: Duration = Duration::from_secs(1800);
+const DASHBOARD_HTML: &str = concat!(
+    include_str!("../../assets/dashboard/document-start.html"),
+    include_str!("../../assets/dashboard/shell.html"),
+    include_str!("../../assets/dashboard/app-start.html"),
+    include_str!("../../assets/dashboard/views/overview.html"),
+    include_str!("../../assets/dashboard/views/knowledge.html"),
+    include_str!("../../assets/dashboard/views/reviews.html"),
+    include_str!("../../assets/dashboard/views/skills.html"),
+    include_str!("../../assets/dashboard/views/chat.html"),
+    include_str!("../../assets/dashboard/views/agents.html"),
+    include_str!("../../assets/dashboard/views/maintenance.html"),
+    include_str!("../../assets/dashboard/app-end.html"),
+);
 
 #[derive(Clone)]
 struct StateData {
@@ -34,17 +47,11 @@ struct StateData {
 #[derive(Default)]
 struct Sessions {
     values: HashMap<String, OwnerSession>,
-    attempts: VecDeque<Instant>,
 }
 struct OwnerSession {
     csrf: String,
     csrf_hash: String,
     expires: Instant,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Login {
-    token: String,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -266,8 +273,28 @@ struct AgentSkillsInput {
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/assets/dashboard/style.css", get(dashboard_css))
+        .route("/assets/dashboard/js/core.js", get(dashboard_core_js))
+        .route(
+            "/assets/dashboard/js/knowledge.js",
+            get(dashboard_knowledge_js),
+        )
+        .route(
+            "/assets/dashboard/js/agents-chat.js",
+            get(dashboard_agents_chat_js),
+        )
+        .route("/assets/dashboard/js/reviews.js", get(dashboard_reviews_js))
+        .route("/assets/dashboard/js/skills.js", get(dashboard_skills_js))
+        .route(
+            "/assets/dashboard/js/maintenance.js",
+            get(dashboard_maintenance_js),
+        )
+        .route(
+            "/assets/dashboard/js/bootstrap.js",
+            get(dashboard_bootstrap_js),
+        )
         .route("/health", get(health))
-        .route("/api/v1/session", get(session).post(login).delete(logout))
+        .route("/api/v1/session", get(session))
         .route("/api/v1/projects", get(projects).post(register_project))
         .route("/api/v1/stats", get(stats))
         .route("/api/v1/audit", get(audit_events))
@@ -468,6 +495,9 @@ fn browser_ok(h: &HeaderMap) -> bool {
         && h.get(header::ORIGIN)
             .and_then(|v| v.to_str().ok())
             .is_none_or(|v| v == ORIGIN)
+        && h.get("sec-fetch-site")
+            .and_then(|v| v.to_str().ok())
+            .is_none_or(|v| v != "cross-site")
 }
 async fn index(h: HeaderMap) -> Response {
     if !browser_ok(&h) {
@@ -477,8 +507,82 @@ async fn index(h: HeaderMap) -> Response {
         (header::CONTENT_TYPE,"text/html; charset=utf-8"),
         (header::CACHE_CONTROL,"no-store"),
         (header::X_CONTENT_TYPE_OPTIONS,"nosniff"),
-        (header::CONTENT_SECURITY_POLICY,"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
-    ], include_str!("../../assets/dashboard.html")).into_response()
+        (header::CONTENT_SECURITY_POLICY,"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
+    ], DASHBOARD_HTML).into_response()
+}
+fn dashboard_asset(h: HeaderMap, content_type: &'static str, body: &'static str) -> Response {
+    if !browser_ok(&h) {
+        return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed");
+    }
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            ),
+        ],
+        body,
+    )
+        .into_response()
+}
+async fn dashboard_css(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/css; charset=utf-8",
+        include_str!("../../assets/dashboard/style.css"),
+    )
+}
+async fn dashboard_core_js(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/javascript; charset=utf-8",
+        include_str!("../../assets/dashboard/js/core.js"),
+    )
+}
+async fn dashboard_knowledge_js(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/javascript; charset=utf-8",
+        include_str!("../../assets/dashboard/js/knowledge.js"),
+    )
+}
+async fn dashboard_agents_chat_js(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/javascript; charset=utf-8",
+        include_str!("../../assets/dashboard/js/agents-chat.js"),
+    )
+}
+async fn dashboard_reviews_js(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/javascript; charset=utf-8",
+        include_str!("../../assets/dashboard/js/reviews.js"),
+    )
+}
+async fn dashboard_skills_js(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/javascript; charset=utf-8",
+        include_str!("../../assets/dashboard/js/skills.js"),
+    )
+}
+async fn dashboard_maintenance_js(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/javascript; charset=utf-8",
+        include_str!("../../assets/dashboard/js/maintenance.js"),
+    )
+}
+async fn dashboard_bootstrap_js(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "text/javascript; charset=utf-8",
+        include_str!("../../assets/dashboard/js/bootstrap.js"),
+    )
 }
 async fn health(h: HeaderMap) -> Response {
     if !browser_ok(&h) {
@@ -536,50 +640,27 @@ fn random_hex() -> Result<String, ()> {
     getrandom::getrandom(&mut b).map_err(|_| ())?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
-async fn login(State(s): State<StateData>, h: HeaderMap, Json(input): Json<Login>) -> Response {
+async fn session(State(s): State<StateData>, h: HeaderMap) -> Response {
     if !browser_ok(&h) {
         return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed");
     }
-    {
-        let mut sessions = match s.sessions.lock() {
-            Ok(v) => v,
-            Err(_) => return err500(),
-        };
-        let now = Instant::now();
-        while sessions
-            .attempts
-            .front()
-            .is_some_and(|v| now.duration_since(*v) >= Duration::from_secs(60))
-        {
-            sessions.attempts.pop_front();
+    match auth(&s, &h, false) {
+        Ok(key) => {
+            let sessions = match s.sessions.lock() {
+                Ok(v) => v,
+                Err(_) => return err500(),
+            };
+            if let Some(existing) = sessions.values.get(&key) {
+                return session_data_response(&existing.csrf);
+            }
         }
-        if sessions.attempts.len() >= 5 {
-            return err(
-                StatusCode::TOO_MANY_REQUESTS,
-                "RATE_LIMITED",
-                "too many login attempts",
-            );
-        }
-        sessions.attempts.push_back(now);
+        Err(StatusCode::UNAUTHORIZED) => {}
+        Err(status) => return status_error(status),
     }
-    if input.token.is_empty() || input.token.len() > 1024 {
-        return err(
-            StatusCode::UNAUTHORIZED,
-            "UNAUTHENTICATED",
-            "owner login required",
-        );
-    }
-    match storage::owner_token_matches(&s.paths, &input.token) {
-        Ok(true) => {}
-        Ok(false) => {
-            return err(
-                StatusCode::UNAUTHORIZED,
-                "UNAUTHENTICATED",
-                "owner login required",
-            );
-        }
-        Err(_) => return err500(),
-    }
+    create_session(&s)
+}
+
+fn create_session(s: &StateData) -> Response {
     let token = match random_hex() {
         Ok(v) => v,
         Err(()) => return err500(),
@@ -613,7 +694,11 @@ async fn login(State(s): State<StateData>, h: HeaderMap, Json(input): Json<Login
         },
     );
     drop(sessions);
-    let mut r=Json(json!({"data":{"authenticated":true,"csrf_token":csrf,"expires_in_seconds":SESSION_TTL.as_secs()}})).into_response();
+    session_response(&token, &csrf)
+}
+
+fn session_response(token: &str, csrf: &str) -> Response {
+    let mut r = session_data_response(csrf);
     let cookie = match HeaderValue::from_str(&format!(
         "lke_owner={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
         SESSION_TTL.as_secs()
@@ -626,34 +711,19 @@ async fn login(State(s): State<StateData>, h: HeaderMap, Json(input): Json<Login
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
-async fn session(State(s): State<StateData>, h: HeaderMap) -> Response {
-    let key = match auth(&s, &h, false) {
-        Ok(v) => v,
-        Err(v) => return status_error(v),
-    };
-    let values = match s.sessions.lock() {
-        Ok(v) => v,
-        Err(_) => return err500(),
-    };
-    match values.values.get(&key){Some(v)=>Json(json!({"data":{"authenticated":true,"csrf_token":v.csrf,"expires_in_seconds":SESSION_TTL.as_secs()}})).into_response(),None=>status_error(StatusCode::UNAUTHORIZED)}
-}
-async fn logout(State(s): State<StateData>, h: HeaderMap) -> Response {
-    let key = match auth(&s, &h, true) {
-        Ok(v) => v,
-        Err(v) => return status_error(v),
-    };
-    let mut values = match s.sessions.lock() {
-        Ok(v) => v,
-        Err(_) => return err500(),
-    };
-    values.values.remove(&key);
-    drop(values);
-    let mut r = Json(json!({"data":{"authenticated":false}})).into_response();
-    r.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_static("lke_owner=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"),
-    );
-    r
+fn session_data_response(csrf: &str) -> Response {
+    let mut response = Json(json!({
+        "data": {
+            "authenticated": true,
+            "csrf_token": csrf,
+            "expires_in_seconds": SESSION_TTL.as_secs()
+        }
+    }))
+    .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 async fn projects(State(s): State<StateData>, h: HeaderMap) -> Response {
     if let Err(v) = auth(&s, &h, false) {
@@ -1742,11 +1812,8 @@ async fn chat_providers(State(s): State<StateData>, h: HeaderMap) -> Response {
     if let Err(v) = auth(&s, &h, false) {
         return status_error(v);
     }
-    let (claude, codex) = tokio::join!(
-        chat::status(chat::Provider::Claude),
-        chat::status(chat::Provider::Codex)
-    );
-    Json(json!({"data":[claude,codex]})).into_response()
+    let codex = chat::status(chat::Provider::Codex).await;
+    Json(json!({"data":[codex]})).into_response()
 }
 async fn chat_login(
     State(s): State<StateData>,
@@ -1875,7 +1942,7 @@ fn err500() -> Response {
 }
 fn status_error(s: StatusCode) -> Response {
     let (c, m) = match s {
-        StatusCode::UNAUTHORIZED => ("UNAUTHENTICATED", "owner login required"),
+        StatusCode::UNAUTHORIZED => ("UNAUTHENTICATED", "browser session required"),
         StatusCode::FORBIDDEN => ("FORBIDDEN", "request not allowed"),
         StatusCode::TOO_MANY_REQUESTS => ("RATE_LIMITED", "retry after a short delay"),
         _ => ("STORAGE_ERROR", "request could not be completed"),
@@ -1925,13 +1992,112 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn owner_connects_a_project_agent_only_with_session_and_csrf() {
+    async fn dashboard_pages_and_modular_assets_are_served_from_loopback() {
+        let root =
+            std::env::temp_dir().join(format!("lke-dashboard-assets-{}", uuid::Uuid::new_v4()));
+        let app = router(DataPaths::from_root(&root));
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .header(header::HOST, HOST)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("dashboard response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .expect("CSP header");
+        assert!(csp.contains("script-src 'self'"));
+        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
+        let html = axum::body::to_bytes(response.into_body(), 262_144)
+            .await
+            .expect("bounded HTML");
+        let html = String::from_utf8(html.to_vec()).expect("UTF-8 HTML");
+        for view in [
+            "overview",
+            "knowledge",
+            "reviews",
+            "skills",
+            "chat",
+            "agents",
+            "maintenance",
+        ] {
+            assert!(
+                html.contains(&format!("data-view=\"{view}\"")),
+                "missing {view} view"
+            );
+        }
+        assert!(html.contains("/assets/dashboard/style.css"));
+        for module in [
+            "core",
+            "knowledge",
+            "agents-chat",
+            "reviews",
+            "skills",
+            "maintenance",
+            "bootstrap",
+        ] {
+            let path = format!("/assets/dashboard/js/{module}.js");
+            assert!(
+                html.contains(&path),
+                "missing script reference for {module}"
+            );
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(&path)
+                        .header(header::HOST, HOST)
+                        .body(Body::empty())
+                        .expect("asset request"),
+                )
+                .await
+                .expect("asset response");
+            assert_eq!(response.status(), StatusCode::OK, "asset {module}");
+            assert!(
+                response.headers()[header::CONTENT_TYPE]
+                    .to_str()
+                    .expect("asset content type")
+                    .starts_with("text/javascript")
+            );
+            let body = axum::body::to_bytes(response.into_body(), 262_144)
+                .await
+                .expect("bounded script");
+            assert!(!body.is_empty(), "empty asset {module}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn cross_site_request_cannot_bootstrap_an_owner_session() {
+        let root = std::env::temp_dir().join(format!("lke-cross-site-{}", uuid::Uuid::new_v4()));
+        let paths = DataPaths::from_root(&root);
+        storage::init(&paths).expect("initialize isolated store");
+        let response = router(paths.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/session")
+                    .header(header::HOST, HOST)
+                    .header(header::ORIGIN, "https://example.invalid")
+                    .header("sec-fetch-site", "cross-site")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn local_session_bootstrap_removes_token_entry_but_keeps_csrf_for_changes() {
         let root = std::env::temp_dir().join(format!("lke-connect-{}", uuid::Uuid::new_v4()));
         let paths = DataPaths::from_root(&root);
-        let owner = storage::init(&paths)
-            .expect("initialize isolated store")
-            .token
-            .expect("owner token");
+        storage::init(&paths).expect("initialize isolated store");
         let folder = root.join("connected-project");
         std::fs::create_dir_all(&folder).expect("project folder");
         let folder = folder.to_str().expect("utf-8").to_string();
@@ -1942,14 +2108,7 @@ mod tests {
             call(&app, "POST", "/api/v1/projects", None, project_body.clone()).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-        let (status, headers, body) = call(
-            &app,
-            "POST",
-            "/api/v1/session",
-            None,
-            json!({"token":owner}),
-        )
-        .await;
+        let (status, headers, body) = call(&app, "GET", "/api/v1/session", None, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         let cookie = headers[header::SET_COOKIE]
             .to_str()

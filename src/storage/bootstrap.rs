@@ -140,27 +140,11 @@ pub fn init(p: &DataPaths) -> Result<Init, LkeError> {
         Ok(())
     }
 
-    let old: Option<String> = t
-        .query_row(
-            "SELECT value FROM metadata WHERE key='owner_token_sha256'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let token = if old.is_some() {
-        None
-    } else {
-        let mut b = [0u8; 32];
-        getrandom::getrandom(&mut b).map_err(|e| LkeError::Entropy(e.to_string()))?;
-        let s = b.iter().map(|x| format!("{x:02x}")).collect::<String>();
-        t.execute(
-            "INSERT INTO metadata VALUES('owner_token_sha256',?1)",
-            [sha(s.as_bytes())],
-        )?;
-        Some(s)
-    };
+    // Older databases may contain the former dashboard owner-token verifier. The dashboard now
+    // uses a loopback-only browser session bootstrap; discard the obsolete verifier on init.
+    t.execute("DELETE FROM metadata WHERE key='owner_token_sha256'", [])?;
     t.commit()?;
-    Ok(Init { db, token })
+    Ok(Init { db })
 }
 pub(crate) fn validate_database(path: &Path) -> Result<(), LkeError> {
     let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;

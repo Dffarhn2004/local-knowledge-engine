@@ -1,0 +1,88 @@
+<!-- Knowledge -->
+<section class="view" data-view="knowledge" aria-labelledby="h-knowledge" hidden>
+  <div class="page-head">
+    <h2 id="h-knowledge" tabindex="-1">Pengetahuan</h2>
+    <p>Cari memori, lalu pilih untuk melihat isi, bukti, relasi, dan riwayatnya.</p>
+  </div>
+  <nav class="subnav" aria-label="Tampilan pengetahuan">
+    <a href="#/knowledge/list" data-tab="list">Daftar memori</a>
+    <a href="#/knowledge/map" data-tab="map">Peta</a>
+  </nav>
+  <div class="knowledge">
+    <div class="stack">
+    <div class="panel" data-panel="list">
+      <div class="panel-head">
+        <h3>Daftar memori</h3>
+        <div class="bar">
+          <button id="create-open" type="button" class="primary">+ Tambah pengetahuan</button>
+          <button id="refresh-memories" type="button">Muat ulang</button>
+        </div>
+      </div>
+      <form id="create-form" class="list" aria-label="Tambah pengetahuan" hidden>
+        <p id="create-target" class="applies"></p>
+        <div class="fields">
+          <label class="field">Jenis
+            <select id="create-kind">
+              <option value="fact">Fakta</option>
+              <option value="decision">Keputusan</option>
+              <option value="requirement">Kebutuhan</option>
+              <option value="preference">Preferensi</option>
+              <option value="concept">Konsep</option>
+              <option value="issue">Masalah</option>
+              <option value="solution">Solusi</option>
+              <option value="task">Tugas</option>
+            </select>
+          </label>
+          <label class="field">Judul <input id="create-title" maxlength="512" autocomplete="off"></label>
+          <label class="field wide">Isi <textarea id="create-content" rows="6" maxlength="16384"></textarea></label>
+          <label class="field wide">Sumber atau bukti (opsional) <input id="create-source" maxlength="1024" autocomplete="off" placeholder="docs/keputusan.md atau tautan"></label>
+        </div>
+        <p class="hint">Langsung aktif dengan status dikonfirmasi pemilik, sehingga agent yang punya akses bisa membacanya. Jangan masukkan sandi atau token.</p>
+        <div class="bar">
+          <button type="submit" class="primary">Simpan pengetahuan</button>
+          <button id="create-cancel" type="button">Batal</button>
+        </div>
+      </form>
+      <form id="memory-search" class="bar" role="search">
+        <input id="memory-query" type="search" maxlength="200" placeholder="Cari judul, kunci, atau isi" aria-label="Cari semua memori">
+        <select id="memory-state" aria-label="Saring status">
+          <option value="">Semua status</option>
+          <option value="draft">Draf</option>
+          <option value="active">Aktif</option>
+          <option value="disputed">Dipertentangkan</option>
+          <option value="archived">Diarsipkan</option>
+        </select>
+        <button type="submit" class="primary">Cari</button>
+      </form>
+      <p class="applies" data-applies="scope"></p>
+      <div id="memory-list" class="list" tabindex="-1"></div>
+    </div>
+    <div class="panel" data-panel="map">
+      <div class="panel-head">
+        <h3>Peta memori</h3>
+        <input id="filter" type="search" placeholder="Cari di peta" aria-label="Saring memori yang sudah dimuat">
+      </div>
+      <p class="applies" data-applies="scope"></p>
+      <svg id="graph" class="graph" role="group" aria-label="Peta memori"><g id="plot"></g></svg>
+      <div class="legend" aria-label="Arti warna titik">
+        <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle class="s-active" cx="5" cy="5" r="5"/></svg>Aktif</span>
+        <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle class="s-draft" cx="5" cy="5" r="5"/></svg>Draf (belum diverifikasi)</span>
+        <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle class="s-disputed" cx="5" cy="5" r="5"/></svg>Dipertentangkan (belum diverifikasi)</span>
+        <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle class="s-other" cx="5" cy="5" r="5"/></svg>Lainnya</span>
+      </div>
+      <div class="bar">
+        <label class="check">Perbesar <input id="zoom" type="range" min=".6" max="1.8" step=".1" value="1"></label>
+        <span id="count" class="muted" aria-live="polite"></span>
+        <button id="more" type="button" disabled aria-describedby="more-reason">Muat lagi</button>
+        <span id="more-reason" class="hint"></span>
+      </div>
+      <p id="graph-status" class="hint"></p>
+      <details>
+        <summary>Lihat sebagai daftar</summary>
+        <div class="body"><ul id="node-list" class="node-list"></ul></div>
+      </details>
+    </div>
+    </div>
+    <aside id="detail" class="panel" aria-label="Memori terpilih"></aside>
+  </div>
+</section>

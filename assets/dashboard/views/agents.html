@@ -1,0 +1,51 @@
+<!-- Agents -->
+<section class="view" data-view="agents" aria-labelledby="h-agents" hidden>
+  <div class="page-head">
+    <h2 id="h-agents" tabindex="-1">Agent</h2>
+    <p>Atur assistant Codex untuk dashboard, dan kelola coding agent eksternal yang boleh mengakses memori lewat MCP.</p>
+  </div>
+  <div class="panel">
+    <div class="panel-head">
+      <h3>Akun untuk chat</h3>
+      <button id="refresh-providers" type="button">Periksa ulang</button>
+    </div>
+    <p class="hint">Login Codex dilakukan melalui browser. LKE tidak melihat atau menyimpan sandi maupun token. Claude Code, Cursor, dan coding agent lain tetap dapat dihubungkan secara terpisah lewat MCP di bawah ini.</p>
+    <div id="providers" class="list" tabindex="-1"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head">
+      <h3>Kredensial akses memori (MCP)</h3>
+      <div class="bar">
+        <button id="connect-open" type="button" class="primary">+ Sambungkan agent</button>
+        <button id="refresh-agents" type="button">Muat ulang</button>
+      </div>
+    </div>
+    <p class="hint">Setiap kredensial hanya berlaku untuk satu proyek atau memori pribadi, dan hanya ditampilkan sekali.</p>
+    <form id="connect-form" class="list" aria-label="Sambungkan agent" hidden>
+      <div class="fields">
+        <label class="field">Akses ke <select id="connect-scope"></select></label>
+        <label class="field">Aplikasi
+          <select id="connect-client">
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex CLI</option>
+            <option value="cursor">Cursor</option>
+          </select>
+        </label>
+        <label class="field">Nama agent <input id="connect-name" maxlength="100" autocomplete="off"></label>
+      </div>
+      <div id="connect-folder" class="fields" hidden>
+        <label class="field wide">Folder proyek (alamat lengkap) <input id="connect-path" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="C:\proyek\nama-proyek"></label>
+        <label class="field">Nama proyek (opsional) <input id="connect-project-name" maxlength="100" autocomplete="off"></label>
+      </div>
+      <label class="check"><input id="connect-skills" type="checkbox"> <span>Boleh membaca skill yang sudah disetujui (hanya baca)</span></label>
+      <p class="hint">Agent bisa membaca dan menulis draf pada akses yang dipilih. Pengesahan tetap hanya oleh Anda.</p>
+      <div class="bar">
+        <button id="connect-submit" type="submit" class="primary">Buat kredensial</button>
+        <button id="connect-cancel" type="button">Batal</button>
+      </div>
+    </form>
+    <div id="connect-result" class="list" tabindex="-1" hidden></div>
+    <p class="applies">Semua memori</p>
+    <div id="agent-list" class="list" tabindex="-1"></div>
+  </div>
+</section>
