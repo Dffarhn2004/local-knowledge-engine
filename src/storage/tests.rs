@@ -745,6 +745,77 @@ fn agent_tokens_are_hashed_scoped_and_revocable() {
 }
 
 #[test]
+fn owner_written_memory_is_active_searchable_scoped_and_deduplicated() {
+    let p = fixture("owner-create");
+    init(&p).expect("init");
+    let project_root = p.root.join("owner-project");
+    std::fs::create_dir_all(&project_root).expect("project directory");
+    let project =
+        project(&p, project_root.to_str().expect("utf-8"), Some("owner")).expect("register");
+
+    let created = create_memory_after_dashboard_auth(
+        &p,
+        &project.scope,
+        "decision",
+        "  Gateway pembayaran  ",
+        "Proyek memakai gateway sandbox.",
+        Some("docs/payments.md"),
+    )
+    .expect("create");
+    assert_eq!(created.state, "active");
+    assert_eq!(created.title, "Gateway pembayaran");
+    let details = memory_details(&p, &project.scope, &created.id, 1).expect("details");
+    assert_eq!(details.node_type, "decision");
+    assert_eq!(details.verification, "owner_confirmed");
+    assert!(details.sources.iter().any(|s| s == "owner-entry"));
+    assert!(details.sources.iter().any(|s| s == "docs/payments.md"));
+    let found = search(&p, &project.scope, "gateway", false, 10).expect("search");
+    assert!(found.iter().any(|m| m.id == created.id));
+    let elsewhere = search(&p, "personal", "gateway", false, 10).expect("search personal");
+    assert!(elsewhere.is_empty());
+
+    assert!(matches!(
+        create_memory_after_dashboard_auth(
+            &p,
+            &project.scope,
+            "fact",
+            "gateway PEMBAYARAN",
+            "Isi lain.",
+            None,
+        ),
+        Err(LkeError::Conflict(_))
+    ));
+    create_memory_after_dashboard_auth(&p, "personal", "fact", "Gateway pembayaran", "x", None)
+        .expect("same title in another scope");
+
+    let secret = format!("password={}", "a".repeat(24));
+    for (scope, kind, title, content, source) in [
+        ("master", "fact", "t", "c", None),
+        (project.scope.as_str(), "unknown", "t", "c", None),
+        (project.scope.as_str(), "fact", " ", "c", None),
+        (project.scope.as_str(), "fact", "t", "  ", None),
+        (
+            project.scope.as_str(),
+            "fact",
+            "t",
+            "c",
+            Some("C:/private/file"),
+        ),
+        (project.scope.as_str(), "fact", "t", secret.as_str(), None),
+    ] {
+        assert!(matches!(
+            create_memory_after_dashboard_auth(&p, scope, kind, title, content, source),
+            Err(LkeError::Input(_))
+        ));
+    }
+    assert!(matches!(
+        create_memory_after_dashboard_auth(&p, "missing-scope", "fact", "t", "c", None),
+        Err(LkeError::NotFound(_))
+    ));
+    let _ = std::fs::remove_dir_all(p.root);
+}
+
+#[test]
 fn master_read_grant_is_owner_issued_read_only_and_removable() {
     let p = fixture("master-grant");
     init(&p).expect("init");

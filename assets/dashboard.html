@@ -334,8 +334,36 @@ button.destructive:hover:not(:disabled){background:#991b1b}
     <div class="panel" data-panel="list">
       <div class="panel-head">
         <h3>Daftar memori</h3>
-        <button id="refresh-memories" type="button">Muat ulang</button>
+        <div class="bar">
+          <button id="create-open" type="button" class="primary">+ Tambah pengetahuan</button>
+          <button id="refresh-memories" type="button">Muat ulang</button>
+        </div>
       </div>
+      <form id="create-form" class="list" aria-label="Tambah pengetahuan" hidden>
+        <p id="create-target" class="applies"></p>
+        <div class="fields">
+          <label class="field">Jenis
+            <select id="create-kind">
+              <option value="fact">Fakta</option>
+              <option value="decision">Keputusan</option>
+              <option value="requirement">Kebutuhan</option>
+              <option value="preference">Preferensi</option>
+              <option value="concept">Konsep</option>
+              <option value="issue">Masalah</option>
+              <option value="solution">Solusi</option>
+              <option value="task">Tugas</option>
+            </select>
+          </label>
+          <label class="field">Judul <input id="create-title" maxlength="512" autocomplete="off"></label>
+          <label class="field wide">Isi <textarea id="create-content" rows="6" maxlength="16384"></textarea></label>
+          <label class="field wide">Sumber atau bukti (opsional) <input id="create-source" maxlength="1024" autocomplete="off" placeholder="docs/keputusan.md atau tautan"></label>
+        </div>
+        <p class="hint">Langsung aktif dengan status dikonfirmasi pemilik, sehingga agent yang punya akses bisa membacanya. Jangan masukkan sandi atau token.</p>
+        <div class="bar">
+          <button type="submit" class="primary">Simpan pengetahuan</button>
+          <button id="create-cancel" type="button">Batal</button>
+        </div>
+      </form>
       <form id="memory-search" class="bar" role="search">
         <input id="memory-query" type="search" maxlength="200" placeholder="Cari judul, kunci, atau isi" aria-label="Cari semua memori">
         <select id="memory-state" aria-label="Saring status">
@@ -806,7 +834,7 @@ async function api(url, opt = {}) {
   try { j = await r.json(); } catch (_) {}
   if (!r.ok) {
     if (r.status === 401) showLogin();
-    throw Error(j.error?.message || "Permintaan gagal");
+    throw Object.assign(Error(j.error?.message || "Permintaan gagal"), {status: r.status});
   }
   return j.data || j;
 }
@@ -1046,6 +1074,8 @@ function resetScoped() {
   SCOPED_BOXES.forEach(id => { $(id).replaceChildren(); $(id).removeAttribute("aria-busy"); });
   ["drafts", "conflicts", "compactions", "semantic", "similarity", "merges"].forEach(k => delete pending[k]);
   memoryOffset = 0;
+  /* Unsaved text must not follow the owner into another scope. */
+  closeCreate();
   showScopeChat();
   $("memory-query").value = "";
   $("memory-state").value = "";
@@ -1471,6 +1501,46 @@ function archiveForm(s, n, pinned) {
     field("Alasan", reason), make("div", "bar", go));
   box.className = "form-block";
   return box;
+}
+
+/* ---------- Owner entry ---------- */
+
+function closeCreate() {
+  $("create-form").reset();
+  $("create-form").hidden = true;
+  $("create-open").hidden = false;
+}
+
+function openCreate() {
+  if (!scope) return notify("Pilih memori pribadi atau sebuah proyek dulu.", true);
+  $("create-target").textContent = "Disimpan ke: " + scopeName();
+  $("create-form").hidden = false;
+  $("create-open").hidden = true;
+  $("create-title").focus();
+}
+
+async function submitCreate() {
+  const form = $("create-form"), s = scope, session = csrf;
+  if (form.getAttribute("aria-busy") === "true") return;
+  const title = $("create-title").value.trim(), content = $("create-content").value;
+  if (!title || !content.trim()) return notify("Judul dan isi wajib diisi.", true);
+  form.setAttribute("aria-busy", "true");
+  try {
+    const r = await post("/api/v1/memories", {scope_id: s, kind: $("create-kind").value, title, content, source_ref: $("create-source").value.trim() || null});
+    if (session !== csrf || s !== scope) return;
+    closeCreate();
+    $("memory-query").value = "";
+    $("memory-state").value = "";
+    memoryOffset = 0;
+    selectedNode = r.node.id;
+    notify("Pengetahuan disimpan.");
+    await load();
+  } catch (e) {
+    if (e.status === 409) notify("Sudah ada memori dengan judul itu. Ubah judulnya, atau koreksi memori yang lama.", true);
+    else if (e.status === 400) notify("Ditolak. Periksa panjang isi, jangan pakai alamat absolut sebagai sumber, dan jangan masukkan rahasia.", true);
+    else fail(e);
+  }
+  finally { form.removeAttribute("aria-busy"); }
 }
 
 /* ---------- Memory list ---------- */
@@ -2857,6 +2927,8 @@ $("project").addEventListener("change", () => {
   ["cancel-staged-import", () => { cancelImportState(); notify("Koreksi manifest dibatalkan."); }],
   ["more", () => { if (offset >= 0) return graph(false); }],
   ["refresh-memories", loadMemories],
+  ["create-open", openCreate],
+  ["create-cancel", () => { closeCreate(); $("create-open").focus(); }],
   ["refresh-agents", loadAgents],
   ["connect-open", openConnect],
   ["connect-cancel", () => { closeConnect(); $("connect-open").focus(); }],
@@ -2924,6 +2996,7 @@ $("dialog-cancel").addEventListener("click", closeDialog);
 window.addEventListener("hashchange", closeDialog);
 /* A shown credential must not linger on a page the owner has left. */
 window.addEventListener("hashchange", () => { if (parseRoute().view !== "agents") closeConnect(); });
+$("create-form").addEventListener("submit", e => { e.preventDefault(); submitCreate(); });
 $("connect-form").addEventListener("submit", e => { e.preventDefault(); submitConnect(); });
 $("connect-scope").addEventListener("change", syncConnect);
 $("connect-client").addEventListener("change", e => {

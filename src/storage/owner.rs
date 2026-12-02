@@ -365,6 +365,123 @@ pub fn correct_memory_after_dashboard_auth(
     Ok(memory)
 }
 
+const OWNER_KINDS: &[&str] = &[
+    "fact",
+    "decision",
+    "requirement",
+    "preference",
+    "concept",
+    "issue",
+    "solution",
+    "task",
+];
+
+/// A memory the owner writes by hand. It starts active and owner-confirmed. A title already
+/// used by a current memory in the scope is refused, so a repeated submit cannot duplicate it.
+pub fn create_memory_after_dashboard_auth(
+    p: &DataPaths,
+    scope_id: &str,
+    kind: &str,
+    title: &str,
+    content: &str,
+    source_ref: Option<&str>,
+) -> Result<Memory, LkeError> {
+    let title = title.trim();
+    let source_ref = source_ref.map(str::trim).filter(|value| !value.is_empty());
+    if !valid_id(scope_id)
+        || scope_id == "master"
+        || !OWNER_KINDS.contains(&kind)
+        || title.is_empty()
+        || title.len() > 512
+        || title.chars().any(char::is_control)
+        || content.trim().is_empty()
+        || content.len() > 16384
+        || content.contains('\0')
+        || source_ref.is_some_and(|value| {
+            value.len() > 1024 || value.contains('\0') || !safe_evidence_ref(value)
+        })
+    {
+        return Err(LkeError::Input("invalid memory".into()));
+    }
+    if sensitive(title) || sensitive(content) || source_ref.is_some_and(sensitive) {
+        return Err(LkeError::Input("secret-like content rejected".into()));
+    }
+    let mut connection = open(&p.database())?;
+    let t = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let known: i64 = t.query_row(
+        "SELECT EXISTS(SELECT 1 FROM scopes WHERE id=?1 AND plane<>'master')",
+        [scope_id],
+        |r| r.get(0),
+    )?;
+    if known != 1 {
+        return Err(LkeError::NotFound("scope not found".into()));
+    }
+    let taken: i64 = t.query_row(
+        "SELECT EXISTS(SELECT 1 FROM node_revisions
+         WHERE scope_id=?1 AND is_current=1 AND lower(title)=lower(?2))",
+        rusqlite::params![scope_id, title],
+        |r| r.get(0),
+    )?;
+    if taken == 1 {
+        return Err(LkeError::Conflict(
+            "a memory with this title already exists".into(),
+        ));
+    }
+    check_quota(
+        &t,
+        scope_id,
+        title.len() + content.len() + source_ref.map_or(0, str::len) + 1024,
+        true,
+    )?;
+    let id = Uuid::new_v4().to_string();
+    let key = format!("owner:{id}");
+    let at = now()?;
+    t.execute(
+        "INSERT INTO nodes VALUES(?1,?2,?3,?4,?5)",
+        rusqlite::params![id, scope_id, key, kind, at],
+    )?;
+    t.execute(
+        "INSERT INTO node_revisions(
+            scope_id,node_id,revision,title,content,content_sha256,
+            verification,state,created_at,is_current
+         ) VALUES(?1,?2,1,?3,?4,?5,'owner_confirmed','active',?6,1)",
+        rusqlite::params![scope_id, id, title, content, sha(content.as_bytes()), at],
+    )?;
+    for reference in std::iter::once("owner-entry").chain(source_ref) {
+        let evidence = Uuid::new_v4().to_string();
+        t.execute(
+            "INSERT INTO evidence(id,scope_id,source_ref,created_at) VALUES(?1,?2,?3,?4)",
+            rusqlite::params![evidence, scope_id, reference, at],
+        )?;
+        t.execute(
+            "INSERT INTO revision_evidence(scope_id,node_id,revision,evidence_id)
+             VALUES(?1,?2,1,?3)",
+            rusqlite::params![scope_id, id, evidence],
+        )?;
+    }
+    audit(
+        &t,
+        scope_id,
+        "memory.owner_create",
+        &id,
+        at,
+        &serde_json::json!({"revision":1}).to_string(),
+    )?;
+    let memory = Memory {
+        id,
+        scope: scope_id.into(),
+        key,
+        revision: 1,
+        title: title.into(),
+        content: content.into(),
+        state: "active".into(),
+    };
+    // Best-effort local index update; failures must not block the durable write.
+    let _ = upsert_embedding_for_memory(&t, p, &memory);
+    t.commit()?;
+    Ok(memory)
+}
+
 /// Hides a memory from search and routing without deleting any revision or evidence.
 pub fn archive_memory_after_dashboard_auth(
     p: &DataPaths,

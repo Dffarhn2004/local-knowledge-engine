@@ -237,6 +237,15 @@ struct RoutePreviewInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct NewMemoryInput {
+    scope_id: String,
+    kind: String,
+    title: String,
+    content: String,
+    source_ref: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ProjectInput {
     path: String,
     name: Option<String>,
@@ -413,7 +422,7 @@ pub fn router(paths: DataPaths) -> Router {
             "/api/v1/nodes/{node_id}/restore",
             axum::routing::post(restore_memory),
         )
-        .route("/api/v1/memories", get(memories))
+        .route("/api/v1/memories", get(memories).post(create_memory))
         .route("/api/v1/memory-stats", get(scope_memory_stats))
         .route("/api/v1/agents", get(agents).post(create_agent))
         .route(
@@ -1491,6 +1500,26 @@ async fn scope_memory_stats(
     }
     data(storage::memory_stats(&s.paths, &q.scope_id))
 }
+async fn create_memory(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<NewMemoryInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(
+        storage::create_memory_after_dashboard_auth(
+            &s.paths,
+            &input.scope_id,
+            &input.kind,
+            &input.title,
+            &input.content,
+            input.source_ref.as_deref(),
+        )
+        .map(|node| json!({"node":node})),
+    )
+}
 async fn correct_memory(
     State(s): State<StateData>,
     h: HeaderMap,
@@ -1931,6 +1960,10 @@ mod tests {
                 json!({"scope_id":"personal","name":"x","skills":false}),
             ),
             ("/api/v1/agents/any/skills", json!({"enabled":true})),
+            (
+                "/api/v1/memories",
+                json!({"scope_id":"personal","kind":"fact","title":"t","content":"c"}),
+            ),
         ] {
             let (status, _, _) = call(&app, "POST", uri, no_csrf, input).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{uri} without CSRF");
