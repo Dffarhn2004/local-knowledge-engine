@@ -13,6 +13,7 @@ Status: phase-0 bootstrap is merged; implementation continues on `main`. The lat
 
 ## Latest verification
 
+- 2026-12-02, Windows, local release build of `6576fed`: `lke init`, `lke doctor` (`integrity: ok`), `lke project register` and `lke serve` (dashboard HTTP 200) passed on a new data directory. Claude Code 2.1.332 connected over MCP with a temporary project agent and successfully called `resolve_project` and `get_memory_stats`; the agent was then revoked. In a following interactive session (owner-reported with screenshots), the project MCP server was approved and listed 24 tools; `upsert_memory` created a `draft`/`observed` fact that `search_memory` did not return; after owner confirmation in the dashboard, `search_memory` returned it as `active`/`owner_confirmed`. Session handover, revocation during a live session, reconnect, Codex and Cursor were NOT RUN.
 - Linux/Windows CI passed for multi-active-pack inventory in run 46326249308, paged skill inventory in run 46326927534, and scope purge stale-hash/Master-protection/verified-backup coverage in run 46327557840.
 - The purge API and dashboard-route slice passed Linux/Windows CI in run 46327283430.
 - The full audit, exact-version revocation, provenance/search, and dashboard wiring commit `2919923` passed Linux and Windows CI in run 46328636097, including Clippy, tests, release builds, and seed validation.
