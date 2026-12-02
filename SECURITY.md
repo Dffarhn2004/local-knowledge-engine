@@ -29,3 +29,7 @@ The only path where the engine hands stored data to another program that sends i
 Sign-in from the dashboard (owner session and CSRF) only starts `claude auth login --claudeai` or `codex login`; the program opens the browser and stores its own credential, which also affects its use outside LKE. Chat is refused unless the program reports a subscription login, so a stored API key is not billed. There is no dashboard logout.
 
 Chat history (ADR-024) stores owner messages and agent replies, which may quote memory, unencrypted in the local database and its backups. Retention does not prune it; delete a chat or purge the scope. Deleting does not alter existing backups.
+
+## Agent credentials from the dashboard (ADR-025)
+
+Project registration, credential issue, and skill-access changes need the owner session and CSRF header and are audited without the credential. A stolen or unattended dashboard session can create a credential with read and draft-write access to one scope; sign out when done and review the Agent list. Registration accepts any existing absolute folder path the owner types; it records the path and reads no files. The page holds a new credential in memory only; copying it places it in the system clipboard and any clipboard history. Independent review pending.

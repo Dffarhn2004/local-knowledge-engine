@@ -235,13 +235,31 @@ struct RoutePreviewInput {
     task: String,
     task_type: Option<String>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectInput {
+    path: String,
+    name: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentInput {
+    scope_id: String,
+    name: String,
+    skills: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentSkillsInput {
+    enabled: bool,
+}
 
 pub fn router(paths: DataPaths) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/health", get(health))
         .route("/api/v1/session", get(session).post(login).delete(logout))
-        .route("/api/v1/projects", get(projects))
+        .route("/api/v1/projects", get(projects).post(register_project))
         .route("/api/v1/stats", get(stats))
         .route("/api/v1/audit", get(audit_events))
         .route("/api/v1/graph", get(graph))
@@ -397,7 +415,11 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/api/v1/memories", get(memories))
         .route("/api/v1/memory-stats", get(scope_memory_stats))
-        .route("/api/v1/agents", get(agents))
+        .route("/api/v1/agents", get(agents).post(create_agent))
+        .route(
+            "/api/v1/agents/{agent_id}/skills",
+            axum::routing::post(set_agent_skills),
+        )
         .route(
             "/api/v1/agents/{agent_id}/revoke",
             axum::routing::post(revoke_agent),
@@ -1536,6 +1558,62 @@ async fn agents(State(s): State<StateData>, h: HeaderMap) -> Response {
     }
     data(storage::owner_list_agents(&s.paths, 100))
 }
+async fn register_project(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<ProjectInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    data(
+        storage::project_register_after_dashboard_auth(&s.paths, &input.path, input.name.as_deref())
+            .map(|(p, created)| {
+                json!({"project_id":p.id,"scope_id":p.scope,"name":p.name,"root":p.root,"created":created})
+            }),
+    )
+}
+/// The credential is returned once, in a response that must not be cached. It is never logged.
+async fn create_agent(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Json(input): Json<AgentInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    let mut response = data(
+        storage::agent_issue_after_dashboard_auth(
+            &s.paths,
+            &input.scope_id,
+            &input.name,
+            input.skills,
+        )
+        .map(|issued| {
+            json!({"agent_id":issued.agent_id,"credential":issued.token,"scope_id":input.scope_id,"skills":input.skills})
+        }),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+async fn set_agent_skills(
+    State(s): State<StateData>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<AgentSkillsInput>,
+) -> Response {
+    if let Err(v) = auth(&s, &h, true) {
+        return status_error(v);
+    }
+    let result = if input.enabled {
+        storage::agent_grant_master_read(&s.paths, &id)
+    } else {
+        storage::agent_revoke_master_read(&s.paths, &id)
+    };
+    data(result.map(|()| json!({"agent_id":id,"skills":input.enabled})))
+}
 async fn revoke_agent(
     State(s): State<StateData>,
     h: HeaderMap,
@@ -1765,4 +1843,189 @@ fn status_error(s: StatusCode) -> Response {
 }
 fn err(s: StatusCode, c: &str, m: &str) -> Response {
     (s, Json(json!({"error":{"code":c,"message":m}}))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    async fn call(
+        app: &Router,
+        method: &str,
+        uri: &str,
+        session: Option<(&str, &str)>,
+        body: Value,
+    ) -> (StatusCode, axum::http::HeaderMap, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::HOST, HOST)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some((cookie, csrf)) = session {
+            request = request.header(header::COOKIE, cookie);
+            if !csrf.is_empty() {
+                request = request.header("x-lke-csrf", csrf);
+            }
+        }
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::from(body.to_string())).expect("request"))
+            .await
+            .expect("response");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = axum::body::to_bytes(response.into_body(), 262_144)
+            .await
+            .expect("bounded body");
+        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, headers, value)
+    }
+
+    #[tokio::test]
+    async fn owner_connects_a_project_agent_only_with_session_and_csrf() {
+        let root = std::env::temp_dir().join(format!("lke-connect-{}", uuid::Uuid::new_v4()));
+        let paths = DataPaths::from_root(&root);
+        let owner = storage::init(&paths)
+            .expect("initialize isolated store")
+            .token
+            .expect("owner token");
+        let folder = root.join("connected-project");
+        std::fs::create_dir_all(&folder).expect("project folder");
+        let folder = folder.to_str().expect("utf-8").to_string();
+        let app = router(paths.clone());
+        let project_body = json!({"path":folder,"name":"Connected"});
+
+        let (status, _, _) =
+            call(&app, "POST", "/api/v1/projects", None, project_body.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let (status, headers, body) = call(
+            &app,
+            "POST",
+            "/api/v1/session",
+            None,
+            json!({"token":owner}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let cookie = headers[header::SET_COOKIE]
+            .to_str()
+            .expect("cookie")
+            .split(';')
+            .next()
+            .expect("cookie pair")
+            .to_string();
+        let csrf = body["data"]["csrf_token"]
+            .as_str()
+            .expect("csrf")
+            .to_string();
+        let owner_session = Some((cookie.as_str(), csrf.as_str()));
+        let no_csrf = Some((cookie.as_str(), ""));
+
+        for (uri, input) in [
+            ("/api/v1/projects", project_body.clone()),
+            (
+                "/api/v1/agents",
+                json!({"scope_id":"personal","name":"x","skills":false}),
+            ),
+            ("/api/v1/agents/any/skills", json!({"enabled":true})),
+        ] {
+            let (status, _, _) = call(&app, "POST", uri, no_csrf, input).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri} without CSRF");
+        }
+
+        let (status, _, body) = call(
+            &app,
+            "POST",
+            "/api/v1/projects",
+            owner_session,
+            project_body.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["created"], true);
+        let scope = body["data"]["scope_id"]
+            .as_str()
+            .expect("scope")
+            .to_string();
+        let (_, _, again) = call(
+            &app,
+            "POST",
+            "/api/v1/projects",
+            owner_session,
+            project_body,
+        )
+        .await;
+        assert_eq!(again["data"]["created"], false);
+        assert_eq!(again["data"]["scope_id"], scope.as_str());
+        let (status, _, _) = call(
+            &app,
+            "POST",
+            "/api/v1/projects",
+            owner_session,
+            json!({"path":"relative/folder"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        for input in [
+            json!({"scope_id":"master","name":"x","skills":false}),
+            json!({"scope_id":scope,"name":"bad\nname","skills":false}),
+        ] {
+            let (status, _, _) = call(&app, "POST", "/api/v1/agents", owner_session, input).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+
+        let (status, headers, body) = call(
+            &app,
+            "POST",
+            "/api/v1/agents",
+            owner_session,
+            json!({"scope_id":scope,"name":"Claude Code","skills":true}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        let agent_id = body["data"]["agent_id"]
+            .as_str()
+            .expect("agent")
+            .to_string();
+        let credential = body["data"]["credential"].as_str().expect("credential");
+        let auth = storage::authorize_agent(&paths, credential).expect("usable credential");
+        assert!(storage::agent_has_scope(&auth, &scope, true));
+        assert!(storage::agent_has_scope(&auth, "master", false));
+        assert!(!storage::agent_has_scope(&auth, "master", true));
+
+        let (_, _, listed) = call(&app, "GET", "/api/v1/agents", owner_session, Value::Null).await;
+        assert!(!listed.to_string().contains(credential));
+
+        let skills = format!("/api/v1/agents/{agent_id}/skills");
+        let (status, _, _) = call(
+            &app,
+            "POST",
+            &skills,
+            owner_session,
+            json!({"enabled":false}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let auth = storage::authorize_agent(&paths, credential).expect("still usable");
+        assert!(!storage::agent_has_scope(&auth, "master", false));
+
+        for _ in 1..100 {
+            storage::agent_issue(&paths, &scope, "filler").expect("filler agent");
+        }
+        let (status, _, _) = call(
+            &app,
+            "POST",
+            "/api/v1/agents",
+            owner_session,
+            json!({"scope_id":scope,"name":"one too many","skills":false}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

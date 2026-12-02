@@ -55,6 +55,10 @@ $AgentId = Read-Host "Paste the agent_id"
 
 The grant is read-only, covers approved active Master skills and registry search, and is recorded in the audit log. Remove it with `& $Lke agent revoke-master $AgentId`. Revoking the agent removes all of its access. These commands exist in builds newer than commit `a83792a`.
 
+### Alternative: connect from the dashboard
+
+With `lke serve` running, open **Agent**, choose **+ Sambungkan agent**, pick a registered project or enter a new folder, pick the client, and optionally allow reading approved skills. The credential is shown once together with the configuration and commands for that client.
+
 ## 3. Start LKE
 
 Keep this foreground process running while using a client:

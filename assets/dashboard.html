@@ -596,9 +596,36 @@ button.destructive:hover:not(:disabled){background:#991b1b}
   <div class="panel">
     <div class="panel-head">
       <h3>Kredensial akses memori (MCP)</h3>
-      <button id="refresh-agents" type="button">Muat ulang</button>
+      <div class="bar">
+        <button id="connect-open" type="button" class="primary">+ Sambungkan agent</button>
+        <button id="refresh-agents" type="button">Muat ulang</button>
+      </div>
     </div>
-    <p class="hint">Agent baru dibuat lewat terminal dengan <code>lke agent add</code>; kredensialnya hanya ditampilkan sekali di sana.</p>
+    <p class="hint">Setiap kredensial hanya berlaku untuk satu proyek atau memori pribadi, dan hanya ditampilkan sekali.</p>
+    <form id="connect-form" class="list" aria-label="Sambungkan agent" hidden>
+      <div class="fields">
+        <label class="field">Akses ke <select id="connect-scope"></select></label>
+        <label class="field">Aplikasi
+          <select id="connect-client">
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex CLI</option>
+            <option value="cursor">Cursor</option>
+          </select>
+        </label>
+        <label class="field">Nama agent <input id="connect-name" maxlength="100" autocomplete="off"></label>
+      </div>
+      <div id="connect-folder" class="fields" hidden>
+        <label class="field wide">Folder proyek (alamat lengkap) <input id="connect-path" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="C:\proyek\nama-proyek"></label>
+        <label class="field">Nama proyek (opsional) <input id="connect-project-name" maxlength="100" autocomplete="off"></label>
+      </div>
+      <label class="check"><input id="connect-skills" type="checkbox"> <span>Boleh membaca skill yang sudah disetujui (hanya baca)</span></label>
+      <p class="hint">Agent bisa membaca dan menulis draf pada akses yang dipilih. Pengesahan tetap hanya oleh Anda.</p>
+      <div class="bar">
+        <button id="connect-submit" type="submit" class="primary">Buat kredensial</button>
+        <button id="connect-cancel" type="button">Batal</button>
+      </div>
+    </form>
+    <div id="connect-result" class="list" tabindex="-1" hidden></div>
     <p class="applies">Semua memori</p>
     <div id="agent-list" class="list" tabindex="-1"></div>
   </div>
@@ -1041,6 +1068,7 @@ function resetScoped() {
 
 function clearSession() {
   closeDialog();
+  closeConnect();
   chats = [];
   sessionEpoch += 1;
   csrf = ""; scope = ""; pending = {};
@@ -1513,6 +1541,140 @@ async function loadScopeStats() {
 
 /* ---------- Agents and backups ---------- */
 
+const MCP_URL = "http://127.0.0.1:7890/mcp";
+const CLIENTS = {
+  claude: {label: "Claude Code", name: "claude-code", env: "LKE_CLAUDE_TOKEN"},
+  codex: {label: "Codex CLI", name: "codex-cli", env: "LKE_CODEX_TOKEN"},
+  cursor: {label: "Cursor", name: "cursor", env: "LKE_CURSOR_TOKEN"}
+};
+
+/* Configuration only ever names an environment variable, never the credential. */
+function clientSteps(client) {
+  const env = CLIENTS[client].env;
+  const setEnv = {title: "Buka PowerShell di folder proyek, jalankan ini, lalu tempel kredensial", code: "$env:" + env + " = Read-Host \"Tempel kredensial agent\""};
+  const config = headers => JSON.stringify({mcpServers: {lke: {...(client === "claude" ? {type: "http"} : {}), url: MCP_URL, headers: {Authorization: headers}}}}, null, 2);
+  if (client === "codex") return [
+    setEnv,
+    {title: "Daftarkan server (cukup sekali per komputer)", code: "codex mcp add lke --url " + MCP_URL + " --bearer-token-env-var " + env},
+    {title: "Jalankan Codex dari PowerShell yang sama", code: "codex"}
+  ];
+  if (client === "cursor") return [
+    {title: "Simpan sebagai .cursor/mcp.json di folder proyek (gabungkan jika file sudah ada)", code: config("Bearer ${env:" + env + "}")},
+    setEnv,
+    {title: "Tutup Cursor, lalu buka dari PowerShell yang sama", code: "cursor ."}
+  ];
+  return [
+    {title: "Simpan sebagai .mcp.json di folder proyek (gabungkan jika file sudah ada)", code: config("Bearer ${" + env + "}")},
+    setEnv,
+    {title: "Jalankan Claude Code dari PowerShell yang sama, setujui server lke, lalu cek dengan /mcp", code: "claude"}
+  ];
+}
+
+async function copyText(value, what) {
+  try {
+    await navigator.clipboard.writeText(value);
+    notify(what + " disalin.");
+  } catch (_) {
+    notify("Browser menolak menyalin. Pilih teksnya lalu salin manual.", true);
+  }
+}
+
+function closeConnect() {
+  $("connect-form").reset();
+  $("connect-form").hidden = true;
+  $("connect-folder").hidden = true;
+  $("connect-scope").replaceChildren();
+  $("connect-result").replaceChildren();
+  $("connect-result").hidden = true;
+  $("connect-open").hidden = false;
+}
+
+async function openConnect() {
+  const session = csrf;
+  let projects;
+  try { projects = await api("/api/v1/projects"); } catch (e) { fail(e); return; }
+  if (session !== csrf) return;
+  closeConnect();
+  const select = $("connect-scope");
+  projects.forEach(p => select.append(new Option(p.name + " · " + p.project_id.slice(0, 8), p.scope_id)));
+  select.append(new Option("Memori pribadi", "personal"), new Option("Daftarkan folder proyek baru…", "new"));
+  select.value = projects.some(p => p.scope_id === scope) ? scope : projects.length ? projects[0].scope_id : "new";
+  $("connect-name").value = CLIENTS[$("connect-client").value].name;
+  $("connect-form").hidden = false;
+  $("connect-open").hidden = true;
+  syncConnect();
+  select.focus();
+}
+
+function syncConnect() {
+  $("connect-folder").hidden = $("connect-scope").value !== "new";
+}
+
+function showCredential(issued, client, target) {
+  const secret = document.createElement("input");
+  secret.type = "password";
+  secret.readOnly = true;
+  secret.autocomplete = "off";
+  secret.value = issued.credential;
+  const reveal = button("Tampilkan", () => {
+    secret.type = secret.type === "password" ? "text" : "password";
+    reveal.textContent = secret.type === "password" ? "Tampilkan" : "Sembunyikan";
+  });
+  const card = record("Kredensial untuk " + CLIENTS[client].label + " dibuat", badge("Tampil sekali", "warn"));
+  card.append(
+    meta("Akses: " + target + (issued.skills ? " · boleh membaca skill" : "")),
+    field("Kredensial", secret, true),
+    make("div", "bar", reveal, button("Salin kredensial", () => copyText(secret.value, "Kredensial"), "primary")),
+    el("p", "Salin sekarang. Setelah ditutup atau pindah halaman, kredensial tidak bisa dilihat lagi. Jangan menempelkannya ke file proyek atau chat.", "hint")
+  );
+  const steps = clientSteps(client).map((step, index) => {
+    const block = record((index + 1) + ". " + step.title);
+    block.append(el("pre", step.code, "content"), make("div", "bar", button("Salin", () => copyText(step.code, "Perintah"))));
+    return block;
+  });
+  const done = button("Selesai, sudah saya salin", () => { closeConnect(); $("connect-open").focus(); });
+  $("connect-result").replaceChildren(card, ...steps, meta("Server LKE harus tetap berjalan saat agent dipakai."), make("div", "bar", done));
+  $("connect-form").hidden = true;
+  $("connect-result").hidden = false;
+  $("connect-result").focus();
+}
+
+async function submitConnect() {
+  const form = $("connect-form");
+  if (form.getAttribute("aria-busy") === "true") return;
+  const client = $("connect-client").value, name = $("connect-name").value.trim(), skills = $("connect-skills").checked;
+  let target = $("connect-scope").value;
+  const folder = $("connect-path").value.trim(), projectName = $("connect-project-name").value.trim();
+  if (!name) return notify("Isi nama agent.", true);
+  if (target === "new" && !folder) return notify("Isi alamat folder proyek.", true);
+  const where = target === "new" ? "folder " + folder : $("connect-scope").selectedOptions[0].textContent;
+  const session = csrf;
+  form.setAttribute("aria-busy", "true");
+  try {
+    if (!await ask("Buat kredensial \"" + name + "\" dengan akses baca dan tulis draf ke " + where + (skills ? ", ditambah izin membaca skill" : "") + "?", {title: "Sambungkan agent", ok: "Buat kredensial"})) return;
+    let label = where;
+    if (target === "new") {
+      let project;
+      try {
+        project = await post("/api/v1/projects", {path: folder, name: projectName || null});
+      } catch (e) {
+        return notify("Folder tidak bisa didaftarkan. Pastikan alamatnya lengkap dan foldernya ada.", true);
+      }
+      if (session !== csrf) return;
+      target = project.scope_id;
+      label = project.name + " (" + (project.created ? "baru didaftarkan" : "sudah terdaftar") + ")";
+      await loadProjects();
+    }
+    const issued = await post("/api/v1/agents", {scope_id: target, name, skills});
+    if (session !== csrf) return;
+    showCredential(issued, client, label);
+    notify("Kredensial dibuat.");
+    await loadAgents();
+    await loadStats();
+  } catch (e) { fail(e); }
+  finally { form.removeAttribute("aria-busy"); }
+}
+
 async function loadAgents() {
   await loadInto("agent-list", async () => {
     const r = await api("/api/v1/agents");
@@ -1527,15 +1689,31 @@ async function loadAgents() {
         meta("Sesi terakhir: " + (agent.last_session_at ? when(agent.last_session_at) : "belum tercatat")
           + " · tulisan tercatat: " + agent.recorded_writes + (agent.last_write_at ? " (terakhir " + when(agent.last_write_at) + ")" : "")),
         meta("ID " + agent.agent_id));
-      if (!revoked) a.append(make("div", "bar", button("Cabut akses", async () => {
-        if (!await ask("Cabut akses " + agent.name + "? Kredensialnya langsung berhenti berlaku dan tidak bisa diaktifkan lagi.", {title: "Cabut akses agent", ok: "Cabut akses", danger: true})) return;
-        try {
-          await api("/api/v1/agents/" + enc(agent.agent_id) + "/revoke", {method: "POST"});
-          notify("Akses " + agent.name + " dicabut.");
-        } catch (e) { fail(e); }
-        await loadAgents();
-        await loadStats();
-      }, "danger")));
+      if (!revoked) {
+        const actions = make("div", "bar");
+        const reads = agent.grants.some(g => g.plane === "master");
+        if (agent.grants.some(g => g.plane !== "master")) actions.append(button(reads ? "Cabut izin skill" : "Izinkan baca skill", async () => {
+          const text = reads
+            ? "Agent " + agent.name + " tidak lagi bisa membaca skill. Akses memorinya tetap."
+            : "Agent " + agent.name + " akan bisa membaca semua skill yang sudah Anda setujui. Hanya baca.";
+          if (!await ask(text, {title: reads ? "Cabut izin skill" : "Izinkan baca skill", ok: "Lanjutkan"})) return;
+          try {
+            await post("/api/v1/agents/" + enc(agent.agent_id) + "/skills", {enabled: !reads});
+            notify(reads ? "Izin skill dicabut." : "Agent sekarang bisa membaca skill.");
+          } catch (e) { fail(e); }
+          await loadAgents();
+        }));
+        actions.append(button("Cabut akses", async () => {
+          if (!await ask("Cabut akses " + agent.name + "? Kredensialnya langsung berhenti berlaku dan tidak bisa diaktifkan lagi.", {title: "Cabut akses agent", ok: "Cabut akses", danger: true})) return;
+          try {
+            await api("/api/v1/agents/" + enc(agent.agent_id) + "/revoke", {method: "POST"});
+            notify("Akses " + agent.name + " dicabut.");
+          } catch (e) { fail(e); }
+          await loadAgents();
+          await loadStats();
+        }, "danger"));
+        a.append(actions);
+      }
       return a;
     });
     if (r.truncated) out.push(meta("Hanya 100 agent pertama yang ditampilkan."));
@@ -2680,6 +2858,8 @@ $("project").addEventListener("change", () => {
   ["more", () => { if (offset >= 0) return graph(false); }],
   ["refresh-memories", loadMemories],
   ["refresh-agents", loadAgents],
+  ["connect-open", openConnect],
+  ["connect-cancel", () => { closeConnect(); $("connect-open").focus(); }],
   ["refresh-providers", loadProviders],
   ["refresh-backups", loadBackups],
   ["create-backup", createBackup],
@@ -2742,6 +2922,13 @@ $("logout").addEventListener("click", async () => {
 });
 $("dialog-cancel").addEventListener("click", closeDialog);
 window.addEventListener("hashchange", closeDialog);
+/* A shown credential must not linger on a page the owner has left. */
+window.addEventListener("hashchange", () => { if (parseRoute().view !== "agents") closeConnect(); });
+$("connect-form").addEventListener("submit", e => { e.preventDefault(); submitConnect(); });
+$("connect-scope").addEventListener("change", syncConnect);
+$("connect-client").addEventListener("change", e => {
+  if (Object.values(CLIENTS).some(c => c.name === $("connect-name").value)) $("connect-name").value = CLIENTS[e.target.value].name;
+});
 window.addEventListener("hashchange", () => { if (!$("app").hidden) route(true); });
 
 try { applyTheme(localStorage.getItem("lke-theme"), false); } catch (_) { applyTheme("system", false); }

@@ -1,11 +1,67 @@
-use super::db::{audit, canonical_root, now, open, sha};
+use super::db::{audit, canonical_root, now, open, sensitive, sha};
 use super::types::*;
 use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use std::path::Path;
 use uuid::Uuid;
 
+pub(crate) const MAX_DASHBOARD_AGENTS: i64 = 100;
+
 pub fn agent_issue(p: &DataPaths, scope: &str, name: &str) -> Result<IssuedAgent, LkeError> {
+    issue_agent(p, scope, name, false, None)
+}
+
+/// Dashboard issuance: Personal or project scope only, bounded active agents, and an
+/// optional read-only Master grant written in the same transaction.
+pub fn agent_issue_after_dashboard_auth(
+    p: &DataPaths,
+    scope: &str,
+    name: &str,
+    master_read: bool,
+) -> Result<IssuedAgent, LkeError> {
+    if scope == "master" {
+        return Err(LkeError::Input("choose a personal or project scope".into()));
+    }
+    if name.chars().any(char::is_control) || sensitive(name) {
+        return Err(LkeError::Input("agent name is not allowed".into()));
+    }
+    issue_agent(p, scope, name, master_read, Some(MAX_DASHBOARD_AGENTS))
+}
+
+/// Registers a folder from the dashboard, or returns the project that already owns it.
+pub fn project_register_after_dashboard_auth(
+    p: &DataPaths,
+    path: &str,
+    name: Option<&str>,
+) -> Result<(Project, bool), LkeError> {
+    let name = name.map(str::trim).filter(|value| !value.is_empty());
+    if path.trim().is_empty()
+        || path.len() > 1024
+        || path.contains('\0')
+        || name.is_some_and(|value| {
+            value.len() > 100 || value.chars().any(char::is_control) || sensitive(value)
+        })
+    {
+        return Err(LkeError::Input("invalid project folder or name".into()));
+    }
+    let path = path.trim();
+    if !Path::new(path).is_absolute() {
+        return Err(LkeError::Input("project folder must be absolute".into()));
+    }
+    match project_resolve(p, path) {
+        Ok(existing) => Ok((existing, false)),
+        Err(LkeError::NotFound(_)) => project(p, path, name).map(|created| (created, true)),
+        Err(error) => Err(error),
+    }
+}
+
+fn issue_agent(
+    p: &DataPaths,
+    scope: &str,
+    name: &str,
+    master_read: bool,
+    max_active: Option<i64>,
+) -> Result<IssuedAgent, LkeError> {
     if name.trim().is_empty() || name.len() > 100 || name.contains('\0') {
         return Err(LkeError::Input(
             "agent name must be 1–100 characters".into(),
@@ -19,6 +75,18 @@ pub fn agent_issue(p: &DataPaths, scope: &str, name: &str) -> Result<IssuedAgent
         })
         .optional()?;
     let plane = plane.ok_or_else(|| LkeError::NotFound("scope not found".into()))?;
+    if let Some(max) = max_active {
+        let active: i64 = t.query_row(
+            "SELECT count(*) FROM agents WHERE revoked_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        if active >= max {
+            return Err(LkeError::Quota(
+                "active agent limit reached; revoke an unused agent".into(),
+            ));
+        }
+    }
     let mut entropy = [0u8; 32];
     getrandom::getrandom(&mut entropy).map_err(|e| LkeError::Entropy(e.to_string()))?;
     let token = entropy
@@ -45,6 +113,14 @@ pub fn agent_issue(p: &DataPaths, scope: &str, name: &str) -> Result<IssuedAgent
         created_at,
         &serde_json::json!({"name":name.trim(),"can_write":can_write}).to_string(),
     )?;
+    if master_read && plane != "master" {
+        t.execute(
+            "INSERT INTO agent_grants(agent_id,scope_id,can_read,can_write,created_at)
+             VALUES(?1,'master',1,0,?2)",
+            rusqlite::params![id, created_at],
+        )?;
+        audit(&t, "master", "agent.grant_master", &id, created_at, "{}")?;
+    }
     t.commit()?;
     Ok(IssuedAgent {
         agent_id: id,
