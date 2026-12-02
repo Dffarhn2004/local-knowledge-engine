@@ -109,6 +109,23 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 println!("revoked agent {id}");
                 Ok(())
             }
+            Some(action @ ("grant-master" | "revoke-master")) => {
+                let id = arg(&mut a, "agent UUID")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!(
+                        "unexpected argument {value}"
+                    )));
+                }
+                let paths = paths::DataPaths::resolve()?;
+                if action == "grant-master" {
+                    storage::agent_grant_master_read(&paths, &id)?;
+                    println!("agent {id} can now read approved Master skills");
+                } else {
+                    storage::agent_revoke_master_read(&paths, &id)?;
+                    println!("removed Master read from agent {id}");
+                }
+                Ok(())
+            }
             Some("verify") => {
                 let scope = arg(&mut a, "scope UUID")?;
                 let write = match a.next().as_deref() {
@@ -142,7 +159,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
                 Ok(())
             }
             _ => Err(error::LkeError::Input(
-                "usage: lke agent <add|revoke|verify>".into(),
+                "usage: lke agent <add|revoke|grant-master|revoke-master|verify>".into(),
             )),
         },
         Some("skill") => match a.next().as_deref() {
@@ -1251,7 +1268,7 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
         }
         _ => {
             println!(
-                "lke --version | init | serve | doctor | model <status|pack-create|install|activate|deactivate|remove|reindex> ... | capture <template|start|checkpoint|end|handover|handovers|hook|adapter-print> ... | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests-valid-only <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
+                "lke --version | init | serve | doctor | model <status|pack-create|install|activate|deactivate|remove|reindex> ... | capture <template|start|checkpoint|end|handover|handovers|hook|adapter-print> ... | project register <directory> [name] | project list | project alias <uuid> <worktree> | agent add <scope-uuid> <name> | agent revoke <agent-uuid> | agent grant-master <agent-uuid> | agent revoke-master <agent-uuid> | agent verify <scope-uuid> [--write] < credential-stdin | master status | master search <query> | skill list | skill export <active-skill-key> <output-parent-directory> | skill export-all <output-parent-directory> | skill preview <manifest-json> | skill manifest <directory> <pack-id> <version> <source-url> <revision> <license> <output-json> [license-sha256] | skill inspect-folder <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> [license-sha256] | skill manifests-valid-only <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill manifests <parent-directory> <pack-id-prefix> <version> <source-url> <revision> <license> <output-parent> [license-sha256] | skill preview-batch <manifest-directory> | skill diff <manifest-json> | skill evaluate <fixture-json> | memory write < request.json | memory get <scope> <id> | graph export <scope> <file> | graph import <target-scope> <file> --dry-run|--apply | backup [destination] | restore <backup> [scratch-destination] | validate-seeds"
             );
             Ok(())
         }

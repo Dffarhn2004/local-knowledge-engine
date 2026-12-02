@@ -6,6 +6,7 @@ use super::db::{
 use super::types::*;
 use crate::{error::LkeError, paths::DataPaths};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use uuid::Uuid;
 
@@ -2355,6 +2356,82 @@ pub(crate) fn skill_tokens(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Filler words that must not make a skill eligible or inflate its task score.
+const ROUTE_STOPWORDS: &[&str] = &[
+    "about", "after", "all", "an", "and", "any", "app", "are", "as", "at", "base", "be", "before",
+    "but", "by", "can", "do", "does", "for", "from", "get", "has", "have", "how", "if", "in",
+    "into", "is", "it", "its", "large", "long", "make", "me", "more", "my", "new", "no", "not",
+    "of", "on", "or", "our", "out", "should", "some", "starts", "task", "that", "the", "their",
+    "them", "then", "there", "these", "this", "to", "up", "us", "use", "using", "was", "we",
+    "what", "when", "where", "which", "will", "with", "would", "you", "your",
+];
+const BUNDLED_DESCRIPTION_PREFIX: &str = "Original LKE baseline guidance:";
+const MAX_ROUTE_SCANNED_SKILLS: usize = 2000;
+const MAX_ROUTE_CANDIDATES: usize = 200;
+
+pub(crate) fn route_terms(text: &str) -> BTreeSet<String> {
+    let mut terms = skill_tokens(text);
+    terms.retain(|term| !ROUTE_STOPWORDS.contains(&term.as_str()));
+    terms
+}
+
+/// Curated routing metadata: local stable key, title, description and triggers.
+/// Instruction bodies, JSON field names and external pack IDs never make a skill eligible.
+fn skill_route_metadata(skill: &ActiveSkill) -> BTreeSet<String> {
+    let local_key = skill
+        .stable_key
+        .rsplit("::")
+        .next()
+        .unwrap_or(&skill.stable_key);
+    let description = skill
+        .description
+        .strip_prefix(BUNDLED_DESCRIPTION_PREFIX)
+        .unwrap_or(&skill.description);
+    let mut terms = route_terms(&format!("{local_key} {} {description}", skill.title));
+    if let Some(triggers) = skill.content.get("triggers").and_then(|v| v.as_array()) {
+        for trigger in triggers.iter().filter_map(serde_json::Value::as_str) {
+            terms.extend(route_terms(trigger));
+        }
+    }
+    terms
+}
+
+/// Scans active approved skills in stable-key order and keeps the best metadata matches.
+/// The boolean reports that the scan limit left skills unexamined.
+fn route_candidates(
+    connection: &Connection,
+    signal: &BTreeSet<String>,
+) -> Result<(Vec<ActiveSkill>, bool), LkeError> {
+    if signal.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    let mut statement = connection.prepare(
+        "SELECT s.skill_id,s.version,s.title,s.description,s.trust_state,s.status,
+                s.protected,s.content_json
+         FROM master_skills s
+         JOIN master_packs p ON p.pack_id=s.pack_id AND p.version=s.version
+         WHERE s.active=1 AND p.active=1 AND s.trust_state='owner_approved'
+         ORDER BY s.skill_id LIMIT ?1",
+    )?;
+    let rows = statement.query_map([MAX_ROUTE_SCANNED_SKILLS as i64 + 1], active_skill_from_row)?;
+    let mut best = BTreeMap::<(Reverse<usize>, String), ActiveSkill>::new();
+    for (index, row) in rows.enumerate() {
+        if index == MAX_ROUTE_SCANNED_SKILLS {
+            return Ok((best.into_values().collect(), true));
+        }
+        let skill = row?;
+        let hits = signal.intersection(&skill_route_metadata(&skill)).count();
+        if hits == 0 {
+            continue;
+        }
+        best.insert((Reverse(hits), skill.stable_key.clone()), skill);
+        if best.len() > MAX_ROUTE_CANDIDATES {
+            best.pop_last();
+        }
+    }
+    Ok((best.into_values().collect(), false))
+}
+
 pub(crate) fn append_required_skill(
     connection: &Connection,
     skill: &ActiveSkill,
@@ -2430,10 +2507,10 @@ pub fn route_skills(
     }
     let task_text = task_type.map_or_else(|| task.to_string(), |kind| format!("{kind} {task}"));
     let stack_text = stack.unwrap_or("");
-    let query_text = format!("{task_text} {stack_text}");
-    let fts = skill_fts_query(&query_text);
+    // The task type only contributes to scoring; on its own it never makes a skill eligible.
+    let signal = route_terms(&format!("{task} {stack_text}"));
     let connection = open(&p.database())?;
-    let candidates = active_skills_query(&connection, None, fts.as_deref(), 200, 0)?;
+    let (candidates, scan_truncated) = route_candidates(&connection, &signal)?;
     let project_exceptions = {
         let mut statement = connection.prepare(
             "SELECT skill_id,version,reason FROM project_skill_links
@@ -2458,8 +2535,8 @@ pub fn route_skills(
             serde_json::json!({"skill_id":skill_id,"version":version,"reason":reason})
         })
         .collect::<Vec<_>>();
-    let task_terms = skill_tokens(&task_text);
-    let stack_terms = skill_tokens(stack_text);
+    let task_terms = route_terms(&task_text);
+    let stack_terms = route_terms(stack_text);
     let mut ranked = Vec::<(f64, ActiveSkill, String)>::new();
     for skill in candidates {
         if exception_keys.contains(&(skill.stable_key.clone(), skill.revision.clone())) {
@@ -2527,7 +2604,7 @@ pub fn route_skills(
     let mut selected_ids = BTreeSet::new();
     let mut deferred = Vec::<String>::new();
     let mut conflicts = Vec::<String>::new();
-    let mut truncated = false;
+    let mut truncated = scan_truncated;
     for (score, skill, reason) in ranked.iter().take(max_skills.saturating_mul(4)) {
         if selected_ids.contains(&skill.stable_key) {
             continue;

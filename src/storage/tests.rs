@@ -745,6 +745,71 @@ fn agent_tokens_are_hashed_scoped_and_revocable() {
 }
 
 #[test]
+fn master_read_grant_is_owner_issued_read_only_and_removable() {
+    let p = fixture("master-grant");
+    init(&p).expect("init");
+    let project_root = p.root.join("grant-project");
+    std::fs::create_dir_all(&project_root).expect("project directory");
+    let project =
+        project(&p, project_root.to_str().expect("utf-8"), Some("grant")).expect("register");
+    let issued = agent_issue(&p, &project.scope, "skill-reader").expect("issue");
+    let other = agent_issue(&p, &project.scope, "other").expect("issue other");
+    let auth = authorize_agent(&p, &issued.token).expect("authorize");
+    assert!(!agent_has_scope(&auth, "master", false));
+
+    agent_grant_master_read(&p, &issued.agent_id).expect("grant");
+    let auth = authorize_agent(&p, &issued.token).expect("authorize granted");
+    assert!(agent_has_scope(&auth, "master", false));
+    assert!(!agent_has_scope(&auth, "master", true));
+    assert!(agent_has_scope(&auth, &project.scope, true));
+    assert!(!agent_has_scope(&auth, "personal", false));
+    let other_auth = authorize_agent(&p, &other.token).expect("authorize other");
+    assert!(!agent_has_scope(&other_auth, "master", false));
+    assert!(matches!(
+        agent_grant_master_read(&p, &issued.agent_id),
+        Err(LkeError::Conflict(_))
+    ));
+
+    agent_revoke_master_read(&p, &issued.agent_id).expect("remove grant");
+    let auth = authorize_agent(&p, &issued.token).expect("authorize after removal");
+    assert!(!agent_has_scope(&auth, "master", false));
+    assert!(agent_has_scope(&auth, &project.scope, true));
+    assert!(matches!(
+        agent_revoke_master_read(&p, &issued.agent_id),
+        Err(LkeError::NotFound(_))
+    ));
+
+    let master_only = agent_issue(&p, "master", "master-only").expect("issue Master agent");
+    assert!(matches!(
+        agent_revoke_master_read(&p, &master_only.agent_id),
+        Err(LkeError::Conflict(_))
+    ));
+    assert!(matches!(
+        agent_grant_master_read(&p, "missing-agent"),
+        Err(LkeError::NotFound(_))
+    ));
+
+    agent_grant_master_read(&p, &issued.agent_id).expect("grant again");
+    agent_revoke(&p, &issued.agent_id).expect("revoke agent");
+    assert!(!agent_scope_check(&p, &issued.agent_id, "master", false).expect("check"));
+    assert!(matches!(
+        agent_grant_master_read(&p, &issued.agent_id),
+        Err(LkeError::Conflict(_))
+    ));
+    let connection = open(&p.database()).expect("open database");
+    let revoke_scope: String = connection
+        .query_row(
+            "SELECT scope_id FROM audit_events WHERE action='agent.revoke'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("revoke audit");
+    assert_eq!(revoke_scope, project.scope);
+    drop(connection);
+    let _ = std::fs::remove_dir_all(p.root);
+}
+
+#[test]
 fn graph_neighbors_are_scoped_depth_bounded_and_hide_drafts() {
     let p = fixture("graph-neighbors");
     let initialized = init(&p).expect("init");
@@ -2341,5 +2406,138 @@ fn chat_history_is_scoped_bounded_redacted_and_removed_by_delete_and_purge() {
             .expect("list after purge")
             .is_empty()
     );
+    let _ = std::fs::remove_dir_all(paths.root);
+}
+
+fn routed_keys(paths: &DataPaths, scope: &str, task: &str, task_type: Option<&str>) -> Vec<String> {
+    route_skills(paths, scope, task, None, task_type, 8, 8192).expect("route skills")["selected"]
+        .as_array()
+        .expect("selected array")
+        .iter()
+        .map(|item| item["key"].as_str().expect("skill key").to_string())
+        .collect()
+}
+
+fn activate_starter(paths: &DataPaths) {
+    let inventory = master_skill_inventory(paths, 50).expect("starter inventory");
+    let manifest = inventory["pack"]["manifest_sha256"]
+        .as_str()
+        .expect("starter manifest");
+    approve_bundled_skills_after_dashboard_auth(paths, manifest).expect("activate starter");
+}
+
+#[test]
+fn skill_routing_matches_triggers_and_stable_keys() {
+    let paths = fixture("skill-routing-metadata");
+    init(&paths).expect("init");
+    let task = "redesign a web dashboard UI";
+    assert!(routed_keys(&paths, "personal", task, None).is_empty());
+    activate_starter(&paths);
+
+    let selected = routed_keys(&paths, "personal", task, None);
+    assert_eq!(
+        selected,
+        [
+            "ui-ux.accessibility",
+            "ui-ux.design-tokens",
+            "ui-ux.visual-hierarchy"
+        ]
+    );
+    assert_eq!(selected, routed_keys(&paths, "personal", task, None));
+    // Trigger only ("unexplained behavior") and stable key only ("workflow", "ai").
+    assert!(
+        routed_keys(&paths, "personal", "unexplained crash", None)
+            .contains(&"workflow.systematic-debugging".to_string())
+    );
+    assert!(
+        routed_keys(&paths, "personal", "ai", None).contains(&"ai.context-budgeting".to_string())
+    );
+    let _ = std::fs::remove_dir_all(paths.root);
+}
+
+#[test]
+fn skill_routing_ignores_filler_boilerplate_and_task_type_alone() {
+    let paths = fixture("skill-routing-unrelated");
+    init(&paths).expect("init");
+    activate_starter(&paths);
+    for task in [
+        "bake a chocolate cake",
+        "book a new holiday for any of my long weekends",
+        "find the original receipt and some guidance",
+        "what is the weather in Jakarta",
+    ] {
+        assert!(
+            routed_keys(&paths, "personal", task, None).is_empty(),
+            "unrelated task selected skills: {task}"
+        );
+    }
+    for task_type in ["implement", "review", "debug", "design", "test", "plan"] {
+        assert!(
+            routed_keys(&paths, "personal", "water the garden", Some(task_type)).is_empty(),
+            "task type alone selected skills: {task_type}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(paths.root);
+}
+
+#[test]
+fn skill_routing_metadata_matches_respect_state_and_project_exceptions() {
+    let paths = fixture("skill-routing-filters");
+    init(&paths).expect("init");
+    let root = paths.root.join("routing-project");
+    std::fs::create_dir_all(&root).expect("create project root");
+    let project = project(
+        &paths,
+        root.to_str().expect("UTF-8 project path"),
+        Some("routing-filter-project"),
+    )
+    .expect("register project");
+    activate_starter(&paths);
+    write(
+        &paths,
+        write_input(
+            &project.scope,
+            "project.ui.policy",
+            "Project UI policy",
+            "Use the project-specific hierarchy rules.",
+            "project-ui-policy",
+        ),
+    )
+    .expect("create project evidence");
+    create_project_skill_exception_after_dashboard_auth(
+        &paths,
+        &project.scope,
+        "ui-ux.visual-hierarchy",
+        "1.0.0",
+        "src/config.rs:10",
+        "The project has its own hierarchy rules.",
+    )
+    .expect("create exception");
+    let connection = rusqlite::Connection::open(paths.database()).expect("open database");
+    connection
+        .execute(
+            "UPDATE master_skills SET active=0 WHERE skill_id='ui-ux.design-tokens'",
+            [],
+        )
+        .expect("deactivate one skill");
+
+    let task = "redesign a web dashboard UI";
+    assert_eq!(
+        routed_keys(&paths, &project.scope, task, None),
+        ["ui-ux.accessibility"]
+    );
+    assert_eq!(
+        routed_keys(&paths, "personal", task, None),
+        ["ui-ux.accessibility", "ui-ux.visual-hierarchy"]
+    );
+    connection
+        .execute(
+            "UPDATE master_skills SET trust_state='review_required'
+             WHERE skill_id='ui-ux.accessibility'",
+            [],
+        )
+        .expect("withdraw approval");
+    assert!(routed_keys(&paths, &project.scope, task, None).is_empty());
+    drop(connection);
     let _ = std::fs::remove_dir_all(paths.root);
 }

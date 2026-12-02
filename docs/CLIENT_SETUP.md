@@ -44,6 +44,17 @@ $ProjectScope = Read-Host "Paste the project scope UUID from lke project registe
 
 Do not paste credentials into a checked-in file or command argument. Keep the returned credentials available only while setting the corresponding client environment variable. Use separate grants so one client can be revoked without rotating the others.
 
+### Optional: let an agent read approved skills
+
+A new agent can use only its own scope. Skill tools also need a Master read grant, which the owner adds per agent. Use the `agent_id=` value printed by `lke agent add`:
+
+```powershell
+$AgentId = Read-Host "Paste the agent_id"
+& $Lke agent grant-master $AgentId
+```
+
+The grant is read-only, covers approved active Master skills and registry search, and is recorded in the audit log. Remove it with `& $Lke agent revoke-master $AgentId`. Revoking the agent removes all of its access. These commands exist in builds newer than commit `a83792a`.
+
 ## 3. Start LKE
 
 Keep this foreground process running while using a client:

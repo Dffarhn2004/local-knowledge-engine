@@ -1575,16 +1575,8 @@ mod tests {
         let denied = json_body(denied).await;
         assert!(denied["result"]["isError"].as_bool().unwrap_or(false));
 
-        let grant_connection =
-            rusqlite::Connection::open(paths.database()).expect("open test grant database");
-        grant_connection
-            .execute(
-                "INSERT INTO agent_grants(agent_id,scope_id,can_read,can_write,created_at)
-                 VALUES(?1,'master',1,0,0)",
-                [&issued.agent_id],
-            )
+        storage::agent_grant_master_read(&paths, &issued.agent_id)
             .expect("add explicit Master read grant");
-        drop(grant_connection);
 
         let resource_result = send(
             state,

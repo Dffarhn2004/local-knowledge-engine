@@ -48,7 +48,7 @@ cargo run --locked -- project list
 cargo run --locked -- agent add <project-scope-uuid> "codex"
 ```
 
-The agent credential is shown once. LKE does not edit client configuration automatically. Follow [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md) for the Windows preview binary, local setup, and environment-based Cursor, Codex, or Claude Code configuration. See [MCP_SPEC.md](MCP_SPEC.md) for the transport contract and [docs/OPERATIONS.md](docs/OPERATIONS.md) for local operation.
+The agent credential is shown once. To let that agent read approved skills over MCP, the owner can add a read-only Master grant with `lke agent grant-master <agent-uuid>` (remove it with `revoke-master`). LKE does not edit client configuration automatically. Follow [docs/CLIENT_SETUP.md](docs/CLIENT_SETUP.md) for the Windows preview binary, local setup, and environment-based Cursor, Codex, or Claude Code configuration. See [MCP_SPEC.md](MCP_SPEC.md) for the transport contract and [docs/OPERATIONS.md](docs/OPERATIONS.md) for local operation.
 
 ## Portable graph transfer
 

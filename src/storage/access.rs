@@ -52,12 +52,83 @@ pub fn agent_issue(p: &DataPaths, scope: &str, name: &str) -> Result<IssuedAgent
     })
 }
 
+fn require_live_agent(t: &rusqlite::Transaction<'_>, agent_id: &str) -> Result<(), LkeError> {
+    let revoked: Option<Option<i64>> = t
+        .query_row(
+            "SELECT revoked_at FROM agents WHERE agent_id=?1",
+            [agent_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match revoked {
+        None => Err(LkeError::NotFound("agent not found".into())),
+        Some(Some(_)) => Err(LkeError::Conflict("agent is revoked".into())),
+        Some(None) => Ok(()),
+    }
+}
+
+/// Owner-only: lets an existing agent read approved Master skills. Never grants Master write.
+pub fn agent_grant_master_read(p: &DataPaths, agent_id: &str) -> Result<(), LkeError> {
+    let mut c = open(&p.database())?;
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    require_live_agent(&t, agent_id)?;
+    let created_at = now()?;
+    let changed = t.execute(
+        "INSERT OR IGNORE INTO agent_grants(agent_id,scope_id,can_read,can_write,created_at)
+         VALUES(?1,'master',1,0,?2)",
+        rusqlite::params![agent_id, created_at],
+    )?;
+    if changed != 1 {
+        return Err(LkeError::Conflict(
+            "agent already has a Master grant".into(),
+        ));
+    }
+    audit(
+        &t,
+        "master",
+        "agent.grant_master",
+        agent_id,
+        created_at,
+        "{}",
+    )?;
+    t.commit()?;
+    Ok(())
+}
+
+/// Owner-only: removes Master read while keeping the agent's other grants.
+pub fn agent_revoke_master_read(p: &DataPaths, agent_id: &str) -> Result<(), LkeError> {
+    let mut c = open(&p.database())?;
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    require_live_agent(&t, agent_id)?;
+    let others: i64 = t.query_row(
+        "SELECT count(*) FROM agent_grants WHERE agent_id=?1 AND scope_id<>'master'",
+        [agent_id],
+        |r| r.get(0),
+    )?;
+    if others == 0 {
+        return Err(LkeError::Conflict(
+            "Master is this agent's only grant; revoke the agent instead".into(),
+        ));
+    }
+    let changed = t.execute(
+        "DELETE FROM agent_grants WHERE agent_id=?1 AND scope_id='master'",
+        [agent_id],
+    )?;
+    if changed != 1 {
+        return Err(LkeError::NotFound("agent has no Master grant".into()));
+    }
+    audit(&t, "master", "agent.revoke_master", agent_id, now()?, "{}")?;
+    t.commit()?;
+    Ok(())
+}
+
 pub fn agent_revoke(p: &DataPaths, agent_id: &str) -> Result<(), LkeError> {
     let mut c = open(&p.database())?;
     let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let scope: Option<String> = t
         .query_row(
-            "SELECT scope_id FROM agent_grants WHERE agent_id=?1 ORDER BY scope_id LIMIT 1",
+            "SELECT scope_id FROM agent_grants WHERE agent_id=?1
+             ORDER BY scope_id='master',scope_id LIMIT 1",
             [agent_id],
             |r| r.get(0),
         )
