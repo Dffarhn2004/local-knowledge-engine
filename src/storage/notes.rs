@@ -147,20 +147,26 @@ fn resolve_link(t: &Transaction<'_>, scope: &str, raw: &str, source: &str) -> Re
     if let Some((Some(kind), Some(id))) = old {
         if target_exists(t, scope, &kind, &id)? { return Ok((Some(kind), Some(id))); }
     }
+    let base = raw.split(['#', '^']).next().unwrap_or(raw);
+    if base.is_empty() && (raw.starts_with('#') || raw.starts_with('^')) {
+        return Ok((Some("note".into()), Some(source.into())));
+    }
     for (prefix, kind) in [("note:", "note"), ("memory:", "memory")] {
-        if let Some(id) = raw.strip_prefix(prefix) {
+        if let Some(id) = base.strip_prefix(prefix) {
             if target_exists(t, scope, kind, id)? { return Ok((Some(kind.into()), Some(id.into()))); }
             return Ok((None, None));
         }
     }
+    let filename = base.rsplit('/').next().unwrap_or(base);
+    let title = filename.strip_suffix(".md").unwrap_or(filename);
     let note: Option<String> = t.query_row(
         "SELECT id FROM workspace_notes WHERE scope_id=?1 AND title=?2 COLLATE NOCASE AND state='draft'",
-        params![scope, raw], |r| r.get(0),
+        params![scope, title], |r| r.get(0),
     ).optional()?;
     let mut memory_stmt = t.prepare(
         "SELECT n.id FROM nodes n JOIN node_revisions r ON r.scope_id=n.scope_id AND r.node_id=n.id AND r.is_current=1
          WHERE n.scope_id=?1 AND r.title=?2 COLLATE NOCASE AND r.state IN('active','draft','disputed') LIMIT 2")?;
-    let memories = memory_stmt.query_map(params![scope, raw], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    let memories = memory_stmt.query_map(params![scope, title], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
     if memories.len() > 1 { return Ok((None, None)); }
     let memory = memories.into_iter().next();
     match (note, memory) {
