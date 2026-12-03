@@ -18,6 +18,7 @@ mod retrieval;
 mod semantic;
 mod sessions;
 mod types;
+mod vault_sync;
 
 #[cfg(test)]
 mod tests;
@@ -37,3 +38,4 @@ pub use retrieval::*;
 pub use semantic::*;
 pub use sessions::*;
 pub use types::*;
+pub use vault_sync::*;

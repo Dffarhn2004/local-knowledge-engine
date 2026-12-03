@@ -33,7 +33,8 @@ pub(crate) const MIGRATION_17: &str = include_str!("../../migrations/0017_semant
 pub(crate) const MIGRATION_18: &str = include_str!("../../migrations/0018_maintenance_jobs.sql");
 pub(crate) const MIGRATION_19: &str = include_str!("../../migrations/0019_chat_history.sql");
 pub(crate) const MIGRATION_20: &str = include_str!("../../migrations/0020_workspace_notes.sql");
-pub(crate) const MIGRATIONS: [(i64, &str); 20] = [
+pub(crate) const MIGRATION_21: &str = include_str!("../../migrations/0021_vault_sync.sql");
+pub(crate) const MIGRATIONS: [(i64, &str); 21] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -54,8 +55,9 @@ pub(crate) const MIGRATIONS: [(i64, &str); 20] = [
     (18, MIGRATION_18),
     (19, MIGRATION_19),
     (20, MIGRATION_20),
+    (21, MIGRATION_21),
 ];
-pub(crate) const LATEST_SCHEMA_VERSION: i64 = 20;
+pub(crate) const LATEST_SCHEMA_VERSION: i64 = 21;
 
 pub(crate) fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()

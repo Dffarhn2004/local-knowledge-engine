@@ -2,7 +2,7 @@
 
 LKE is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback.
 
-The [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md) is being implemented on `codex/obsidian-workspace`: scoped Markdown draft notes, internal links, backlinks, local/global note graphs, and explicit Markdown vault export/import alongside evidence-backed agent memories. This branch is unverified and not merged to `main`.
+The [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md) is being implemented on `codex/obsidian-workspace`: scoped Markdown drafts, links/backlinks, note graphs, Markdown vault export/import, and optional automatic local vault synchronization with owner-resolved conflicts. This branch is unverified and not merged to `main`.
 
 ## Status
 
@@ -68,7 +68,7 @@ The importer validates the complete file and refuses canonical-key collisions; i
 
 ## Markdown note workspace (feature branch)
 
-After building this branch and running `lke init` to apply schema v20, open **Pengetahuan → Catatan** in the loopback dashboard. Select Personal or one project, create a draft, type `[[` to find notes/memories, and use the right panel for backlinks and graph navigation. Notes are separate from agent memory and remain outside MCP retrieval. **Jadikan memori agent** opens the existing owner-memory form prefilled from a saved note; the owner reviews and submits it as a separate active assertion. The preview renders a safe, limited Markdown subset; raw HTML and remote media are inert text.
+After building this branch and running `lke init` to apply schema v21, open **Pengetahuan → Catatan** in the loopback dashboard. Select Personal or one project, create a draft, type `[[` to find notes/memories, and use the right panel for backlinks and graph navigation. Notes are separate from agent memory and remain outside MCP retrieval. **Jadikan memori agent** opens the existing owner-memory form prefilled from a saved note; the owner reviews and submits it as a separate active assertion. The inert preview renders common Markdown, tables, tasks, callouts, footnotes, wikilinks, and fenced code. Math notation remains visible source text; raw HTML and remote media are never executed or loaded.
 
 Export up to 500 draft notes (8 MiB total) to a new folder under an existing directory:
 
@@ -76,7 +76,9 @@ Export up to 500 draft notes (8 MiB total) to a new folder under an existing dir
 lke notes export personal .\exports
 ```
 
-Open the resulting `LKE-vault-...` folder in Obsidian. Safe titles become filenames; names that are unsafe or collide get an ID suffix. Frontmatter carries the stable ID, human title as an alias, and tags. The export never overwrites an existing folder. Edits made in Obsidian are not automatically imported into LKE; the scoped SQLite store remains authoritative. Back up the database before upgrading to schema v20 because older binaries cannot open the upgraded store.
+Open the resulting `LKE-vault-...` folder in Obsidian. Safe titles become filenames; names that are unsafe or collide get an ID suffix. Frontmatter carries the stable ID, human title as an alias, and tags. The explicit export never overwrites an existing folder.
+
+For continuous sync, attach a separate **empty existing folder** through **Pengetahuan → Catatan → Vault Markdown lokal**. A `.obsidian` settings folder may already exist; copy Markdown notes into the attached folder after connecting. While `lke serve` runs, it scans every five seconds (up to 500 files, 8 MiB, four folder levels), writes new drafts to disk, imports new Markdown files as drafts, and exchanges one-sided edits. A renamed LKE-exported file retains its binding through `lke_id`. Simultaneous edits, deleted files and invalid notes need owner attention in the vault panel; no note or file is automatically deleted. Disconnecting keeps both copies. Neither side wins a conflict automatically. Back up the database and vault before upgrading to schema v21 because older binaries cannot open the upgraded store.
 
 To bring a folder of Markdown files back, preview first, inspect `conflicts` and copy the exact `expected_hash` from the preview. Apply creates a verified database backup and inserts new draft notes without overwriting existing titles:
 
@@ -85,7 +87,7 @@ lke notes import personal .\exports\LKE-vault-... --dry-run
 lke notes import personal .\exports\LKE-vault-... --apply <expected_hash>
 ```
 
-The importer reads up to 500 UTF-8 `.md` files and 8 MiB, at most four folder levels. Symlinks and title collisions are refused. It recognizes LKE's own frontmatter; other Markdown frontmatter remains as note text. Imported links between matching filenames are rewritten to stable local IDs. This is explicit import, not automatic two-way synchronization.
+The importer reads up to 500 UTF-8 `.md` files and 8 MiB, at most four folder levels. Symlinks and title collisions are refused. It recognizes LKE's own frontmatter; other Markdown frontmatter remains as note text. Imported links between matching filenames are rewritten to stable local IDs. This CLI operation remains separate from automatic sync.
 
 ## Agent Skills export
 

@@ -11,6 +11,8 @@ function resetNotes() {
   $("note-heading").textContent = "Pilih catatan";
   $("note-title").value = ""; $("note-body").value = ""; $("note-tags").value = "";
   $("note-search").value = "";
+  $("vault-path").value = ""; $("vault-attach").hidden = false;
+  $("vault-detach").hidden = true; $("vault-scan").hidden = true;
   $("note-suggestions").replaceChildren(); $("note-suggestions").hidden = true;
   $("note-graph-status").textContent = ""; $("note-plot").replaceChildren();
   $("note-count").textContent = ""; $("note-more").hidden = true;
@@ -63,8 +65,8 @@ async function newNote() {
   await loadNoteGraph();
 }
 
-async function openNote(id) {
-  if (noteCurrent?.id === id && !noteDirty) return;
+async function openNote(id, force = false) {
+  if (noteCurrent?.id === id && !noteDirty && !force) return;
   if (!await leaveNote()) return;
   const s = scope, current = token("note-detail");
   try {
@@ -92,6 +94,79 @@ async function openNote(id) {
     document.querySelectorAll(".note-entry").forEach(b => b.setAttribute("aria-current", String(b.firstChild?.textContent === d.note.title)));
     await loadNoteGraph();
   } catch (e) { if (current()) fail(e); }
+}
+
+async function loadVaultStatus() {
+  if (!scope) return;
+  const s = scope, current = token("vault-status");
+  try {
+    const v = await api("/api/v1/workspace/vault?" + query({scope_id: s}));
+    if (!current()) return;
+    const attached = Boolean(v.root_path);
+    $("vault-attach").hidden = attached; $("vault-detach").hidden = !attached; $("vault-scan").hidden = !attached;
+    $("vault-path").disabled = attached;
+    if (attached) $("vault-path").value = v.root_path;
+    $("vault-status").replaceChildren(...[
+      meta(attached ? "Terhubung: " + v.root_path : "Belum ada vault yang terhubung."),
+      attached ? meta(v.synced + " sinkron · " + v.conflicts + " konflik · " + v.missing + " file hilang") : null,
+      v.last_error ? el("p", v.last_error, "warning") : null
+    ].filter(Boolean));
+    const rows = v.attention.map(item => {
+      const card = record(item.relative_path, badge(item.state === "missing" ? "File hilang" : "Konflik", "warn"));
+      const actions = make("div", "bar");
+      if (item.state === "conflict" && item.disk_sha256) actions.append(button("Pakai isi file", () => resolveVault(item, "use_file")));
+      actions.append(button(item.state === "missing" ? "Pulihkan file" : "Pakai isi LKE", () => resolveVault(item, "use_note")));
+      card.append(actions);
+      return card;
+    });
+    $("vault-conflicts").replaceChildren(...rows);
+  } catch (e) { if (current()) $("vault-status").replaceChildren(errorState(e, loadVaultStatus)); }
+}
+
+async function attachVault() {
+  const s = scope, path = $("vault-path").value.trim();
+  if (!path) return notify("Isi path folder vault yang sudah ada.", true);
+  if (!await ask("Folder kosong ini akan ditautkan ke scope terpilih. Saat LKE berjalan, perubahan catatan di kedua sisi akan disinkronkan. Perubahan serentak ditahan sebagai konflik.",
+    {title: "Hubungkan vault lokal", ok: "Hubungkan"})) return;
+  try {
+    await post("/api/v1/workspace/vault", {scope_id: s, path});
+    if (s !== scope) return;
+    notify("Vault terhubung. Sinkronisasi dimulai saat server berjalan.");
+    await loadVaultStatus();
+  } catch (e) { fail(e); }
+}
+async function detachVault() {
+  const s = scope;
+  if (!await ask("Sinkronisasi folder dihentikan. File di folder dan catatan di LKE tetap ada.", {title: "Putuskan vault", ok: "Putuskan"})) return;
+  try {
+    await api("/api/v1/workspace/vault?" + query({scope_id: s}), {method: "DELETE"});
+    if (s !== scope) return;
+    $("vault-path").value = ""; $("vault-path").disabled = false;
+    await loadVaultStatus(); notify("Vault diputuskan tanpa menghapus file.");
+  } catch (e) { fail(e); }
+}
+async function scanVault() {
+  const s = scope;
+  try {
+    await post("/api/v1/workspace/vault/scan", {scope_id: s});
+    if (s !== scope) return;
+    await loadVaultStatus(); await loadNotes();
+    if (noteCurrent && !noteDirty) await openNote(noteCurrent.id, true);
+    notify("Folder vault diperiksa.");
+  } catch (e) { fail(e); }
+}
+async function resolveVault(item, action) {
+  const s = scope;
+  if (!await ask("Konflik " + item.relative_path + ". Pilihan ini menimpa sisi lain sesuai versi yang saat ini ditampilkan. Periksa isinya sebelum lanjut.",
+    {title: "Selesaikan konflik vault", ok: action === "use_file" ? "Pakai file" : "Pakai LKE"})) return;
+  try {
+    await post("/api/v1/workspace/vault/resolve", {scope_id: s, note_id: item.note_id, action,
+      expected_revision: item.revision, expected_disk_sha: item.disk_sha256});
+    if (s !== scope) return;
+    await loadVaultStatus(); await loadNotes();
+    if (noteCurrent?.id === item.note_id && !noteDirty) await openNote(item.note_id, true);
+    notify("Konflik diselesaikan.");
+  } catch (e) { fail(e); await loadVaultStatus(); }
 }
 
 function followNoteLink(link) {
@@ -154,26 +229,7 @@ function notePreview() {
   const box = $("note-preview"), show = box.hidden;
   box.hidden = !show; $("note-preview-toggle").textContent = show ? "Tutup pratinjau" : "Pratinjau";
   if (!show) return;
-  const lines = $("note-body").value.split("\n");
-  box.replaceChildren();
-  for (const line of lines) {
-    const heading = line.match(/^(#{1,4})\s+(.+)$/);
-    const tag = heading ? "h" + Math.min(heading[1].length + 1, 5) : line.startsWith("- ") ? "p" : "p";
-    const row = document.createElement(tag);
-    if (line.startsWith("- ")) row.className = "note-bullet";
-    const content = heading ? heading[2] : line.startsWith("- ") ? line.slice(2) : line;
-    let last = 0;
-    for (const match of content.matchAll(/\[\[([^\[\]]+)\]\]/g)) {
-      row.append(document.createTextNode(content.slice(last, match.index)));
-      const target = match[1].split("|")[0].trim(), display = match[1].split("|")[1] || target;
-      const link = noteLinks.find(l => l.raw_target === target);
-      if (link?.target_id) row.append(button(display, () => followNoteLink(link), "note-inline-link"));
-      else row.append(el("span", display, "note-unresolved"));
-      last = match.index + match[0].length;
-    }
-    row.append(document.createTextNode(content.slice(last)));
-    box.append(row);
-  }
+  renderNoteMarkdown(box, $("note-body").value, noteLinks, followNoteLink);
 }
 
 async function suggestNoteLinks() {
@@ -239,6 +295,9 @@ $("note-more").addEventListener("click", () => { if (noteMore != null) { noteOff
 $("note-form").addEventListener("submit", saveNote);
 for (const id of ["note-title", "note-body", "note-tags"]) $(id).addEventListener("input", noteFormChanged);
 $("note-body").addEventListener("input", suggestNoteLinks);
+$("note-body").addEventListener("input", () => {
+  if (!$("note-preview").hidden) renderNoteMarkdown($("note-preview"), $("note-body").value, noteLinks, followNoteLink);
+});
 $("note-body").addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); $("note-form").requestSubmit(); } });
 $("note-preview-toggle").addEventListener("click", notePreview);
 $("note-archive").addEventListener("click", () => changeNoteState(true));
@@ -246,6 +305,17 @@ $("note-restore").addEventListener("click", () => changeNoteState(false));
 $("note-promote").addEventListener("click", promoteNote);
 $("note-graph-local").addEventListener("click", () => { noteGraphMode = "local"; loadNoteGraph(); });
 $("note-graph-all").addEventListener("click", () => { noteGraphMode = "all"; loadNoteGraph(); });
+$("vault-attach").addEventListener("click", attachVault);
+$("vault-detach").addEventListener("click", detachVault);
+$("vault-scan").addEventListener("click", scanVault);
+setInterval(() => {
+  if (!scope || $("app").hidden || document.hidden) return;
+  loadVaultStatus();
+  if (!noteDirty && parseRoute().view === "knowledge") {
+    loadNotes();
+    if (noteCurrent) openNote(noteCurrent.id, true);
+  }
+}, 7000);
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o" && parseRoute().view === "knowledge") {
     e.preventDefault();

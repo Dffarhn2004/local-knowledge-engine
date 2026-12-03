@@ -432,6 +432,17 @@ dialog{box-shadow:var(--shadow-float);border-radius:20px}
 .note-bullet:before{content:"• ";color:var(--muted)}
 button.note-inline-link{min-height:auto;padding:0 2px;border:0;background:transparent;color:var(--primary);text-decoration:underline;font:inherit}
 .note-unresolved{color:var(--warn);text-decoration:underline dotted}
+.note-preview :is(h1,h2,h3,h4,h5,h6){margin:16px 0 8px}
+.note-preview :is(ul,ol){padding-left:24px;margin:8px 0}
+.note-preview li{margin:3px 0}.note-preview li input{margin-right:8px}
+.note-preview blockquote,.note-callout{margin:10px 0;padding:8px 14px;border-left:3px solid var(--primary);background:var(--sunken)}
+.note-preview pre{overflow:auto;white-space:pre;padding:10px;border-radius:var(--radius);background:var(--sunken)}
+.note-code small{display:block;color:var(--muted)}.note-code code{display:block}
+.note-preview table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%}
+.note-preview td,.note-preview th{border:1px solid var(--line);padding:6px 10px;text-align:left}
+.note-preview mark{background:#e7d774;color:#1f1f1f}.note-embed{color:var(--muted);font-style:italic}
+.note-properties{border:1px solid var(--line);padding:6px 10px;border-radius:var(--radius)}
+.note-footnotes{border-top:1px solid var(--line);font-size:.9em}
 .notes-context .list button{text-align:left;white-space:normal;overflow-wrap:anywhere}
 .note-graph{height:260px;min-height:260px}
 @media(max-width:1250px){.notes-workspace{grid-template-columns:minmax(180px,1fr) minmax(340px,2.4fr)}.notes-context{grid-column:1/-1;max-height:none;min-height:0}}

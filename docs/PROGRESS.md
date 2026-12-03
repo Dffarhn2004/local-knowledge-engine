@@ -1,5 +1,11 @@
 # Development progress
 
+## 2026-12-04 — Attached vault and richer Markdown preview (feature branch)
+
+- Migration v21 stores an explicitly attached local folder per scope and revision/hash bindings for up to 500 Markdown files. The loopback server polls every five seconds. New files become drafts; new/edited drafts are written as Markdown. Concurrent changes become conflicts; missing files are shown for owner recovery and never silently deleted. Rename of an LKE-exported file follows its stable `lke_id`. The owner panel can scan, detach, and resolve with revision/hash checks. Scope purge includes mappings; attachment and detachment are audited.
+- The inert DOM-only preview adds headings, emphasis, highlights, lists and tasks, blockquotes/callouts, tables, fenced code, external links, internal links, footnotes, and visible math notation. HTML, remote image fetches, plugins, rendered equations, and embedded note bodies remain unsupported. Full Obsidian parity is not claimed.
+- Verification: JavaScript syntax and whitespace checks only; Rust toolchain unavailable. Cargo check/fmt/Clippy/tests, database migration, Windows vault smoke, browser visual QA and security review NOT RUN per owner instruction. No release claim.
+
 ## 2026-12-03 — Obsidian workspace feature branch (FR-21–FR-24)
 
 - Branch `codex/obsidian-workspace` from `main` at `096b01a`. W1: migration v20 and scoped owner draft notes with revision CAS, title/body/tag search, archive/restore, global quota accounting, audit and scope-purge integration. W2: explicit `[[...]]` references, scoped suggestions, stable link IDs, outgoing links and backlinks; missing/ambiguous links stay unresolved. W3: bounded note graph (up to 200 notes/400 visible edges), local/global view, click-through and text alternative. W4: `lke notes export <scope> <parent>` writes a new Markdown folder (500-note/8 MiB cap, stable filenames and aliases); `lke notes import ... --dry-run|--apply <hash>` validates bounded files, refuses title collisions, backs up and inserts scoped drafts atomically. Existing memory graph and MCP retrieval are unchanged.

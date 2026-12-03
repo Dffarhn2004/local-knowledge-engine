@@ -122,6 +122,10 @@ pub(crate) fn scope_purge_snapshot(
                 FROM workspace_note_revisions WHERE scope_id=?1
             UNION ALL SELECT 'workspace_links',json_array(source_id,raw_target,target_kind,target_id)
                 FROM workspace_links WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_vaults',json_array(root_path,attached_at,last_scan_at,last_error)
+                FROM workspace_vaults WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_vault_files',json_array(note_id,relative_path,last_sha256,synced_revision,state)
+                FROM workspace_vault_files WHERE scope_id=?1
         ) ORDER BY kind,payload LIMIT 100001",
     )?;
     let mut rows = statement.query([scope_id])?;
@@ -216,6 +220,8 @@ pub fn purge_scope_after_dashboard_auth(
     let backup_file = backup(p, Some(backup_path_text))?;
 
     for table in [
+        "workspace_vault_files",
+        "workspace_vaults",
         "workspace_links",
         "workspace_note_revisions",
         "workspace_notes",

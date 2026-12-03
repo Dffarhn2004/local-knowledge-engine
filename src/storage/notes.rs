@@ -71,7 +71,7 @@ pub struct NoteGraph {
     pub truncated: bool,
 }
 
-fn check_scope(connection: &Connection, scope: &str) -> Result<(), LkeError> {
+pub(super) fn check_scope(connection: &Connection, scope: &str) -> Result<(), LkeError> {
     if scope.is_empty() || scope.len() > 128 {
         return Err(LkeError::Input("invalid note scope".into()));
     }
@@ -108,7 +108,7 @@ fn note_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceNote> {
 
 const NOTE_COLUMNS: &str = "id,scope_id,title,body,tags_json,state,revision,created_at,updated_at";
 
-fn read_note(connection: &Connection, scope: &str, id: &str) -> Result<WorkspaceNote, LkeError> {
+pub(super) fn read_note(connection: &Connection, scope: &str, id: &str) -> Result<WorkspaceNote, LkeError> {
     connection.query_row(
         &format!("SELECT {NOTE_COLUMNS} FROM workspace_notes WHERE scope_id=?1 AND id=?2"),
         params![scope, id], note_row,
@@ -355,7 +355,7 @@ pub fn note_graph(p: &DataPaths, scope: &str, center: Option<&str>) -> Result<No
     Ok(NoteGraph { nodes, edges, total, truncated })
 }
 
-fn export_filename(note: &WorkspaceNote) -> String {
+pub(super) fn export_filename(note: &WorkspaceNote) -> String {
     let title = note.title.trim();
     let reserved = ["CON", "PRN", "AUX", "NUL"];
     let first = title.split('.').next().unwrap_or("").to_ascii_uppercase();
@@ -369,7 +369,7 @@ fn export_filename(note: &WorkspaceNote) -> String {
     format!("note-{slug}-{}", note.id)
 }
 
-fn export_links(body: &str, links: &BTreeMap<String, String>) -> String {
+pub(super) fn export_links(body: &str, links: &BTreeMap<String, String>) -> String {
     let mut out = String::with_capacity(body.len());
     let mut rest = body;
     while let Some(start) = rest.find("[[") {
@@ -441,12 +441,12 @@ pub fn export_note_vault(p: &DataPaths, scope: &str, parent: &Path) -> Result<(P
     Ok((dest, files.len()))
 }
 
-struct ImportNote {
-    path: String,
-    filename: String,
-    title: String,
-    body: String,
-    tags: Vec<String>,
+pub(super) struct ImportNote {
+    pub path: String,
+    pub filename: String,
+    pub title: String,
+    pub body: String,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -457,7 +457,7 @@ pub struct NoteImportPreview {
     pub expected_hash: String,
 }
 
-fn collect_import_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<(), LkeError> {
+pub(super) fn collect_import_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<(), LkeError> {
     if depth > 4 { return Err(LkeError::Quota("vault folder depth exceeds four".into())); }
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
@@ -480,7 +480,7 @@ fn collect_import_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Pat
     Ok(())
 }
 
-fn parse_import_file(path: &Path, root: &Path, text: &str) -> Result<ImportNote, LkeError> {
+pub(super) fn parse_import_file(path: &Path, root: &Path, text: &str) -> Result<ImportNote, LkeError> {
     let relative = path.strip_prefix(root).map_err(|_| LkeError::Input("invalid vault path".into()))?;
     let filename = path.file_stem().and_then(|s| s.to_str())
         .ok_or_else(|| LkeError::Input("vault filename is not UTF-8".into()))?.to_owned();

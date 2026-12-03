@@ -39,6 +39,15 @@
       <p id="note-placeholder" class="empty">Buat catatan atau pilih dari daftar.</p>
     </div>
     <aside class="notes-context panel" aria-label="Konteks catatan">
+      <details id="vault-settings"><summary>Vault Markdown lokal</summary>
+        <div class="body">
+          <p class="hint">Hubungkan folder kosong yang sudah ada. LKE menyinkronkan catatan setiap beberapa detik saat server berjalan; folder .obsidian boleh ada. Folder lain di komputer tidak dibaca.</p>
+          <label class="field">Lokasi folder vault <input id="vault-path" type="text" maxlength="1024" placeholder="C:\\Notes\\LKE" autocomplete="off"></label>
+          <div class="bar"><button id="vault-attach" type="button">Hubungkan</button><button id="vault-detach" type="button" hidden>Putuskan</button><button id="vault-scan" type="button" hidden>Periksa sekarang</button></div>
+          <div id="vault-status" class="list" aria-live="polite"></div>
+          <div id="vault-conflicts" class="list"></div>
+        </div>
+      </details>
       <h3>Hubungan</h3>
       <div id="note-links" class="list"></div>
       <div id="note-backlinks" class="list"></div>

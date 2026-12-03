@@ -16,7 +16,7 @@ const LABELS = {
   retention_apply: "Terapkan retensi", original: "Bawaan", personal: "Pribadi", project: "Proyek"
 };
 const label = value => Object.hasOwn(LABELS, value) ? LABELS[value] : value;
-const SCOPED_BOXES = ["drafts", "conflicts", "compactions", "semantic-reviews", "similarities", "merges", "merge-undos", "maintenance-jobs", "retention", "skill-evaluation", "skill-exceptions", "memory-list", "quota", "route-result", "note-list", "note-links", "note-backlinks", "note-history", "note-graph-list"];
+const SCOPED_BOXES = ["drafts", "conflicts", "compactions", "semantic-reviews", "similarities", "merges", "merge-undos", "maintenance-jobs", "retention", "skill-evaluation", "skill-exceptions", "memory-list", "quota", "route-result", "note-list", "note-links", "note-backlinks", "note-history", "note-graph-list", "vault-status", "vault-conflicts"];
 const GLOBAL_BOXES = ["stats", "stats-secondary", "master-skills", "skill-imports", "models", "audit-events", "agent-list", "backup-list", "providers"];
 /* Requests for these stay valid when the selected scope changes. */
 const GLOBAL_KEYS = new Set([...GLOBAL_BOXES, "import-validation"]);
@@ -380,7 +380,7 @@ async function loadProjects() {
 
 async function loadScoped() {
   const started = epoch;
-  const steps = [loadNotes, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadSemanticReviews, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
+  const steps = [loadNotes, loadVaultStatus, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadSemanticReviews, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
   for (const step of steps) {
     if (started !== epoch) return;
     await step();

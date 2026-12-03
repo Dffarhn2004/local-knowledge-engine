@@ -282,6 +282,24 @@ struct NoteStateInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct VaultAttachInput {
+    scope_id: String,
+    path: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VaultResolveInput {
+    scope_id: String,
+    note_id: String,
+    action: String,
+    expected_revision: i64,
+    expected_disk_sha: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VaultScanInput { scope_id: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ProjectInput {
     path: String,
     name: Option<String>,
@@ -309,6 +327,7 @@ pub fn router(paths: DataPaths) -> Router {
             get(dashboard_knowledge_js),
         )
         .route("/assets/dashboard/js/notes.js", get(dashboard_notes_js))
+        .route("/assets/dashboard/js/markdown.js", get(dashboard_markdown_js))
         .route(
             "/assets/dashboard/js/agents-chat.js",
             get(dashboard_agents_chat_js),
@@ -483,6 +502,9 @@ pub fn router(paths: DataPaths) -> Router {
         .route("/api/v1/workspace/notes", get(workspace_notes).post(create_workspace_note))
         .route("/api/v1/workspace/notes/suggest", get(workspace_suggest))
         .route("/api/v1/workspace/graph", get(workspace_graph))
+        .route("/api/v1/workspace/vault", get(workspace_vault).post(attach_workspace_vault).delete(detach_workspace_vault))
+        .route("/api/v1/workspace/vault/resolve", axum::routing::post(resolve_workspace_vault))
+        .route("/api/v1/workspace/vault/scan", axum::routing::post(scan_workspace_vault))
         .route("/api/v1/workspace/notes/{note_id}", get(workspace_note).post(save_workspace_note))
         .route("/api/v1/workspace/notes/{note_id}/archive", axum::routing::post(archive_workspace_note))
         .route("/api/v1/workspace/notes/{note_id}/restore", axum::routing::post(restore_workspace_note))
@@ -587,6 +609,9 @@ async fn dashboard_knowledge_js(h: HeaderMap) -> Response {
 }
 async fn dashboard_notes_js(h: HeaderMap) -> Response {
     dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/notes.js"))
+}
+async fn dashboard_markdown_js(h: HeaderMap) -> Response {
+    dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/markdown.js"))
 }
 async fn dashboard_agents_chat_js(h: HeaderMap) -> Response {
     dashboard_asset(
@@ -1640,6 +1665,30 @@ async fn workspace_suggest(State(s): State<StateData>, h: HeaderMap, Query(q): Q
 async fn workspace_graph(State(s): State<StateData>, h: HeaderMap, Query(q): Query<NoteGraphQuery>) -> Response {
     if let Err(v) = auth(&s, &h, false) { return status_error(v); }
     data(storage::note_graph(&s.paths, &q.scope_id, q.center.as_deref()))
+}
+
+async fn workspace_vault(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::vault_status(&s.paths, &q.scope_id))
+}
+async fn attach_workspace_vault(State(s): State<StateData>, h: HeaderMap, Json(input): Json<VaultAttachInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::attach_note_vault(&s.paths, &input.scope_id, std::path::Path::new(&input.path)))
+}
+async fn detach_workspace_vault(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::detach_note_vault(&s.paths, &q.scope_id).map(|()| json!({"detached":true})))
+}
+async fn resolve_workspace_vault(State(s): State<StateData>, h: HeaderMap, Json(input): Json<VaultResolveInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::resolve_vault_conflict(&s.paths, &input.scope_id, &input.note_id,
+        &input.action, input.expected_revision, input.expected_disk_sha.as_deref())
+        .map(|()| json!({"resolved":true})))
+}
+async fn scan_workspace_vault(State(s): State<StateData>, h: HeaderMap, Json(input): Json<VaultScanInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    // A manual scan is still bounded by the same scope/path constraints as the worker.
+    data(storage::sync_one_vault(&s.paths, &input.scope_id).and_then(|()| storage::vault_status(&s.paths, &input.scope_id)))
 }
 
 async fn create_workspace_note(State(s): State<StateData>, h: HeaderMap, Json(input): Json<NoteInput>) -> Response {

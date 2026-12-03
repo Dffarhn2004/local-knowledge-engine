@@ -1387,6 +1387,16 @@ pub async fn serve(paths: DataPaths) -> Result<(), LkeError> {
     }
     storage::doctor(&paths)?;
     let listener = tokio::net::TcpListener::bind(BIND).await?;
+    let vault_paths = paths.clone();
+    let sync_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(5));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            let paths = vault_paths.clone();
+            let _ = tokio::task::spawn_blocking(move || storage::sync_attached_vaults(&paths)).await;
+        }
+    });
     let dashboard_paths = paths.clone();
     let state = McpState {
         paths,
@@ -1397,11 +1407,13 @@ pub async fn serve(paths: DataPaths) -> Result<(), LkeError> {
         .with_state(state);
     let router = mcp_router.merge(crate::http::router(dashboard_paths));
     eprintln!("LKE MCP listening on {BIND}");
-    axum::serve(listener, router)
+    let result = axum::serve(listener, router)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
-        .await?;
+        .await;
+    sync_task.abort();
+    result?;
     Ok(())
 }
 
