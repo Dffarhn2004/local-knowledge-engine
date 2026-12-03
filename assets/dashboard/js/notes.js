@@ -1,18 +1,20 @@
 "use strict";
 /* Owner notes are a separate plane from agent memory. All content is inert text. */
 let noteCurrent = null, noteDirty = false, noteOffset = 0, noteGraphMode = "local", noteMore = null;
-let noteLinks = [];
+let noteLinks = [], vaultAttached = false, noteViewMode = "edit";
 
 function resetNotes() {
-  noteCurrent = null; noteDirty = false; noteOffset = 0; noteMore = null; noteLinks = []; noteGraphMode = "local";
+  noteCurrent = null; noteDirty = false; noteOffset = 0; noteMore = null; noteLinks = []; noteGraphMode = "local"; vaultAttached = false;
   $("note-form").hidden = true;
   $("note-preview").hidden = true;
+  $("note-view-modes").hidden = true;
   $("note-placeholder").hidden = false;
   $("note-heading").textContent = "Pilih catatan";
   $("note-title").value = ""; $("note-body").value = ""; $("note-tags").value = "";
   $("note-search").value = "";
   $("vault-path").value = ""; $("vault-attach").hidden = false;
   $("vault-detach").hidden = true; $("vault-scan").hidden = true;
+  $("note-media-button").hidden = true;
   $("note-suggestions").replaceChildren(); $("note-suggestions").hidden = true;
   $("note-graph-status").textContent = ""; $("note-plot").replaceChildren();
   $("note-count").textContent = ""; $("note-more").hidden = true;
@@ -53,13 +55,15 @@ async function newNote() {
   if (!await leaveNote()) return;
   noteCurrent = null; noteDirty = false; noteLinks = [];
   $("note-form").hidden = false; $("note-placeholder").hidden = true;
+  $("note-view-modes").hidden = false;
   $("note-title").value = ""; $("note-body").value = ""; $("note-tags").value = "";
   $("note-heading").textContent = "Catatan baru"; $("note-state").textContent = "Draf lokal";
   for (const field of ["note-title", "note-body", "note-tags"]) $(field).readOnly = false;
   $("note-save").disabled = false;
   $("note-archive").hidden = true; $("note-restore").hidden = true;
   $("note-promote").hidden = true;
-  $("note-preview").hidden = true; $("note-preview-toggle").textContent = "Pratinjau";
+  $("note-media-button").hidden = true;
+  setNoteMode("edit");
   $("note-links").replaceChildren(); $("note-backlinks").replaceChildren(); $("note-history").replaceChildren();
   $("note-title").focus();
   await loadNoteGraph();
@@ -74,6 +78,7 @@ async function openNote(id, force = false) {
     if (!current()) return;
     noteCurrent = d.note; noteDirty = false; noteLinks = d.links;
     $("note-form").hidden = false; $("note-placeholder").hidden = true;
+    $("note-view-modes").hidden = false;
     $("note-title").value = d.note.title; $("note-body").value = d.note.body;
     $("note-tags").value = d.note.tags.join(", ");
     $("note-heading").textContent = d.note.title;
@@ -82,8 +87,9 @@ async function openNote(id, force = false) {
     $("note-archive").hidden = d.note.state === "archived";
     $("note-restore").hidden = d.note.state !== "archived";
     $("note-promote").hidden = d.note.state === "archived";
+    $("note-media-button").hidden = !vaultAttached || d.note.state === "archived";
     $("note-save").disabled = d.note.state === "archived";
-    $("note-preview").hidden = true; $("note-preview-toggle").textContent = "Pratinjau";
+    setNoteMode(noteViewMode);
     $("note-links").replaceChildren(el("h4", "Tautan keluar"), ...(d.links.length ? d.links.map(l => {
       const b = button(l.title || l.raw_target + " · belum terhubung", () => followNoteLink(l));
       b.disabled = !l.target_id;
@@ -103,6 +109,8 @@ async function loadVaultStatus() {
     const v = await api("/api/v1/workspace/vault?" + query({scope_id: s}));
     if (!current()) return;
     const attached = Boolean(v.root_path);
+    vaultAttached = attached;
+    $("note-media-button").hidden = !attached || !noteCurrent || noteCurrent.state === "archived";
     $("vault-attach").hidden = attached; $("vault-detach").hidden = !attached; $("vault-scan").hidden = !attached;
     $("vault-path").disabled = attached;
     if (attached) $("vault-path").value = v.root_path;
@@ -133,6 +141,7 @@ async function attachVault() {
     if (s !== scope) return;
     notify("Vault terhubung. Sinkronisasi dimulai saat server berjalan.");
     await loadVaultStatus();
+    await scanVault();
   } catch (e) { fail(e); }
 }
 async function detachVault() {
@@ -167,6 +176,28 @@ async function resolveVault(item, action) {
     if (noteCurrent?.id === item.note_id && !noteDirty) await openNote(item.note_id, true);
     notify("Konflik diselesaikan.");
   } catch (e) { fail(e); await loadVaultStatus(); }
+}
+
+async function uploadNoteMedia() {
+  const file = $("note-media-input").files?.[0], id = noteCurrent?.id, s = scope;
+  $("note-media-input").value = "";
+  if (!file || !id) return;
+  if (!file.size || file.size > 8 * 1024 * 1024) return notify("Maksimum lampiran 8 MiB.", true);
+  try {
+    const url = "/api/v1/workspace/vault/upload?" + query({scope_id: s, note_id: id, filename: file.name});
+    const response = await fetch(url, {method: "POST", body: file, credentials: "same-origin",
+      headers: {"X-LKE-CSRF": csrf}});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error?.message || "Unggah gagal");
+    if (s !== scope || noteCurrent?.id !== id) return;
+    const input = $("note-body"), cursor = input.selectionStart;
+    const token = "\n![[" + result.data.path + "]]\n";
+    input.setRangeText(token, cursor, input.selectionEnd, "end");
+    input.focus(); noteFormChanged();
+    if (!$("note-preview").hidden) renderNoteMarkdown($("note-preview"), input.value,
+      noteLinks, followNoteLink, {scope, noteId: noteCurrent?.id});
+    notify("Lampiran masuk vault. Simpan catatan untuk menyimpan embed.");
+  } catch (e) { fail(e); }
 }
 
 function followNoteLink(link) {
@@ -225,11 +256,18 @@ async function promoteNote() {
   $("create-title").focus();
 }
 
-function notePreview() {
-  const box = $("note-preview"), show = box.hidden;
-  box.hidden = !show; $("note-preview-toggle").textContent = show ? "Tutup pratinjau" : "Pratinjau";
-  if (!show) return;
-  renderNoteMarkdown(box, $("note-body").value, noteLinks, followNoteLink);
+function setNoteMode(mode) {
+  if (!["edit", "read", "split"].includes(mode)) return;
+  noteViewMode = mode;
+  const preview = $("note-preview");
+  $("note-form").hidden = mode === "read";
+  preview.hidden = mode === "edit";
+  $("note-form").parentElement.dataset.noteMode = mode;
+  for (const [name, id] of [["edit", "note-mode-edit"], ["read", "note-mode-read"], ["split", "note-mode-split"]]) {
+    $(id).setAttribute("aria-pressed", String(name === mode));
+  }
+  if (!preview.hidden) renderNoteMarkdown(preview, $("note-body").value, noteLinks, followNoteLink,
+    {scope, noteId: noteCurrent?.id});
 }
 
 async function suggestNoteLinks() {
@@ -296,10 +334,13 @@ $("note-form").addEventListener("submit", saveNote);
 for (const id of ["note-title", "note-body", "note-tags"]) $(id).addEventListener("input", noteFormChanged);
 $("note-body").addEventListener("input", suggestNoteLinks);
 $("note-body").addEventListener("input", () => {
-  if (!$("note-preview").hidden) renderNoteMarkdown($("note-preview"), $("note-body").value, noteLinks, followNoteLink);
+  if (!$("note-preview").hidden) renderNoteMarkdown($("note-preview"), $("note-body").value,
+    noteLinks, followNoteLink, {scope, noteId: noteCurrent?.id});
 });
 $("note-body").addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); $("note-form").requestSubmit(); } });
-$("note-preview-toggle").addEventListener("click", notePreview);
+for (const mode of ["edit", "read", "split"]) $("note-mode-" + mode).addEventListener("click", () => setNoteMode(mode));
+$("note-media-button").addEventListener("click", () => $("note-media-input").click());
+$("note-media-input").addEventListener("change", uploadNoteMedia);
 $("note-archive").addEventListener("click", () => changeNoteState(true));
 $("note-restore").addEventListener("click", () => changeNoteState(false));
 $("note-promote").addEventListener("click", promoteNote);
@@ -317,6 +358,9 @@ setInterval(() => {
   }
 }, 7000);
 document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e" && parseRoute().view === "knowledge") {
+    e.preventDefault(); setNoteMode(noteViewMode === "edit" ? "read" : "edit");
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o" && parseRoute().view === "knowledge") {
     e.preventDefault();
     location.hash = "#/knowledge/notes";

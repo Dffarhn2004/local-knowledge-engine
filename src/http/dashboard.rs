@@ -300,6 +300,12 @@ struct VaultResolveInput {
 struct VaultScanInput { scope_id: String }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct VaultMediaQuery { scope_id: String, note_id: String, path: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VaultUploadQuery { scope_id: String, note_id: String, filename: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ProjectInput {
     path: String,
     name: Option<String>,
@@ -328,6 +334,10 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/assets/dashboard/js/notes.js", get(dashboard_notes_js))
         .route("/assets/dashboard/js/markdown.js", get(dashboard_markdown_js))
+        .route("/assets/dashboard/js/preview-plugins.js", get(dashboard_preview_plugins_js))
+        .route("/assets/dashboard/vendor/katex/katex.min.js", get(dashboard_katex_js))
+        .route("/assets/dashboard/vendor/katex/katex.min.css", get(dashboard_katex_css))
+        .route("/assets/dashboard/vendor/katex/fonts/{font}", get(dashboard_katex_font))
         .route(
             "/assets/dashboard/js/agents-chat.js",
             get(dashboard_agents_chat_js),
@@ -505,6 +515,8 @@ pub fn router(paths: DataPaths) -> Router {
         .route("/api/v1/workspace/vault", get(workspace_vault).post(attach_workspace_vault).delete(detach_workspace_vault))
         .route("/api/v1/workspace/vault/resolve", axum::routing::post(resolve_workspace_vault))
         .route("/api/v1/workspace/vault/scan", axum::routing::post(scan_workspace_vault))
+        .route("/api/v1/workspace/vault/media", get(workspace_vault_media))
+        .route("/api/v1/workspace/vault/upload", axum::routing::post(workspace_vault_upload))
         .route("/api/v1/workspace/notes/{note_id}", get(workspace_note).post(save_workspace_note))
         .route("/api/v1/workspace/notes/{note_id}/archive", axum::routing::post(archive_workspace_note))
         .route("/api/v1/workspace/notes/{note_id}/restore", axum::routing::post(restore_workspace_note))
@@ -612,6 +624,43 @@ async fn dashboard_notes_js(h: HeaderMap) -> Response {
 }
 async fn dashboard_markdown_js(h: HeaderMap) -> Response {
     dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/markdown.js"))
+}
+async fn dashboard_preview_plugins_js(h: HeaderMap) -> Response {
+    dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/preview-plugins.js"))
+}
+async fn dashboard_katex_js(h: HeaderMap) -> Response {
+    dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/vendor/katex/katex.min.js"))
+}
+async fn dashboard_katex_css(h: HeaderMap) -> Response {
+    dashboard_asset(h, "text/css; charset=utf-8", include_str!("../../assets/dashboard/vendor/katex/katex.min.css"))
+}
+async fn dashboard_katex_font(h: HeaderMap, Path(font): Path<String>) -> Response {
+    if !browser_ok(&h) { return err(StatusCode::FORBIDDEN, "FORBIDDEN", "request not allowed"); }
+    let bytes: &'static [u8] = match font.as_str() {
+        "KaTeX_AMS-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_AMS-Regular.woff2"),
+        "KaTeX_Caligraphic-Bold.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2"),
+        "KaTeX_Caligraphic-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2"),
+        "KaTeX_Fraktur-Bold.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2"),
+        "KaTeX_Fraktur-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2"),
+        "KaTeX_Main-Bold.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Main-Bold.woff2"),
+        "KaTeX_Main-BoldItalic.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2"),
+        "KaTeX_Main-Italic.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Main-Italic.woff2"),
+        "KaTeX_Main-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Main-Regular.woff2"),
+        "KaTeX_Math-BoldItalic.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2"),
+        "KaTeX_Math-Italic.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Math-Italic.woff2"),
+        "KaTeX_SansSerif-Bold.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2"),
+        "KaTeX_SansSerif-Italic.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2"),
+        "KaTeX_SansSerif-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2"),
+        "KaTeX_Script-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Script-Regular.woff2"),
+        "KaTeX_Size1-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Size1-Regular.woff2"),
+        "KaTeX_Size2-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Size2-Regular.woff2"),
+        "KaTeX_Size3-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Size3-Regular.woff2"),
+        "KaTeX_Size4-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Size4-Regular.woff2"),
+        "KaTeX_Typewriter-Regular.woff2" => include_bytes!("../../assets/dashboard/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2"),
+        _ => return err(StatusCode::NOT_FOUND, "NOT_FOUND", "font not found"),
+    };
+    ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "private, max-age=3600"),
+      (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], axum::body::Body::from(axum::body::Bytes::from_static(bytes))).into_response()
 }
 async fn dashboard_agents_chat_js(h: HeaderMap) -> Response {
     dashboard_asset(
@@ -1689,6 +1738,33 @@ async fn scan_workspace_vault(State(s): State<StateData>, h: HeaderMap, Json(inp
     if let Err(v) = auth(&s, &h, true) { return status_error(v); }
     // A manual scan is still bounded by the same scope/path constraints as the worker.
     data(storage::sync_one_vault(&s.paths, &input.scope_id).and_then(|()| storage::vault_status(&s.paths, &input.scope_id)))
+}
+async fn workspace_vault_media(State(s): State<StateData>, h: HeaderMap, Query(q): Query<VaultMediaQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    let paths = s.paths.clone();
+    match tokio::task::spawn_blocking(move || storage::read_vault_media(&paths, &q.scope_id, &q.note_id, &q.path)).await {
+        Ok(Ok((bytes, mime))) => (
+            [(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, no-store"),
+             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+             (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'; frame-ancestors 'self'")],
+            axum::body::Body::from(bytes),
+        ).into_response(),
+        Ok(Err(e)) => store_error(e),
+        Err(_) => err500(),
+    }
+}
+async fn workspace_vault_upload(State(s): State<StateData>, Query(q): Query<VaultUploadQuery>, request: axum::extract::Request) -> Response {
+    if let Err(v) = auth(&s, request.headers(), true) { return status_error(v); }
+    let bytes = match axum::body::to_bytes(request.into_body(), 8 * 1024 * 1024).await {
+        Ok(bytes) => bytes,
+        Err(_) => return store_error(LkeError::Quota("media upload exceeds 8 MiB".into())),
+    };
+    let paths = s.paths.clone();
+    match tokio::task::spawn_blocking(move ||
+        storage::upload_vault_media(&paths, &q.scope_id, &q.note_id, &q.filename, &bytes)).await {
+        Ok(result) => data(result.map(|path| json!({"path":path}))),
+        Err(_) => err500(),
+    }
 }
 
 async fn create_workspace_note(State(s): State<StateData>, h: HeaderMap, Json(input): Json<NoteInput>) -> Response {

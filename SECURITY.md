@@ -33,3 +33,7 @@ Chat history (ADR-024) stores owner messages and agent replies, which may quote 
 ## Agent credentials from the dashboard (ADR-025)
 
 Project registration, credential issue, and skill-access changes need the owner session and CSRF header and are audited without the credential. A stolen or unattended dashboard session can create a credential with read and draft-write access to one scope; sign out when done and review the Agent list. Registration accepts any existing absolute folder path the owner types; it records the path and reads no files. The page holds a new credential in memory only; copying it places it in the system clipboard and any clipboard history. Independent review pending.
+
+## Local Markdown preview extensions and media (ADR-030)
+
+Only bundled, reviewed preview processors execute in the owner UI. Attached vault Markdown and `.obsidian/plugins` are never loaded as scripts. KaTeX runs on bounded untrusted TeX with `trust:false` so external resources and HTML extension commands stay disabled. Vault media routes require an owner session (and CSRF for upload), check selected scope and note binding, enforce regular-file and canonical path containment, use a fixed MIME allowlist excluding SVG/HTML, and limit uploads to 8 MiB and reads to 20 MiB. The PDF frame is sandboxed. Uploaded media remains on disk after note archival or vault detachment; delete it through the owner's file manager and maintain separate vault backups. Browser media and Windows shortcut behavior require security testing before release.

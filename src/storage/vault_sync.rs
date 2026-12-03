@@ -1,6 +1,6 @@
 //! Explicit, bounded local vault attachment and conservative two-way polling.
 //! Conflicts never overwrite either side. Agent MCP clients cannot configure vault paths.
-use super::db::{audit, now, open, sha};
+use super::db::{audit, now, open, sensitive, sha};
 use super::notes::{
     WorkspaceNote, check_scope, collect_import_files, export_filename, export_links, list_notes,
     note_detail, parse_import_file, read_note, save_note, create_note,
@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 const MAX_VAULT_FILES: usize = 500;
 const MAX_VAULT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_MEDIA_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
 static VAULT_LOCK: Mutex<()> = Mutex::new(());
 
 fn vault_lock() -> Result<MutexGuard<'static, ()>, LkeError> {
@@ -62,6 +64,109 @@ fn vault_root(p: &DataPaths, scope: &str) -> Result<Option<PathBuf>, LkeError> {
     check_scope(&c, scope)?;
     let root: Option<String> = c.query_row("SELECT root_path FROM workspace_vaults WHERE scope_id=?1", [scope], |r| r.get(0)).optional()?;
     Ok(root.map(PathBuf::from))
+}
+
+/// Read a single attached-vault asset for the authenticated owner dashboard. MCP clients
+/// cannot call this path. Only regular, bounded media with a fixed inert MIME allowlist.
+pub fn read_vault_media(p: &DataPaths, scope: &str, note_id: &str, target: &str)
+    -> Result<(Vec<u8>, &'static str), LkeError> {
+    if target.is_empty() || target.len() > 240 || target.contains('\0') {
+        return Err(LkeError::Input("invalid media path".into()));
+    }
+    let relative = Path::new(target);
+    if !relative.components().all(|c| matches!(c, Component::Normal(_)))
+        || relative.components().any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(".obsidian")) {
+        return Err(LkeError::Input("media path must stay inside the selected vault".into()));
+    }
+    let mime = match relative.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif",
+        "webp" => "image/webp", "avif" => "image/avif",
+        "mp3" => "audio/mpeg", "ogg" => "audio/ogg", "wav" => "audio/wav", "m4a" => "audio/mp4",
+        "mp4" => "video/mp4", "webm" => "video/webm", "pdf" => "application/pdf",
+        _ => return Err(LkeError::Input("unsupported vault media format".into())),
+    };
+    let root = vault_root(p, scope)?.ok_or_else(|| LkeError::NotFound("vault not attached".into()))?;
+    if !fs::symlink_metadata(&root)?.file_type().is_dir() || fs::canonicalize(&root)? != root {
+        return Err(LkeError::Conflict("vault root changed".into()));
+    }
+    let c = open(&p.database())?;
+    read_note(&c, scope, note_id)?;
+    let note_file: String = c.query_row("SELECT relative_path FROM workspace_vault_files WHERE scope_id=?1 AND note_id=?2",
+        params![scope, note_id], |r| r.get(0)).optional()?
+        .ok_or_else(|| LkeError::NotFound("note has no vault file".into()))?;
+    let base = safe_path(&root, &note_file)?;
+    let parent = base.parent().ok_or_else(|| LkeError::Input("invalid note file".into()))?;
+    for path in [parent.join(relative), root.join(relative)] {
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue; };
+        if !meta.file_type().is_file() || meta.len() > MAX_MEDIA_BYTES {
+            return Err(LkeError::Input("media must be a regular file of at most 20 MiB".into()));
+        }
+        let resolved = fs::canonicalize(&path)?;
+        if !resolved.starts_with(&root) { return Err(LkeError::Conflict("media escaped vault".into())); }
+        let bytes = fs::read(&path)?;
+        if bytes.len() as u64 > MAX_MEDIA_BYTES { return Err(LkeError::Quota("media file too large".into())); }
+        return Ok((bytes, mime));
+    }
+    Err(LkeError::NotFound("media file not found in attached vault".into()))
+}
+
+/// Add a bounded media file to the attached vault. The returned Markdown path is relative
+/// to the vault root; a collision gets a unique suffix rather than replacing an asset.
+pub fn upload_vault_media(p: &DataPaths, scope: &str, note_id: &str, filename: &str, bytes: &[u8])
+    -> Result<String, LkeError> {
+    let _guard = vault_lock()?;
+    if bytes.is_empty() || bytes.len() > MAX_UPLOAD_BYTES {
+        return Err(LkeError::Quota("media upload must be 1 byte to 8 MiB".into()));
+    }
+    if filename.is_empty() || filename.len() > 120 || filename.starts_with('.') ||
+        (filename.ends_with(' ') || filename.ends_with('.')) || filename.chars().any(|c| c.is_control() || "<>:\"/\\|?*[]#".contains(c)) ||
+        sensitive(filename) {
+        return Err(LkeError::Input("invalid media filename".into()));
+    }
+    let extension = filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" |
+        "mp3" | "ogg" | "wav" | "m4a" | "mp4" | "webm" | "pdf") {
+        return Err(LkeError::Input("unsupported media type".into()));
+    }
+    let root = vault_root(p, scope)?.ok_or_else(|| LkeError::NotFound("attach a vault before uploading media".into()))?;
+    if !fs::symlink_metadata(&root)?.file_type().is_dir() || fs::canonicalize(&root)? != root {
+        return Err(LkeError::Conflict("vault root changed".into()));
+    }
+    let mut c = open(&p.database())?;
+    read_note(&c, scope, note_id)?;
+    let bound: i64 = c.query_row("SELECT EXISTS(SELECT 1 FROM workspace_vault_files WHERE scope_id=?1 AND note_id=?2)",
+        params![scope, note_id], |r| r.get(0))?;
+    if bound == 0 { return Err(LkeError::Conflict("scan vault to create this note file before uploading".into())); }
+    let folder = root.join("attachments");
+    if !folder.exists() { fs::create_dir(&folder)?; }
+    if !fs::symlink_metadata(&folder)?.file_type().is_dir() || fs::canonicalize(&folder)? != folder {
+        return Err(LkeError::Conflict("attachments folder changed".into()));
+    }
+    let mut count = 0;
+    let mut total = 0_u64;
+    for entry in fs::read_dir(&folder)? {
+        let entry = entry?;
+        let meta = fs::symlink_metadata(entry.path())?;
+        count += 1;
+        total = total.saturating_add(meta.len());
+        if count >= 500 || total.saturating_add(bytes.len() as u64) > 100 * 1024 * 1024 {
+            return Err(LkeError::Quota("vault attachment limit reached".into()));
+        }
+    }
+    let stem = filename.rsplit_once('.').map(|(name, _)| name).unwrap_or(filename);
+    let mut name = filename.to_owned();
+    if folder.join(&name).exists() { name = format!("{stem}-{}.{}", Uuid::new_v4(), extension); }
+    let path = folder.join(&name);
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+        let _ = fs::remove_file(&path); return Err(e.into());
+    }
+    let t = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if let Err(e) = audit(&t, scope, "workspace_vault_media_uploaded", note_id, now()?, "{}") {
+        let _ = fs::remove_file(&path); return Err(e);
+    }
+    if let Err(e) = t.commit() { let _ = fs::remove_file(&path); return Err(e.into()); }
+    Ok(format!("attachments/{name}"))
 }
 
 pub fn attach_note_vault(p: &DataPaths, scope: &str, directory: &Path) -> Result<VaultStatus, LkeError> {

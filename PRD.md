@@ -38,14 +38,14 @@ P0 = first usable release; P1 = maturity; P2 = optional. Roadmap orders implemen
 
 ## 4a. Obsidian-inspired workspace extension
 
-See [docs/OBSIDIAN_WORKSPACE.md](docs/OBSIDIAN_WORKSPACE.md) for the detailed interaction, data, security, and staged delivery contract. This is a proposed extension; the current dashboard and API do not yet implement a note editor, wikilinks, backlinks, or Markdown vault import/export.
+See [docs/OBSIDIAN_WORKSPACE.md](docs/OBSIDIAN_WORKSPACE.md) for the detailed interaction, data, security, and staged delivery contract. The feature branch contains an unverified note workspace, local vault sync, math/media preview extensions and a Windows desktop window. It has not been merged into `main`.
 
 | ID | Priority | Behavior | Acceptance |
 |---|---|---|---|
 | FR-21 | P1 | Scoped owner-authored Markdown notes, drafts, revision-safe editor, and explicit publish/promotion | Drafts excluded from agent context; stale writes refuse; owner controls scope and publication |
 | FR-22 | P1 | Explicit internal links, outgoing links, backlinks, and stable ID navigation | Rename and removal update navigation; ambiguous and cross-scope links never silently resolve |
 | FR-23 | P1 | Note-centric local graph and bounded global graph navigation | Scoped depth/limits, type and state filters, click-through, and accessible text alternative |
-| FR-24 | P2 | Reviewed Markdown note export/import for Obsidian-style folders | Safe paths and IDs; import dry-run, conflict report, backup, and drafts; no background sync |
+| FR-24 | P2 | Reviewed Markdown export/import plus explicitly attached local vault synchronization | Safe paths and IDs; import dry-run and backup; bounded polling, draft-only ingestion, conflict review and no implicit deletion |
 
 ## 5. UX
 Dashboard: Overview (store size, active/archive counts, queue, errors); Graph (project selector, typed legend, expand neighbors, search, node/revision/evidence inspector); Memory (draft/active/conflict/archived, compare revisions, pin); Maintenance (preview/accept/reject compaction, quota, backup); Agents (last connection, tool actions, revoked credential); Settings (budgets, retention, model optional). Show loading/empty/error states, distinguish synthetic fixture data, do not render all nodes by default. Browser UI requests scoped paginated data; graph initial maximum 200 nodes and 400 edges, configurable within server limits. Keyboard navigation and accessible text alternatives.

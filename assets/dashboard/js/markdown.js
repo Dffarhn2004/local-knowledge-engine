@@ -1,6 +1,6 @@
 "use strict";
-// Inert, local Markdown preview. Never parse trusted HTML or load embedded media.
-function renderNoteMarkdown(container, source, links, follow) {
+// Inert Markdown parser. Bundled preview plugins handle math and owner-only local media.
+function renderNoteMarkdown(container, source, links, follow, context = {}) {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const refs = new Map(), footnotes = new Map();
   for (let i = 0; i < lines.length; i++) {
@@ -23,6 +23,15 @@ function renderNoteMarkdown(container, source, links, follow) {
         const end = input.indexOf("%%", index + 2);
         if (end >= 0) { index = end + 2; continue; }
       }
+      if (rest.startsWith("\\(")) {
+        const end = rest.indexOf("\\)", 2);
+        if (end > 2) {
+          const tex = rest.slice(2, end);
+          const rendered = notePreviewPlugins.render("math", {tex, display: false}, context);
+          const fallback = dom("code", "note-math"); fallback.textContent = tex;
+          parent.append(rendered || fallback); index += end + 2; continue;
+        }
+      }
       if (rest[0] === "\\" && rest.length > 1) {
         parent.append(document.createTextNode(rest[1])); index += 2; continue;
       }
@@ -30,6 +39,8 @@ function renderNoteMarkdown(container, source, links, follow) {
       if (wiki) {
         const [raw, embed, spec] = wiki;
         const [full, alias] = spec.split("|");
+        const media = embed ? notePreviewPlugins.render("media", {path: full, alt: full, size: alias}, context) : null;
+        if (media) { parent.append(media); index += raw.length; continue; }
         const target = full.split("#")[0].trim().replace(/\.md$/i, "");
         const label = alias || full;
         const link = links.find(l => l.raw_target === target || l.raw_target === full);
@@ -46,8 +57,10 @@ function renderNoteMarkdown(container, source, links, follow) {
       }
       const image = rest.match(/^!\[([^\]\n]*)\]\(([^)\n]+)\)/);
       if (image) {
+        const media = notePreviewPlugins.render("media", {path: image[2], alt: image[1]}, context);
+        if (media) { parent.append(media); index += image[0].length; continue; }
         const n = dom("span", "note-embed");
-        n.textContent = "Gambar: " + (image[1] || image[2]) + " (pratinjau media dinonaktifkan)";
+        n.textContent = "Media lokal: " + (image[1] || image[2]) + " (hubungkan vault dan simpan catatan)";
         parent.append(n); index += image[0].length; continue;
       }
       const link = rest.match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/) ||
@@ -71,8 +84,9 @@ function renderNoteMarkdown(container, source, links, follow) {
       }
       const math = rest.match(/^\$([^$\n]+)\$/);
       if (math) {
-        const n = dom("code", "note-math"); n.textContent = math[1];
-        parent.append(n); index += math[0].length; continue;
+        const rendered = notePreviewPlugins.render("math", {tex: math[1], display: false}, context);
+        const fallback = dom("code", "note-math"); fallback.textContent = math[1];
+        parent.append(rendered || fallback); index += math[0].length; continue;
       }
       let matched = false;
       for (const [delimiter, tag] of [["**", "strong"], ["__", "strong"], ["~~", "s"],
@@ -105,7 +119,7 @@ function renderNoteMarkdown(container, source, links, follow) {
       details.append(summary, pre); result.append(details); i = end + 1;
     }
   }
-  const isBlock = line => /^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|`{3,}|~{3,}|\$\$|---\s*$)/.test(line);
+  const isBlock = line => /^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|`{3,}|~{3,}|\$\$|\\\[|---\s*$)/.test(line);
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
@@ -120,12 +134,20 @@ function renderNoteMarkdown(container, source, links, follow) {
       const body = dom("code"); body.textContent = code.join("\n");
       pre.append(label, body); result.append(pre); continue;
     }
-    if (/^\s*\$\$/.test(line)) {
-      const math = [line.replace(/^\s*\$\$/, "")]; i++;
-      while (i < lines.length && !lines[i].includes("$$")) math.push(lines[i++]);
-      if (i < lines.length) { math.push(lines[i].replace(/\$\$.*$/, "")); i++; }
-      const pre = dom("pre", "note-math"); pre.textContent = math.join("\n").trim();
-      result.append(pre); continue;
+    if (/^\s*(?:\$\$|\\\[)/.test(line)) {
+      const bracket = /^\s*\\\[/.test(line), open = bracket ? "\\[" : "$$", close = bracket ? "\\]" : "$$";
+      const start = line.indexOf(open) + open.length, first = line.slice(start);
+      const math = []; i++;
+      if (first.includes(close)) math.push(first.slice(0, first.indexOf(close)));
+      else {
+        math.push(first);
+        while (i < lines.length && !lines[i].includes(close)) math.push(lines[i++]);
+        if (i < lines.length) { math.push(lines[i].slice(0, lines[i].indexOf(close))); i++; }
+      }
+      const tex = math.join("\n").trim();
+      const rendered = notePreviewPlugins.render("math", {tex, display: true}, context);
+      const fallback = dom("pre", "note-math"); fallback.textContent = tex;
+      result.append(rendered || fallback); continue;
     }
     const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
     if (heading) { result.append(lineBlock(heading[2], "h" + heading[1].length)); i++; continue; }

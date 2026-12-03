@@ -1,5 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
+if (new URLSearchParams(location.search).get("desktop") === "1") document.documentElement.classList.add("desktop-mode");
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_GRAPH_NODES = 200;
 const MAX_MANIFEST_BYTES = 262144;
