@@ -234,15 +234,14 @@ fn probe_high_load() -> Option<bool> {
     }
     #[cfg(target_os = "linux")]
     {
-        if let Ok(loadavg) = std::fs::read_to_string("/proc/loadavg") {
-            if let Some(one) = loadavg.split_whitespace().next() {
-                if let Ok(load) = one.parse::<f64>() {
-                    let cpus = std::thread::available_parallelism()
-                        .map(|value| value.get() as f64)
-                        .unwrap_or(1.0);
-                    return Some(load > cpus * 1.5);
-                }
-            }
+        if let Ok(loadavg) = std::fs::read_to_string("/proc/loadavg")
+            && let Some(one) = loadavg.split_whitespace().next()
+            && let Ok(load) = one.parse::<f64>()
+        {
+            let cpus = std::thread::available_parallelism()
+                .map(|value| value.get() as f64)
+                .unwrap_or(1.0);
+            return Some(load > cpus * 1.5);
         }
     }
     None
