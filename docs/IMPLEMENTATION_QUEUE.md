@@ -70,7 +70,8 @@ This queue turns the open PRD items into bounded code slices. Update docs/PROGRE
 
 ## W — Obsidian-inspired workspace extension
 
-**Priority:** Next UX milestone / FR-21–FR-24 (proposed; implementation NOT STARTED)  
+**Priority:** Next UX milestone / FR-21–FR-24 (partial implementation on `codex/obsidian-workspace`; verification NOT RUN)
+
 **Specification:** [OBSIDIAN_WORKSPACE.md](OBSIDIAN_WORKSPACE.md)
 
 - W1: add scoped owner notes with Markdown draft editing, revisions/CAS, search, archive, and explicit publication; keep drafts out of agent retrieval.
@@ -78,6 +79,8 @@ This queue turns the open PRD items into bounded code slices. Update docs/PROGRE
 - W3: add a bounded note-centric local graph, filtered global graph, click-through navigation, and explicit note-to-memory promotion with provenance.
 - W4: add reviewed Markdown export and dry-run import; keep live filesystem synchronization deferred.
 - Preserve existing memory, evidence, Master Brain, and maintenance routes. The owner has deferred verification; mark each unrun gate NOT RUN.
+
+Branch snapshot: W1 draft notes/editor/archive/CAS, W2 explicit links/suggestions/backlinks, W3 bounded note graph plus an owner-confirmed prefilled memory promotion form, and W4 explicit CLI export plus hash-bound dry-run/apply import are coded. Direct note publishing, full Markdown preview, and live vault synchronization remain open. `cargo check` is blocked by missing Cargo in this execution environment; no Rust gates ran.
 
 ## Q6 — Final verification and packaging
 

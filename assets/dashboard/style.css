@@ -413,3 +413,26 @@ dialog{box-shadow:var(--shadow-float);border-radius:20px}
 @media(prefers-reduced-motion:reduce){
   button{transition:none}
 }
+
+/* Owner workspace: navigable notes, editor, and contextual backlinks. */
+.notes-workspace{display:grid;grid-template-columns:minmax(190px,1fr) minmax(340px,2.35fr) minmax(220px,1.1fr);gap:12px;align-items:start}
+.notes-workspace>.panel{min-height:70vh;align-content:start}
+.notes-sidebar,.notes-context{max-height:calc(100vh - 48px);overflow:auto}
+.notes-sidebar #note-search{flex:1 1 140px;min-width:0}
+.notes-sidebar #note-list{gap:3px}
+.note-entry{display:grid;gap:2px;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;border:0;background:transparent}
+.note-entry small{font-size:.75rem}
+.note-entry[aria-current="true"]{background:var(--sunken);border-left:3px solid var(--primary)}
+.notes-editor #note-body{min-height:43vh;font:14px/1.7 var(--font-mono);tab-size:2}
+.note-suggestions{max-height:180px;overflow:auto;display:grid;gap:4px;border:1px solid var(--line);border-radius:var(--radius);padding:6px}
+.note-suggestions button{text-align:left}
+.note-preview{min-height:80px;border-top:1px solid var(--line);padding:18px 4px;overflow-wrap:anywhere;line-height:1.7}
+.note-preview p{white-space:pre-wrap;min-height:1em;margin:0 0 8px}
+.note-preview h2,.note-preview h3,.note-preview h4,.note-preview h5{margin:16px 0 8px}
+.note-bullet:before{content:"• ";color:var(--muted)}
+button.note-inline-link{min-height:auto;padding:0 2px;border:0;background:transparent;color:var(--primary);text-decoration:underline;font:inherit}
+.note-unresolved{color:var(--warn);text-decoration:underline dotted}
+.notes-context .list button{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.note-graph{height:260px;min-height:260px}
+@media(max-width:1250px){.notes-workspace{grid-template-columns:minmax(180px,1fr) minmax(340px,2.4fr)}.notes-context{grid-column:1/-1;max-height:none;min-height:0}}
+@media(max-width:720px){.notes-workspace{grid-template-columns:minmax(0,1fr)}.notes-workspace>.panel{min-height:0}.notes-sidebar,.notes-context{max-height:none}.notes-sidebar #note-list{max-height:220px;overflow:auto}}

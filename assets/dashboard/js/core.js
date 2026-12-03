@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_GRAPH_NODES = 200;
 const MAX_MANIFEST_BYTES = 262144;
-const DEFAULT_TABS = {knowledge: "list", reviews: "drafts", skills: "library", maintenance: "jobs"};
+const DEFAULT_TABS = {knowledge: "notes", reviews: "drafts", skills: "library", maintenance: "jobs"};
 const VIEW_TITLES = {overview: "Ringkasan", knowledge: "Pengetahuan", reviews: "Tinjauan", skills: "Skill", chat: "Chat", agents: "Agent", maintenance: "Perawatan"};
 const MAX_LABELLED_NODES = 60;
 /* Display text for server state values. Logic always compares the raw value. */
@@ -16,7 +16,7 @@ const LABELS = {
   retention_apply: "Terapkan retensi", original: "Bawaan", personal: "Pribadi", project: "Proyek"
 };
 const label = value => Object.hasOwn(LABELS, value) ? LABELS[value] : value;
-const SCOPED_BOXES = ["drafts", "conflicts", "compactions", "semantic-reviews", "similarities", "merges", "merge-undos", "maintenance-jobs", "retention", "skill-evaluation", "skill-exceptions", "memory-list", "quota", "route-result"];
+const SCOPED_BOXES = ["drafts", "conflicts", "compactions", "semantic-reviews", "similarities", "merges", "merge-undos", "maintenance-jobs", "retention", "skill-evaluation", "skill-exceptions", "memory-list", "quota", "route-result", "note-list", "note-links", "note-backlinks", "note-history", "note-graph-list"];
 const GLOBAL_BOXES = ["stats", "stats-secondary", "master-skills", "skill-imports", "models", "audit-events", "agent-list", "backup-list", "providers"];
 /* Requests for these stay valid when the selected scope changes. */
 const GLOBAL_KEYS = new Set([...GLOBAL_BOXES, "import-validation"]);
@@ -266,6 +266,7 @@ function route(moveFocus) {
       if (a.dataset.tab === active) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
     });
     section.querySelectorAll("[data-panel]").forEach(p => { p.hidden = p.dataset.panel !== active; });
+    if (view === "knowledge") $("memory-workspace").hidden = active === "notes";
   }
   document.title = VIEW_TITLES[view] + " · Local Knowledge Engine";
   const lostFocus = document.activeElement === document.body || (previous && previous !== section && previous.contains(document.activeElement));
@@ -285,6 +286,7 @@ function resetScoped() {
   draftOffset = 0;
   /* Unsaved text must not follow the owner into another scope. */
   closeCreate();
+  resetNotes();
   showScopeChat();
   $("memory-query").value = "";
   $("memory-state").value = "";
@@ -378,7 +380,7 @@ async function loadProjects() {
 
 async function loadScoped() {
   const started = epoch;
-  const steps = [loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadSemanticReviews, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
+  const steps = [loadNotes, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadSemanticReviews, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
   for (const step of steps) {
     if (started !== epoch) return;
     await step();

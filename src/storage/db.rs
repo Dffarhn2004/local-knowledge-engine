@@ -32,7 +32,8 @@ pub(crate) const MIGRATION_16: &str = include_str!("../../migrations/0016_embedd
 pub(crate) const MIGRATION_17: &str = include_str!("../../migrations/0017_semantic_reviews.sql");
 pub(crate) const MIGRATION_18: &str = include_str!("../../migrations/0018_maintenance_jobs.sql");
 pub(crate) const MIGRATION_19: &str = include_str!("../../migrations/0019_chat_history.sql");
-pub(crate) const MIGRATIONS: [(i64, &str); 19] = [
+pub(crate) const MIGRATION_20: &str = include_str!("../../migrations/0020_workspace_notes.sql");
+pub(crate) const MIGRATIONS: [(i64, &str); 20] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -52,8 +53,9 @@ pub(crate) const MIGRATIONS: [(i64, &str); 19] = [
     (17, MIGRATION_17),
     (18, MIGRATION_18),
     (19, MIGRATION_19),
+    (20, MIGRATION_20),
 ];
-pub(crate) const LATEST_SCHEMA_VERSION: i64 = 19;
+pub(crate) const LATEST_SCHEMA_VERSION: i64 = 20;
 
 pub(crate) fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -202,7 +204,8 @@ pub(crate) fn check_quota(
            +(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM memory_pins)
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
-           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)+(SELECT COALESCE(sum(length(CAST(body AS BLOB))),0) FROM chat_messages)",
+           +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)+(SELECT COALESCE(sum(length(CAST(body AS BLOB))),0) FROM chat_messages)
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_revisions)",
         [],
         |r| r.get(0),
     )?;

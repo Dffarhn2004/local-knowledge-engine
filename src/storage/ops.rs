@@ -116,6 +116,12 @@ pub(crate) fn scope_purge_snapshot(
                 FROM chat_threads WHERE scope_id=?1
             UNION ALL SELECT 'chat_messages',json_array(thread_id,seq,role,body,provider,proposals,created_at)
                 FROM chat_messages WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_notes',json_array(id,title,body,tags_json,state,revision,created_at,updated_at)
+                FROM workspace_notes WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_note_revisions',json_array(note_id,revision,title,body,tags_json,state,created_at)
+                FROM workspace_note_revisions WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_links',json_array(source_id,raw_target,target_kind,target_id)
+                FROM workspace_links WHERE scope_id=?1
         ) ORDER BY kind,payload LIMIT 100001",
     )?;
     let mut rows = statement.query([scope_id])?;
@@ -210,6 +216,9 @@ pub fn purge_scope_after_dashboard_auth(
     let backup_file = backup(p, Some(backup_path_text))?;
 
     for table in [
+        "workspace_links",
+        "workspace_note_revisions",
+        "workspace_notes",
         "conflicts",
         "semantic_reviews",
         "maintenance_jobs",

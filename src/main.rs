@@ -57,6 +57,42 @@ async fn run(mut a: impl Iterator<Item = String>) -> Result<(), error::LkeError>
             );
             Ok(())
         }
+        Some("notes") => match a.next().as_deref() {
+            Some("export") => {
+                let scope = arg(&mut a, "personal or project scope ID")?;
+                let parent = arg(&mut a, "existing output parent directory")?;
+                if let Some(value) = a.next() {
+                    return Err(error::LkeError::Input(format!("unexpected argument {value}")));
+                }
+                let (directory, count) = storage::export_note_vault(
+                    &paths::DataPaths::resolve()?, &scope, std::path::Path::new(&parent),
+                )?;
+                println!("exported {count} draft notes to {}", directory.display());
+                Ok(())
+            }
+            Some("import") => {
+                let scope = arg(&mut a, "personal or project scope ID")?;
+                let directory = arg(&mut a, "Markdown vault directory")?;
+                let paths = paths::DataPaths::resolve()?;
+                match a.next().as_deref() {
+                    Some("--dry-run") => {
+                        if a.next().is_some() { return Err(error::LkeError::Input("unexpected import argument".into())); }
+                        let preview = storage::preview_note_import(&paths, &scope, std::path::Path::new(&directory))?;
+                        println!("{}", serde_json::to_string_pretty(&preview)?);
+                        Ok(())
+                    }
+                    Some("--apply") => {
+                        let hash = arg(&mut a, "preview expected_hash")?;
+                        if a.next().is_some() { return Err(error::LkeError::Input("unexpected import argument".into())); }
+                        let (count, backup) = storage::apply_note_import(&paths, &scope, std::path::Path::new(&directory), &hash)?;
+                        println!("imported {count} draft notes; verified backup: {}", backup.display());
+                        Ok(())
+                    }
+                    _ => Err(error::LkeError::Input("usage: lke notes import <scope> <directory> --dry-run | --apply <expected_hash>".into())),
+                }
+            }
+            _ => Err(error::LkeError::Input("usage: lke notes <export|import> ...".into())),
+        },
         Some("project") => {
             let first = arg(&mut a, "register, list, alias, or directory")?;
             match first.as_str() {

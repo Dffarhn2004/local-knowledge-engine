@@ -1,6 +1,6 @@
 # Obsidian-inspired knowledge workspace
 
-Status: proposed product direction, 2026-12-03. This describes the next experience slice; it does not claim the features are implemented. LKE remains a local Rust application with scoped SQLite storage, an embedded loopback dashboard, and MCP access for coding agents.
+Status: implementation in progress on `codex/obsidian-workspace`, 2026-12-03. W1 draft notes, W2 basic links/backlinks, W3 note-only graph and a prefilled promotion flow, and explicit W4 Markdown folder export/import are coded but unverified. Direct note publishing, broader Markdown rendering, and live vault synchronization remain open. LKE remains a local Rust application with scoped SQLite storage, an embedded loopback dashboard, and MCP access for coding agents.
 
 ## What “like Obsidian” means here
 
@@ -14,7 +14,7 @@ Obsidian stores Markdown notes in a local vault and supports internal links, bac
 
 ## Present baseline and gaps
 
-The current Knowledge route has a scoped memory list, owner-created typed memory, search, a bounded graph, and a node inspector with evidence/revisions/relations. Owner-created memory is immediately active and owner-confirmed. It is a durable assertion, not a private scratch note. There is no note editor with draft/publish semantics, `[[link]]` autocomplete, backlinks panel, note-centric local graph, or Markdown vault round-trip. Do not present any of these as shipped.
+The `main` branch has a scoped memory list, owner-created typed memory, search, a bounded graph, and a node inspector with evidence/revisions/relations. Owner-created memory is immediately active and owner-confirmed. It is a durable assertion, not a private scratch note. The feature branch adds a separate draft-note workspace with a limited safe preview, scoped link suggestions/backlinks, a bounded note graph, and explicit export/import. These changes are unverified and not shipped. Publishing and continuous Markdown sync remain unimplemented.
 
 | Surface | Current | Next experience |
 |---|---|---|
@@ -64,4 +64,4 @@ Add scoped export, then reviewed dry-run import. Acceptance: an exported fixture
 
 ## Implementation order and scope control
 
-Start W1 after the existing dashboard quality gates and the current Linux Clippy warning are resolved. Reuse the embedded UI and existing scope selector. W2 and W3 may share graph APIs, but keep link parsing, link storage, and graph rendering independently reviewable. Implement W4 after stable note IDs and links exist. Do not trade existing evidence/review behavior for a prettier graph. Validation has been deferred by the owner; mark each unchecked acceptance item NOT RUN until it is actually tested.
+Reuse the embedded UI and existing scope selector. W2 and W3 may share graph APIs, but keep link parsing, link storage, and graph rendering independently reviewable. The feature branch implements W1 draft notes, W2 basic links, W3 note graph, and W4 explicit export/import; complete the remaining acceptance items before claiming the full workspace. Do not trade existing evidence/review behavior for a prettier graph. Validation has been deferred by the owner; mark each unchecked acceptance item NOT RUN until it is actually tested.

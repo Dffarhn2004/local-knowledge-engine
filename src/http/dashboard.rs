@@ -253,6 +253,35 @@ struct NewMemoryInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct NoteQuery {
+    scope_id: String,
+    query: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteGraphQuery {
+    scope_id: String,
+    center: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteInput {
+    scope_id: String,
+    expected_revision: Option<i64>,
+    title: String,
+    body: String,
+    tags: Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteStateInput {
+    scope_id: String,
+    expected_revision: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ProjectInput {
     path: String,
     name: Option<String>,
@@ -279,6 +308,7 @@ pub fn router(paths: DataPaths) -> Router {
             "/assets/dashboard/js/knowledge.js",
             get(dashboard_knowledge_js),
         )
+        .route("/assets/dashboard/js/notes.js", get(dashboard_notes_js))
         .route(
             "/assets/dashboard/js/agents-chat.js",
             get(dashboard_agents_chat_js),
@@ -450,6 +480,12 @@ pub fn router(paths: DataPaths) -> Router {
             axum::routing::post(restore_memory),
         )
         .route("/api/v1/memories", get(memories).post(create_memory))
+        .route("/api/v1/workspace/notes", get(workspace_notes).post(create_workspace_note))
+        .route("/api/v1/workspace/notes/suggest", get(workspace_suggest))
+        .route("/api/v1/workspace/graph", get(workspace_graph))
+        .route("/api/v1/workspace/notes/{note_id}", get(workspace_note).post(save_workspace_note))
+        .route("/api/v1/workspace/notes/{note_id}/archive", axum::routing::post(archive_workspace_note))
+        .route("/api/v1/workspace/notes/{note_id}/restore", axum::routing::post(restore_workspace_note))
         .route("/api/v1/memory-stats", get(scope_memory_stats))
         .route("/api/v1/drafts", get(drafts))
         .route("/api/v1/agents", get(agents).post(create_agent))
@@ -548,6 +584,9 @@ async fn dashboard_knowledge_js(h: HeaderMap) -> Response {
         "text/javascript; charset=utf-8",
         include_str!("../../assets/dashboard/js/knowledge.js"),
     )
+}
+async fn dashboard_notes_js(h: HeaderMap) -> Response {
+    dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/notes.js"))
 }
 async fn dashboard_agents_chat_js(h: HeaderMap) -> Response {
     dashboard_asset(
@@ -1582,6 +1621,49 @@ async fn drafts(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQ
         q.limit.unwrap_or(10),
     ))
 }
+async fn workspace_notes(State(s): State<StateData>, h: HeaderMap, Query(q): Query<NoteQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::list_notes(&s.paths, &q.scope_id, q.query.as_deref().unwrap_or(""),
+        q.offset.unwrap_or(0), q.limit.unwrap_or(30)))
+}
+
+async fn workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::note_detail(&s.paths, &q.scope_id, &id))
+}
+
+async fn workspace_suggest(State(s): State<StateData>, h: HeaderMap, Query(q): Query<NoteQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::note_suggestions(&s.paths, &q.scope_id, q.query.as_deref().unwrap_or("")))
+}
+
+async fn workspace_graph(State(s): State<StateData>, h: HeaderMap, Query(q): Query<NoteGraphQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::note_graph(&s.paths, &q.scope_id, q.center.as_deref()))
+}
+
+async fn create_workspace_note(State(s): State<StateData>, h: HeaderMap, Json(input): Json<NoteInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    if input.expected_revision.is_some() { return store_error(crate::error::LkeError::Input("revision is only for an existing note".into())); }
+    data(storage::create_note(&s.paths, &input.scope_id, &input.title, &input.body, &input.tags))
+}
+
+async fn save_workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<NoteInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    let Some(expected) = input.expected_revision else { return store_error(crate::error::LkeError::Input("expected revision required".into())); };
+    data(storage::save_note(&s.paths, &input.scope_id, &id, expected, &input.title, &input.body, &input.tags))
+}
+
+async fn archive_workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<NoteStateInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::set_note_archived(&s.paths, &input.scope_id, &id, input.expected_revision, true))
+}
+
+async fn restore_workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<NoteStateInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::set_note_archived(&s.paths, &input.scope_id, &id, input.expected_revision, false))
+}
+
 async fn create_memory(
     State(s): State<StateData>,
     h: HeaderMap,

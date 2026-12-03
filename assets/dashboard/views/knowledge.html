@@ -2,13 +2,58 @@
 <section class="view" data-view="knowledge" aria-labelledby="h-knowledge" hidden>
   <div class="page-head">
     <h2 id="h-knowledge" tabindex="-1">Pengetahuan</h2>
-    <p>Cari memori, lalu pilih untuk melihat isi, bukti, relasi, dan riwayatnya.</p>
+    <p>Tulis catatan, hubungkan ide, lalu telusuri peta dan memori agent dalam scope yang dipilih.</p>
   </div>
   <nav class="subnav" aria-label="Tampilan pengetahuan">
+    <a href="#/knowledge/notes" data-tab="notes">Catatan</a>
     <a href="#/knowledge/list" data-tab="list">Daftar memori</a>
     <a href="#/knowledge/map" data-tab="map">Peta</a>
   </nav>
-  <div class="knowledge">
+  <div id="notes-workspace" class="notes-workspace" data-panel="notes" hidden>
+    <aside class="notes-sidebar panel" aria-label="Daftar catatan">
+      <div class="panel-head"><h3>Catatan</h3><button id="note-new" type="button" class="primary">+ Baru</button></div>
+      <form id="note-search-form" role="search" class="bar">
+        <input id="note-search" type="search" maxlength="200" placeholder="Cari catatan" aria-label="Cari catatan">
+        <button type="submit">Cari</button>
+      </form>
+      <div id="note-list" class="list" tabindex="-1"></div>
+      <div class="bar"><button id="note-more" type="button" hidden>Muat lagi</button><span id="note-count" class="hint"></span></div>
+    </aside>
+    <div class="notes-editor panel">
+      <div class="panel-head"><h3 id="note-heading">Pilih catatan</h3><span id="note-state" class="badge">Draf lokal</span></div>
+      <p class="hint">Catatan ini tersimpan lokal dalam scope pilihan dan belum dikirim ke konteks agent. Gunakan [[Judul]] untuk membuat tautan.</p>
+      <form id="note-form" class="list" hidden>
+        <label class="field">Judul <input id="note-title" maxlength="512" required autocomplete="off"></label>
+        <label class="field">Tag, pisahkan dengan koma <input id="note-tags" maxlength="650" autocomplete="off"></label>
+        <label class="field">Isi Markdown <textarea id="note-body" rows="18" maxlength="16384" spellcheck="true" placeholder="Tulis catatan dan hubungkan ke [[catatan lain]]…"></textarea></label>
+        <div id="note-suggestions" class="note-suggestions" hidden aria-label="Saran tautan"></div>
+        <div class="bar">
+          <button id="note-save" type="submit" class="primary">Simpan</button>
+          <button id="note-preview-toggle" type="button">Pratinjau</button>
+          <button id="note-promote" type="button" hidden>Jadikan memori agent</button>
+          <button id="note-archive" type="button" class="danger" hidden>Arsipkan</button>
+          <button id="note-restore" type="button" hidden>Pulihkan</button>
+        </div>
+      </form>
+      <div id="note-preview" class="note-preview" hidden></div>
+      <p id="note-placeholder" class="empty">Buat catatan atau pilih dari daftar.</p>
+    </div>
+    <aside class="notes-context panel" aria-label="Konteks catatan">
+      <h3>Hubungan</h3>
+      <div id="note-links" class="list"></div>
+      <div id="note-backlinks" class="list"></div>
+      <details open><summary>Peta catatan</summary>
+        <div class="body">
+          <div class="bar"><button id="note-graph-local" type="button">Sekitar catatan</button><button id="note-graph-all" type="button">Semua catatan</button></div>
+          <svg id="note-graph" class="graph note-graph" role="group" aria-label="Peta tautan catatan"><g id="note-plot"></g></svg>
+          <p id="note-graph-status" class="hint"></p>
+          <ul id="note-graph-list" class="node-list"></ul>
+        </div>
+      </details>
+      <details><summary>Riwayat revisi</summary><div id="note-history" class="body"></div></details>
+    </aside>
+  </div>
+  <div id="memory-workspace" class="knowledge" hidden>
     <div class="stack">
     <div class="panel" data-panel="list">
       <div class="panel-head">

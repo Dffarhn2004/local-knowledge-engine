@@ -2,7 +2,7 @@
 
 LKE is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback.
 
-The next proposed owner experience is an [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md): scoped Markdown notes, internal links, backlinks, and local graph navigation alongside the existing evidence-backed agent memories. The note workflow and Markdown interoperability are not implemented yet.
+The [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md) is being implemented on `codex/obsidian-workspace`: scoped Markdown draft notes, internal links, backlinks, local/global note graphs, and explicit Markdown vault export/import alongside evidence-backed agent memories. This branch is unverified and not merged to `main`.
 
 ## Status
 
@@ -65,6 +65,27 @@ cargo run --locked -- graph import $targetScopeId .\personal.lke-graph.json --ap
 ```
 
 The importer validates the complete file and refuses canonical-key collisions; it never overwrites or merges existing nodes. Imported claims are marked observed, and current active memories become drafts for owner review. Applying creates a verified database backup first. See [docs/GRAPH_PORTABILITY.md](docs/GRAPH_PORTABILITY.md) for the format and limits.
+
+## Markdown note workspace (feature branch)
+
+After building this branch and running `lke init` to apply schema v20, open **Pengetahuan → Catatan** in the loopback dashboard. Select Personal or one project, create a draft, type `[[` to find notes/memories, and use the right panel for backlinks and graph navigation. Notes are separate from agent memory and remain outside MCP retrieval. **Jadikan memori agent** opens the existing owner-memory form prefilled from a saved note; the owner reviews and submits it as a separate active assertion. The preview renders a safe, limited Markdown subset; raw HTML and remote media are inert text.
+
+Export up to 500 draft notes (8 MiB total) to a new folder under an existing directory:
+
+```powershell
+lke notes export personal .\exports
+```
+
+Open the resulting `LKE-vault-...` folder in Obsidian. Safe titles become filenames; names that are unsafe or collide get an ID suffix. Frontmatter carries the stable ID, human title as an alias, and tags. The export never overwrites an existing folder. Edits made in Obsidian are not automatically imported into LKE; the scoped SQLite store remains authoritative. Back up the database before upgrading to schema v20 because older binaries cannot open the upgraded store.
+
+To bring a folder of Markdown files back, preview first, inspect `conflicts` and copy the exact `expected_hash` from the preview. Apply creates a verified database backup and inserts new draft notes without overwriting existing titles:
+
+```powershell
+lke notes import personal .\exports\LKE-vault-... --dry-run
+lke notes import personal .\exports\LKE-vault-... --apply <expected_hash>
+```
+
+The importer reads up to 500 UTF-8 `.md` files and 8 MiB, at most four folder levels. Symlinks and title collisions are refused. It recognizes LKE's own frontmatter; other Markdown frontmatter remains as note text. Imported links between matching filenames are rewritten to stable local IDs. This is explicit import, not automatic two-way synchronization.
 
 ## Agent Skills export
 
