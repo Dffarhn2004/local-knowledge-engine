@@ -158,7 +158,9 @@ pub fn upload_vault_media(p: &DataPaths, scope: &str, note_id: &str, filename: &
     if folder.join(&name).exists() { name = format!("{stem}-{}.{}", Uuid::new_v4(), extension); }
     let path = folder.join(&name);
     let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
-    if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
+    drop(file);
+    if let Err(e) = written {
         let _ = fs::remove_file(&path); return Err(e.into());
     }
     let t = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -354,7 +356,9 @@ fn write_note(path: &Path, body: &str, expected_sha: Option<&str>) -> Result<Str
         if sha(&file_bytes(path)?) != expected { return Err(LkeError::Conflict("vault file changed before write".into())); }
         let temp = path.with_file_name(format!(".lke-tmp-{}", Uuid::new_v4()));
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        let result = file.write_all(body.as_bytes()).and_then(|_| file.sync_all()).and_then(|_| {
+        let written = file.write_all(body.as_bytes()).and_then(|_| file.sync_all());
+        drop(file);
+        let result = written.and_then(|_| {
             let current = file_bytes(path).map_err(|e| std::io::Error::other(e.to_string()))?;
             if sha(&current) != expected { return Err(std::io::Error::other("vault file changed before replacement")); }
             fs::rename(&temp, path)
