@@ -2,6 +2,8 @@
 
 LKE is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback.
 
+The next proposed owner experience is an [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md): scoped Markdown notes, internal links, backlinks, and local graph navigation alongside the existing evidence-backed agent memories. The note workflow and Markdown interoperability are not implemented yet.
+
 ## Status
 
 This is an active development branch, not a production release. Work continues on `main`. Code added since the last verified Linux/Windows CI run, including the latest owner-dashboard features, has not passed the quality gates; see [docs/PROGRESS.md](docs/PROGRESS.md). Actual Cursor, Codex, Claude Code, and browser smoke tests have not yet been recorded. Do not use it with important project data until the backup, security, and client-compatibility gates are complete.
