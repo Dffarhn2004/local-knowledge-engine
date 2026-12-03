@@ -68,6 +68,17 @@ This queue turns the open PRD items into bounded code slices. Update docs/PROGRE
 - Never elevate privileges, auto-download a model, or run a summarizer without owner action.
 - No fake tray/summarizer dashboard controls ship while deferred.
 
+## W — Obsidian-inspired workspace extension
+
+**Priority:** Next UX milestone / FR-21–FR-24 (proposed; implementation NOT STARTED)  
+**Specification:** [OBSIDIAN_WORKSPACE.md](OBSIDIAN_WORKSPACE.md)
+
+- W1: add scoped owner notes with Markdown draft editing, revisions/CAS, search, archive, and explicit publication; keep drafts out of agent retrieval.
+- W2: add stable, scoped internal links, autocomplete, unresolved/ambiguous states, outgoing links and backlinks.
+- W3: add a bounded note-centric local graph, filtered global graph, click-through navigation, and explicit note-to-memory promotion with provenance.
+- W4: add reviewed Markdown export and dry-run import; keep live filesystem synchronization deferred.
+- Preserve existing memory, evidence, Master Brain, and maintenance routes. The owner has deferred verification; mark each unrun gate NOT RUN.
+
 ## Q6 — Final verification and packaging
 
 **Priority:** Final gate  
