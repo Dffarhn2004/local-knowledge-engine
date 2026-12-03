@@ -85,10 +85,10 @@ fn check_scope(connection: &Connection, scope: &str) -> Result<(), LkeError> {
 }
 
 fn validate(title: &str, body: &str, tags: &[String]) -> Result<(), LkeError> {
-    if title.trim().is_empty() || title.len() > 512 || title.chars().any(|c| matches!(c, '\0' | '[' | ']'))
+    if title.trim().is_empty() || title.len() > 512 || title.chars().any(|c| c.is_control() || matches!(c, '[' | ']'))
         || body.len() > 16_384 || body.contains('\0') || sensitive(title) || sensitive(body)
         || tags.len() > 16 || tags.iter().any(|t| t.trim().is_empty() || t.len() > 40
-            || t.chars().any(|c| matches!(c, '\0' | ',' | '[' | ']')) || sensitive(t))
+            || t.chars().any(|c| c.is_control() || matches!(c, ',' | '[' | ']')) || sensitive(t))
     {
         return Err(LkeError::Input("invalid or sensitive note content".into()));
     }
@@ -121,8 +121,15 @@ fn link_tokens(body: &str) -> Result<BTreeSet<String>, LkeError> {
     while let Some(start) = rest.find("[[") {
         rest = &rest[start + 2..];
         let Some(end) = rest.find("]]") else { break };
+        if let Some(inner) = rest[..end].find("[[") {
+            rest = &rest[inner..];
+            continue;
+        }
         let target = rest[..end].split('|').next().unwrap_or("").trim();
-        if !target.is_empty() && target.len() <= 200 && !target.chars().any(|c| matches!(c, '[' | ']' | '\0')) {
+        if target.len() > 200 || target.chars().any(|c| c.is_control() || matches!(c, '[' | ']')) {
+            return Err(LkeError::Input("invalid internal note link".into()));
+        }
+        if !target.is_empty() {
             found.insert(target.to_owned());
             if found.len() > MAX_LINKS { return Err(LkeError::Quota("note link limit reached".into())); }
         }
