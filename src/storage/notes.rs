@@ -525,7 +525,9 @@ pub fn search_published_notes(p: &DataPaths, scope: &str, query: &str, limit: us
         FROM workspace_note_publications p JOIN workspace_notes n ON n.scope_id=p.scope_id AND n.id=p.note_id
         WHERE p.scope_id=?1 AND n.state='draft' AND (p.title LIKE ?2 ESCAPE '\\' OR p.body LIKE ?2 ESCAPE '\\' OR p.tags_json LIKE ?2 ESCAPE '\\')
         ORDER BY p.published_at DESC,p.note_id LIMIT ?3")?;
-    Ok(stmt.query_map(params![scope,pattern,limit as i64], published_row)?.collect::<Result<Vec<_>, _>>()?)
+    let notes = stmt.query_map(params![scope,pattern,limit as i64], published_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(notes)
 }
 
 pub fn set_note_published(p: &DataPaths, scope: &str, id: &str, expected: i64, publish: bool) -> Result<Option<PublishedNote>, LkeError> {
