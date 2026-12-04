@@ -327,6 +327,7 @@ pub fn router(paths: DataPaths) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/assets/dashboard/style.css", get(dashboard_css))
+        .route("/assets/dashboard/brand-mark.svg", get(dashboard_brand_mark))
         .route("/assets/dashboard/js/core.js", get(dashboard_core_js))
         .route(
             "/assets/dashboard/js/knowledge.js",
@@ -603,6 +604,13 @@ async fn dashboard_css(h: HeaderMap) -> Response {
         h,
         "text/css; charset=utf-8",
         include_str!("../../assets/dashboard/style.css"),
+    )
+}
+async fn dashboard_brand_mark(h: HeaderMap) -> Response {
+    dashboard_asset(
+        h,
+        "image/svg+xml; charset=utf-8",
+        include_str!("../../assets/dashboard/brand-mark.svg"),
     )
 }
 async fn dashboard_core_js(h: HeaderMap) -> Response {

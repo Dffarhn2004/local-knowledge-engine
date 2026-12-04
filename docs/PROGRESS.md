@@ -1,5 +1,10 @@
 # Development progress
 
+## 2026-12-04 — Kaitnalar working brand
+
+- Adopted Kaitnalar as the owner-facing product name and added generated horizontal and square logos, a compact vector dashboard mark, favicon, and multi-resolution Windows shortcut icon. The `lke` binary, protocol and data names remain stable.
+- Updated the dashboard title/header, desktop shortcut label, README and brand guide. Preliminary name search only; no trademark/domain clearance. `git diff --check` and JS syntax checks passed. Rust toolchain and PowerShell unavailable here; runtime, Windows shortcut and visual checks NOT RUN.
+
 ## 2026-12-04 — Desktop window, preview extensions, equations and local media
 
 - Continued: `![[Title]]` now embeds saved same-scope note content through the existing owner-only note endpoint with two-level depth, cycle detection and a six-request budget. Folding callouts handle `[!note]-` and `[!note]+`. Static syntax checks passed; browser and Windows behavior still NOT RUN.

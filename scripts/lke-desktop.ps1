@@ -8,7 +8,7 @@ function Show-DesktopError([string]$message) {
     [Console]::Error.WriteLine($message)
     try {
         Add-Type -AssemblyName PresentationFramework
-        [void][System.Windows.MessageBox]::Show($message, 'Local Knowledge Engine', 'OK', 'Error')
+        [void][System.Windows.MessageBox]::Show($message, 'Kaitnalar', 'OK', 'Error')
     } catch { }
 }
 
@@ -16,12 +16,16 @@ try {
     if ($InstallShortcut) {
         $desktop = [Environment]::GetFolderPath('Desktop')
         $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Local Knowledge Engine.lnk'))
+        $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Kaitnalar.lnk'))
         $shortcut.TargetPath = (Join-Path $PSHOME 'powershell.exe')
         $shortcut.Arguments = '-NoProfile -WindowStyle Hidden -File "' + $PSCommandPath + '"'
         if ($LkeExe) { $shortcut.Arguments += ' -LkeExe "' + $LkeExe + '"' }
         $shortcut.WorkingDirectory = (Split-Path -Parent $PSCommandPath)
-        $shortcut.Description = 'Open the Local Knowledge Engine desktop workspace'
+        $shortcut.Description = 'Open Kaitnalar desktop workspace'
+        $iconPath = Join-Path $PSScriptRoot '..\assets\dashboard\brand-mark.ico'
+        if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
+            $shortcut.IconLocation = (Resolve-Path -LiteralPath $iconPath).Path
+        }
         $shortcut.Save()
         Write-Output "Desktop shortcut created: $($shortcut.FullName)"
         exit 0

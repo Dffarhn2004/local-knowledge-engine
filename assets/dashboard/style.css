@@ -70,6 +70,10 @@ textarea{width:100%;resize:vertical;padding:10px 12px;border-color:var(--line-st
 .shell-head{background:var(--sidebar);border-bottom:1px solid var(--line)}
 .shell-row{padding:10px 24px;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}
 .shell-row h1{margin-right:auto}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;line-height:1.12;color:var(--text)}
+.brand img{width:36px;height:36px;flex:none;border-radius:9px}
+.brand span{display:grid;gap:3px}
+.brand small{font-size:.64rem;font-weight:500;letter-spacing:.01em;color:var(--muted)}
 .scope-control{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
 .scope-control label{font-size:.75rem;font-weight:500;color:var(--muted)}
 .scope-control select{max-width:min(320px,100%)}

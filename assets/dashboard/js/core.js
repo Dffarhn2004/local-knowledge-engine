@@ -270,7 +270,7 @@ function route(moveFocus) {
     section.querySelectorAll("[data-panel]").forEach(p => { p.hidden = p.dataset.panel !== active; });
     if (view === "knowledge") $("memory-workspace").hidden = active === "notes";
   }
-  document.title = VIEW_TITLES[view] + " · Local Knowledge Engine";
+  document.title = VIEW_TITLES[view] + " · Kaitnalar";
   const lostFocus = document.activeElement === document.body || (previous && previous !== section && previous.contains(document.activeElement));
   if (moveFocus && previous !== section) {
     window.scrollTo(0, 0);

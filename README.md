@@ -1,6 +1,8 @@
-# Local Knowledge Engine (LKE)
+# Kaitnalar
 
-LKE is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback.
+<img src="assets/dashboard/kaitnalar-logo.png" alt="Kaitnalar logo" width="560">
+
+Kaitnalar (technical name: Local Knowledge Engine, `lke`) is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback. See the [brand guide](docs/BRAND.md) for the logo and product identity.
 
 The [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md) is being implemented on `codex/obsidian-workspace`: scoped Markdown drafts, links/backlinks, note graphs, Markdown vault export/import, and optional automatic local vault synchronization with owner-resolved conflicts. This branch is unverified and not merged to `main`.
 

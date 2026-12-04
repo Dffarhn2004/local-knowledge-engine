@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Kaitnalar">
+  <rect width="64" height="64" rx="14" fill="#e6f5f2"/>
+  <path d="M25 9h17l14 14v18L42 55H25l-8-8 6-6 5 5h11l8-8V26l-8-8H28l-5 5-6-6z" fill="#1c9d91"/>
+  <path d="M12 13h9v18l12-13h10L27 34l17 18H33L21 39v13h-9z" fill="#17212b"/>
+  <rect x="29" y="29" width="8" height="8" rx="2" fill="#e9ad61"/>
+</svg>
