@@ -1,6 +1,6 @@
 # Project Inbox, work items and agent context
 
-Status: implemented on `codex/project-workflow` as code; Rust, database migration, browser and real MCP client checks NOT RUN.
+Status: implemented as code; Rust, database migration, browser and real MCP client checks NOT RUN.
 
 ## Owner flow
 
