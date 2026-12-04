@@ -70,7 +70,7 @@ This queue turns the open PRD items into bounded code slices. Update docs/PROGRE
 
 ## W — Obsidian-inspired workspace extension
 
-**Priority:** Next UX milestone / FR-21–FR-24 (foundation on `main`, note workflow on `codex/note-workflow`; verification NOT RUN)
+**Priority:** Next UX milestone / FR-21–FR-24 (implementation coded; verification NOT RUN)
 
 **Specification:** [OBSIDIAN_WORKSPACE.md](OBSIDIAN_WORKSPACE.md)
 
@@ -80,7 +80,7 @@ This queue turns the open PRD items into bounded code slices. Update docs/PROGRE
 - W4: add reviewed Markdown export and dry-run import, plus explicitly attached bounded local vault sync with visible conflicts.
 - Preserve existing memory, evidence, Master Brain, and maintenance routes. The owner has deferred verification; mark each unrun gate NOT RUN.
 
-Branch snapshot: W1 draft notes/editor/archive/CAS, W2 explicit links/suggestions/backlinks, W3 bounded note graph plus an owner-confirmed prefilled memory promotion form, and W4 CLI export/import and optional local vault polling are coded on `main`. Bundled math/media preview plugins, attachment upload, and a Windows Edge app window are also coded. `codex/note-workflow` adds published revision snapshots for agent access, autosave/recovery/conflict comparison, quick navigation, templates/daily notes and scalar frontmatter filtering. Obsidian community plugin compatibility and native WebView2 packaging remain open; browser/Windows/database acceptance checks have not run. Cargo is unavailable in this execution environment.
+Implementation snapshot: W1 draft notes/editor/archive/CAS and published revision snapshots for scoped agent access, W2 explicit links/suggestions/backlinks, W3 bounded note graph plus an owner-confirmed prefilled memory promotion form, and W4 CLI export/import and optional local vault polling are coded. Bundled math/media preview plugins, attachment upload, a Windows Edge app window, autosave/recovery/conflict comparison, quick navigation, templates/daily notes and scalar frontmatter filtering are also coded. Obsidian community plugin compatibility and native WebView2 packaging remain open; browser/Windows/database acceptance checks have not run. Cargo is unavailable in this execution environment.
 
 ## Q6 — Final verification and packaging
 

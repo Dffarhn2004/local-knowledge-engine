@@ -4,7 +4,7 @@
 
 Kaitnalar (technical name: Local Knowledge Engine, `lke`) is a Rust application for local, scoped knowledge shared by coding agents. It stores project memory and a separate Master Brain registry in SQLite, then exposes authenticated MCP tools and an embedded owner dashboard on loopback. See the [brand guide](docs/BRAND.md) for the logo and product identity.
 
-The [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md) is on `main`: scoped Markdown drafts, links/backlinks, note graphs, Markdown vault export/import, and optional local vault synchronization with owner-resolved conflicts. The newer note workflow is being coded on `codex/note-workflow` and is unverified.
+The [Obsidian-inspired knowledge workspace](docs/OBSIDIAN_WORKSPACE.md) includes scoped Markdown drafts, links/backlinks, note graphs, Markdown vault export/import, optional local vault synchronization, navigation, autosave/recovery, and explicit publication of revision-pinned note snapshots to scoped agents. The latest workflow remains unverified.
 
 ## Status
 

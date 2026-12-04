@@ -1,6 +1,6 @@
 # Obsidian-inspired knowledge workspace
 
-Status: workspace foundation merged into `main`; note workflow extension on `codex/note-workflow`, 2026-12-04. Draft notes, links/backlinks, graph, Markdown export/import, optional vault polling, built-in preview extensions and a Windows Edge app window are coded but unverified. Explicit snapshot publication, navigation, templates, property filters and recovery/autosave are being added on this branch. Obsidian community plugin compatibility and a native WebView2 host remain open.
+Status: workspace foundation and note workflow extension coded, 2026-12-04. Draft notes, links/backlinks, graph, Markdown export/import, optional vault polling, built-in preview extensions, a Windows Edge app window, explicit snapshot publication, navigation, templates, property filters, and recovery/autosave are coded but unverified. Obsidian community plugin compatibility and a native WebView2 host remain open.
 
 ## What “like Obsidian” means here
 
@@ -14,7 +14,7 @@ Obsidian stores Markdown notes in a local vault and supports internal links, bac
 
 ## Present baseline and gaps
 
-The `main` branch has typed memory and a separate draft-note workspace. Owner-created typed memory is immediately active and owner-confirmed; freeform notes remain draft by default. This branch adds an explicit, revision-pinned published snapshot for scoped agent retrieval. Edits do not silently update the agent-visible snapshot, and archival revokes it. All new flows remain unverified.
+The application has typed memory and a separate draft-note workspace. Owner-created typed memory is immediately active and owner-confirmed; freeform notes remain draft by default. Explicit, revision-pinned published snapshots allow scoped agent retrieval. Edits do not silently update the agent-visible snapshot, and archival revokes it. All new flows remain unverified.
 
 | Surface | Current | Next experience |
 |---|---|---|

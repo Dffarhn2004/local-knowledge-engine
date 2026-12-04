@@ -260,7 +260,7 @@ async function previewNotePublication() {
     const latest = await api("/api/v1/workspace/notes/" + enc(id) + "?" + query({scope_id:s}));
     if (s !== scope || noteCurrent?.id !== id) return;
     if (latest.note.revision !== noteCurrent.revision) { await presentNoteConflict(id,s,noteSession); return; }
-    $("note-publish-meta").textContent = "Scope: " + $("project").selectedOptions[0].textContent + " · " + s + " · " + latest.note.title + " · revisi " + latest.note.revision;
+    $("note-publish-meta").textContent = "Scope: " + $("project").selectedOptions[0].textContent + " · " + s + " · " + latest.note.title + " · revisi " + latest.note.revision + " · tag: " + (latest.note.tags.join(", ") || "—");
     $("note-publish-body").textContent = latest.note.body;
     $("note-publish-dialog").dataset.noteId = id;
     $("note-publish-dialog").dataset.revision = String(latest.note.revision);
@@ -279,7 +279,8 @@ async function confirmNotePublication() {
   } catch (error) { fail(error); }
 }
 async function unpublishNote() {
-  if (!noteCurrent || !notePublishedRevision || noteDirty) return;
+  if (!noteCurrent || !notePublishedRevision) return;
+  if (noteDirty || noteSaving || noteConflictLatest) return notify("Tunggu catatan tersimpan atau selesaikan konflik sebelum menarik publikasi.", true);
   const s = scope, id = noteCurrent.id, revision = noteCurrent.revision;
   if (!await ask("Tarik snapshot catatan ini dari akses agent dalam scope ini? Memori agent yang terpisah tidak berubah.", {title:"Tarik publikasi",ok:"Tarik"})) return;
   try {
