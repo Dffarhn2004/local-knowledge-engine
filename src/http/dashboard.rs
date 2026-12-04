@@ -256,6 +256,8 @@ struct NewMemoryInput {
 struct NoteQuery {
     scope_id: String,
     query: Option<String>,
+    property_key: Option<String>,
+    property_value: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
 }
@@ -280,6 +282,18 @@ struct NoteStateInput {
     scope_id: String,
     expected_revision: i64,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteRecoveryQuery { scope_id: String, note_id: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteTitleQuery { scope_id: String, title: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteRecoveryInput { scope_id: String, note_id: String, base_revision: Option<i64>, title: String, body: String, tags: Vec<String> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteRecoveryClearInput { scope_id: String, note_id: String, expected_body: Option<String>, expected_title: Option<String>, expected_tags: Option<Vec<String>> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VaultAttachInput {
@@ -334,6 +348,7 @@ pub fn router(paths: DataPaths) -> Router {
             get(dashboard_knowledge_js),
         )
         .route("/assets/dashboard/js/notes.js", get(dashboard_notes_js))
+        .route("/assets/dashboard/js/notes-workflow.js", get(dashboard_notes_workflow_js))
         .route("/assets/dashboard/js/markdown.js", get(dashboard_markdown_js))
         .route("/assets/dashboard/js/preview-plugins.js", get(dashboard_preview_plugins_js))
         .route("/assets/dashboard/vendor/katex/katex.min.js", get(dashboard_katex_js))
@@ -511,6 +526,10 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/api/v1/memories", get(memories).post(create_memory))
         .route("/api/v1/workspace/notes", get(workspace_notes).post(create_workspace_note))
+        .route("/api/v1/workspace/notes/templates", get(workspace_templates))
+        .route("/api/v1/workspace/notes/by-title", get(workspace_by_title))
+        .route("/api/v1/workspace/notes/recovery", get(workspace_recovery).post(save_workspace_recovery))
+        .route("/api/v1/workspace/notes/recovery/clear", axum::routing::post(clear_workspace_recovery))
         .route("/api/v1/workspace/notes/suggest", get(workspace_suggest))
         .route("/api/v1/workspace/graph", get(workspace_graph))
         .route("/api/v1/workspace/vault", get(workspace_vault).post(attach_workspace_vault).delete(detach_workspace_vault))
@@ -519,6 +538,8 @@ pub fn router(paths: DataPaths) -> Router {
         .route("/api/v1/workspace/vault/media", get(workspace_vault_media))
         .route("/api/v1/workspace/vault/upload", axum::routing::post(workspace_vault_upload))
         .route("/api/v1/workspace/notes/{note_id}", get(workspace_note).post(save_workspace_note))
+        .route("/api/v1/workspace/notes/{note_id}/publish", axum::routing::post(publish_workspace_note))
+        .route("/api/v1/workspace/notes/{note_id}/unpublish", axum::routing::post(unpublish_workspace_note))
         .route("/api/v1/workspace/notes/{note_id}/archive", axum::routing::post(archive_workspace_note))
         .route("/api/v1/workspace/notes/{note_id}/restore", axum::routing::post(restore_workspace_note))
         .route("/api/v1/memory-stats", get(scope_memory_stats))
@@ -629,6 +650,9 @@ async fn dashboard_knowledge_js(h: HeaderMap) -> Response {
 }
 async fn dashboard_notes_js(h: HeaderMap) -> Response {
     dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/notes.js"))
+}
+async fn dashboard_notes_workflow_js(h: HeaderMap) -> Response {
+    dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/notes-workflow.js"))
 }
 async fn dashboard_markdown_js(h: HeaderMap) -> Response {
     dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/markdown.js"))
@@ -1705,8 +1729,36 @@ async fn drafts(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQ
 }
 async fn workspace_notes(State(s): State<StateData>, h: HeaderMap, Query(q): Query<NoteQuery>) -> Response {
     if let Err(v) = auth(&s, &h, false) { return status_error(v); }
-    data(storage::list_notes(&s.paths, &q.scope_id, q.query.as_deref().unwrap_or(""),
-        q.offset.unwrap_or(0), q.limit.unwrap_or(30)))
+    data(storage::list_notes_filtered(&s.paths, &q.scope_id, q.query.as_deref().unwrap_or(""),
+        q.property_key.as_deref(), q.property_value.as_deref(), q.offset.unwrap_or(0), q.limit.unwrap_or(30)))
+}
+
+async fn workspace_templates(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::list_note_templates(&s.paths, &q.scope_id))
+}
+async fn workspace_by_title(State(s): State<StateData>, h: HeaderMap, Query(q): Query<NoteTitleQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::note_by_title(&s.paths, &q.scope_id, &q.title).map(|note| json!({"note":note})))
+}
+
+async fn workspace_recovery(State(s): State<StateData>, h: HeaderMap, Query(q): Query<NoteRecoveryQuery>) -> Response {
+    if let Err(v) = auth(&s, &h, false) { return status_error(v); }
+    data(storage::get_note_recovery(&s.paths, &q.scope_id, &q.note_id).map(|recovery| json!({"recovery":recovery})))
+}
+async fn save_workspace_recovery(State(s): State<StateData>, h: HeaderMap, Json(input): Json<NoteRecoveryInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::save_note_recovery(&s.paths, &input.scope_id, &input.note_id, input.base_revision,
+        &input.title, &input.body, &input.tags).map(|()| json!({"saved":true})))
+}
+async fn clear_workspace_recovery(State(s): State<StateData>, h: HeaderMap, Json(input): Json<NoteRecoveryClearInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    if input.expected_body.is_some() != input.expected_title.is_some() || input.expected_body.is_some() != input.expected_tags.is_some() {
+        return store_error(crate::error::LkeError::Input("complete recovery match required".into()));
+    }
+    data(storage::clear_note_recovery(&s.paths, &input.scope_id, &input.note_id,
+        input.expected_title.as_deref().zip(input.expected_body.as_deref()).zip(input.expected_tags.as_deref())
+            .map(|((title,body),tags)| (title,body,tags.as_slice()))).map(|()| json!({"cleared":true})))
 }
 
 async fn workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Query(q): Query<ScopeQuery>) -> Response {
@@ -1785,6 +1837,16 @@ async fn save_workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id):
     if let Err(v) = auth(&s, &h, true) { return status_error(v); }
     let Some(expected) = input.expected_revision else { return store_error(crate::error::LkeError::Input("expected revision required".into())); };
     data(storage::save_note(&s.paths, &input.scope_id, &id, expected, &input.title, &input.body, &input.tags))
+}
+
+async fn publish_workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<NoteStateInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::set_note_published(&s.paths, &input.scope_id, &id, input.expected_revision, true))
+}
+
+async fn unpublish_workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<NoteStateInput>) -> Response {
+    if let Err(v) = auth(&s, &h, true) { return status_error(v); }
+    data(storage::set_note_published(&s.paths, &input.scope_id, &id, input.expected_revision, false))
 }
 
 async fn archive_workspace_note(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<NoteStateInput>) -> Response {
@@ -2250,6 +2312,10 @@ mod tests {
         for module in [
             "core",
             "knowledge",
+            "notes",
+            "notes-workflow",
+            "markdown",
+            "preview-plugins",
             "agents-chat",
             "reviews",
             "skills",

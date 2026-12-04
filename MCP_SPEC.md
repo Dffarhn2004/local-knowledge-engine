@@ -13,7 +13,8 @@ Implementation status on the current feature branch: implemented tools are `reso
 |---|---|---|
 | resolve_project | repo_root, branch?, commit_sha? | project_id, canonical root label, status; ambiguity error |
 | get_project_context | project_id, query?, include_skills=false, branch?, commit_sha?, max_items?, max_bytes? | bounded project facts and, when requested, an advisory skill route under the same serialized byte cap |
-
+| search_published_notes | project_id, query, limit? | bounded owner-published note snapshots, separately labeled unverified; excerpted bodies |
+| get_published_note | project_id, note_id | one exact owner-published snapshot in the authorized scope; no drafts or archived notes |
 | search_memory | project_id, query, types?, include_archived=false, include_disputed=false, limit?, cursor? | ranked results, score components, status, source refs, cursor |
 | get_node | project_id,node_id, revision_id? | node, current revision, evidence, redirect |
 | get_neighbors | project_id,node_id,depth?,relations?,direction?,limit? | bounded subgraph, truncated |

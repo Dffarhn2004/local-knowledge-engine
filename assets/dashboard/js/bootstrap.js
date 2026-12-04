@@ -1,8 +1,10 @@
 "use strict";
 /* ---------- Wiring ---------- */
 
-$("project").addEventListener("change", () => {
-  scope = $("project").value;
+$("project").addEventListener("change", async () => {
+  const next = $("project").value;
+  if (!await leaveNote()) { $("project").value = scope; return; }
+  scope = next;
   if (desktopMode) try { localStorage.setItem("lke-desktop-scope", scope); } catch (_) {}
   resetScoped();
   loadScoped();

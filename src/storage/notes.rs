@@ -1,4 +1,4 @@
-//! Owner-only Markdown workspace. Notes are not agent memories and never enter MCP retrieval.
+//! Owner-only Markdown workspace. Only an explicit published snapshot enters MCP retrieval.
 use super::db::{audit, check_quota, now, open, sensitive, sha};
 use super::ops::backup;
 use crate::{error::LkeError, paths::DataPaths};
@@ -38,6 +38,7 @@ pub struct NoteSummary {
     pub state: String,
     pub revision: i64,
     pub updated_at: i64,
+    pub published_revision: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -58,9 +59,150 @@ pub struct NoteBacklink {
 #[derive(Debug, Serialize)]
 pub struct NoteDetail {
     pub note: WorkspaceNote,
+    pub published_revision: Option<i64>,
+    pub published_at: Option<i64>,
     pub links: Vec<WorkspaceLink>,
     pub backlinks: Vec<NoteBacklink>,
     pub revisions: Vec<(i64, String, i64)>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PublishedNote {
+    pub id: String,
+    pub scope_id: String,
+    pub revision: i64,
+    pub title: String,
+    pub body: String,
+    pub tags: Vec<String>,
+    pub published_at: i64,
+    pub trust: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NoteTemplate {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NoteRecovery {
+    pub note_id: String,
+    pub base_revision: Option<i64>,
+    pub title: String,
+    pub body: String,
+    pub tags: Vec<String>,
+    pub saved_at: i64,
+}
+
+pub fn get_note_recovery(p: &DataPaths, scope: &str, id: &str) -> Result<Option<NoteRecovery>, LkeError> {
+    if id.len() > 128 { return Err(LkeError::Input("invalid recovery ID".into())); }
+    let c = open(&p.database())?;
+    check_scope(&c, scope)?;
+    c.query_row("SELECT note_id,base_revision,title,body,tags_json,saved_at FROM workspace_note_recoveries WHERE scope_id=?1 AND note_id=?2",
+        params![scope,id], |r| {
+            let tags_json: String = r.get(4)?;
+            let tags = serde_json::from_str(&tags_json).map_err(|e| rusqlite::Error::FromSqlConversionFailure(
+                4, rusqlite::types::Type::Text, Box::new(e)))?;
+            Ok(NoteRecovery {note_id:r.get(0)?,base_revision:r.get(1)?,title:r.get(2)?,body:r.get(3)?,tags,saved_at:r.get(5)?})
+        }).optional().map_err(Into::into)
+}
+
+pub fn save_note_recovery(p: &DataPaths, scope: &str, id: &str, base_revision: Option<i64>,
+    title: &str, body: &str, tags: &[String]) -> Result<(), LkeError> {
+    if id.len() > 128 || base_revision.is_some_and(|r| r < 1) { return Err(LkeError::Input("invalid recovery ID or revision".into())); }
+    validate(if title.trim().is_empty() { "Untitled" } else { title }, body, tags)?;
+    let mut c = open(&p.database())?;
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    check_scope(&t, scope)?;
+    if !id.is_empty() && read_note(&t, scope, id)?.state != "draft" {
+        return Err(LkeError::Conflict("archived note cannot have a recovery draft".into()));
+    }
+    let count: i64 = t.query_row("SELECT count(*) FROM workspace_note_recoveries WHERE scope_id=?1", [scope], |r| r.get(0))?;
+    let exists: i64 = t.query_row("SELECT EXISTS(SELECT 1 FROM workspace_note_recoveries WHERE scope_id=?1 AND note_id=?2)", params![scope,id], |r| r.get(0))?;
+    if count >= 64 && exists == 0 { return Err(LkeError::Quota("recovery draft limit reached".into())); }
+    check_quota(&t, scope, title.len() + body.len() + 1024, false)?;
+    t.execute("INSERT INTO workspace_note_recoveries(scope_id,note_id,base_revision,title,body,tags_json,saved_at)
+        VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(scope_id,note_id) DO UPDATE SET
+        base_revision=excluded.base_revision,title=excluded.title,body=excluded.body,tags_json=excluded.tags_json,saved_at=excluded.saved_at",
+        params![scope,id,base_revision,title,body,serde_json::to_string(tags)?,now()?])?;
+    t.commit()?;
+    Ok(())
+}
+
+pub fn clear_note_recovery(p: &DataPaths, scope: &str, id: &str, expected: Option<(&str, &str, &[String])>) -> Result<(), LkeError> {
+    let c = open(&p.database())?;
+    check_scope(&c, scope)?;
+    let title = expected.map(|e| e.0);
+    let body = expected.map(|e| e.1);
+    let tags = expected.map(|e| serde_json::to_string(e.2)).transpose()?;
+    c.execute("DELETE FROM workspace_note_recoveries WHERE scope_id=?1 AND note_id=?2
+        AND (?3 IS NULL OR (title=?3 AND body=?4 AND tags_json=?5))",
+        params![scope,id,title,body,tags])?;
+    Ok(())
+}
+
+pub fn list_note_templates(p: &DataPaths, scope: &str) -> Result<Vec<NoteTemplate>, LkeError> {
+    let c = open(&p.database())?;
+    check_scope(&c, scope)?;
+    let mut stmt = c.prepare("SELECT id,title,body,tags_json FROM workspace_notes n WHERE scope_id=?1 AND state='draft'
+        AND EXISTS(SELECT 1 FROM json_each(n.tags_json) WHERE lower(value) IN ('template','daily-template'))
+        ORDER BY title COLLATE NOCASE LIMIT 50")?;
+    let rows = stmt.query_map([scope], |r| {
+        let tags_json: String = r.get(3)?;
+        let tags = serde_json::from_str(&tags_json).map_err(|e| rusqlite::Error::FromSqlConversionFailure(
+            3, rusqlite::types::Type::Text, Box::new(e)))?;
+        Ok(NoteTemplate { id:r.get(0)?, title:r.get(1)?, body:r.get(2)?, tags })
+    })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Index only bounded, top-level scalar frontmatter. The Markdown remains untouched.
+/// Complex YAML is preserved as text but never interpreted as a filter or instruction.
+fn scalar_properties(body: &str) -> BTreeMap<String, String> {
+    let mut values = BTreeMap::new();
+    let Some(rest) = body.strip_prefix("---\n") else { return values };
+    let Some(end) = rest.find("\n---\n") else { return values };
+    if end > 2048 { return values; }
+    for line in rest[..end].lines().take(32) {
+        if line.starts_with(' ') || line.starts_with('\t') { continue; }
+        let Some((key, raw)) = line.split_once(':') else { continue };
+        let key = key.trim().to_ascii_lowercase();
+        if key.len() > 40 || key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            || matches!(key.as_str(), "lke_id" | "lke_scope") { continue; }
+        let raw = raw.trim();
+        if raw.starts_with('[') || raw.starts_with('{') || raw.starts_with('|') || raw.starts_with('>') || raw.is_empty() { continue; }
+        let value = raw.trim_matches('"').trim_matches('\'').trim();
+        if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) || sensitive(value) { continue; }
+        values.insert(key, value.to_owned());
+        if values.len() >= 16 { break; }
+    }
+    values
+}
+
+fn refresh_properties(t: &Transaction<'_>, scope: &str, id: &str, body: &str) -> Result<(), LkeError> {
+    t.execute("DELETE FROM workspace_note_properties WHERE scope_id=?1 AND note_id=?2", params![scope, id])?;
+    for (key, value) in scalar_properties(body) {
+        t.execute("INSERT INTO workspace_note_properties(scope_id,note_id,key,value) VALUES(?1,?2,?3,?4)",
+            params![scope, id, key, value])?;
+    }
+    Ok(())
+}
+
+pub(super) fn backfill_properties(t: &Transaction<'_>) -> Result<(), LkeError> {
+    let mut offset = 0_i64;
+    loop {
+        let mut stmt = t.prepare("SELECT scope_id,id,body FROM workspace_notes ORDER BY scope_id,id LIMIT 100 OFFSET ?1")?;
+        let batch = stmt.query_map([offset], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        if batch.is_empty() { break; }
+        offset += batch.len() as i64;
+        for (scope, id, body) in batch { refresh_properties(t, &scope, &id, &body)?; }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
@@ -231,6 +373,7 @@ pub fn create_note(p: &DataPaths, scope: &str, title: &str, body: &str, tags: &[
     t.execute("INSERT INTO workspace_note_revisions VALUES(?1,?2,1,?3,?4,?5,'draft',?6)",
         params![scope, id, title.trim(), body, tags_json, at])?;
     refresh_links(&t, scope, &id, body)?;
+    refresh_properties(&t, scope, &id, body)?;
     resolve_new_note_mentions(&t, scope, &id, title.trim())?;
     audit(&t, scope, "workspace_note_created", &id, at, "{}")?;
     t.commit()?;
@@ -256,6 +399,7 @@ pub fn save_note(p: &DataPaths, scope: &str, id: &str, expected: i64, title: &st
     t.execute("INSERT INTO workspace_note_revisions VALUES(?1,?2,?3,?4,?5,?6,'draft',?7)",
         params![scope, id, expected + 1, title.trim(), body, tags_json, at])?;
     refresh_links(&t, scope, id, body)?;
+    refresh_properties(&t, scope, id, body)?;
     resolve_new_note_mentions(&t, scope, id, title.trim())?;
     audit(&t, scope, "workspace_note_saved", id, at, "{}")?;
     t.commit()?;
@@ -274,6 +418,10 @@ pub fn set_note_archived(p: &DataPaths, scope: &str, id: &str, expected: i64, ar
     let at = now()?;
     t.execute("UPDATE workspace_notes SET state=?3,revision=revision+1,updated_at=?4 WHERE scope_id=?1 AND id=?2",
         params![scope, id, state, at])?;
+    if archived {
+        t.execute("DELETE FROM workspace_note_publications WHERE scope_id=?1 AND note_id=?2", params![scope, id])?;
+        t.execute("DELETE FROM workspace_note_recoveries WHERE scope_id=?1 AND note_id=?2", params![scope, id])?;
+    }
     t.execute("INSERT INTO workspace_note_revisions VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
         params![scope, id, expected + 1, old.title, old.body, serde_json::to_string(&old.tags)?, state, at])?;
     audit(&t, scope, if archived { "workspace_note_archived" } else { "workspace_note_restored" }, id, at, "{}")?;
@@ -282,17 +430,42 @@ pub fn set_note_archived(p: &DataPaths, scope: &str, id: &str, expected: i64, ar
 }
 
 pub fn list_notes(p: &DataPaths, scope: &str, query: &str, offset: usize, limit: usize) -> Result<NotePage, LkeError> {
+    list_notes_filtered(p, scope, query, None, None, offset, limit)
+}
+
+pub fn note_by_title(p: &DataPaths, scope: &str, title: &str) -> Result<Option<NoteSummary>, LkeError> {
+    if title.is_empty() || title.len() > 512 { return Err(LkeError::Input("invalid note title".into())); }
+    let c = open(&p.database())?;
+    check_scope(&c, scope)?;
+    c.query_row("SELECT n.id,n.title,n.state,n.revision,n.updated_at,
+        (SELECT revision FROM workspace_note_publications p WHERE p.scope_id=n.scope_id AND p.note_id=n.id)
+        FROM workspace_notes n WHERE n.scope_id=?1 AND n.title=?2 COLLATE NOCASE",
+        params![scope,title], |r| Ok(NoteSummary {id:r.get(0)?,title:r.get(1)?,state:r.get(2)?,revision:r.get(3)?,updated_at:r.get(4)?,published_revision:r.get(5)?}))
+        .optional().map_err(Into::into)
+}
+
+pub fn list_notes_filtered(p: &DataPaths, scope: &str, query: &str, property_key: Option<&str>, property_value: Option<&str>, offset: usize, limit: usize) -> Result<NotePage, LkeError> {
     if query.len() > 200 || query.contains('\0') || offset > 1_000_000 || !(1..=50).contains(&limit) {
         return Err(LkeError::Input("invalid note list request".into()));
+    }
+    let key = property_key.unwrap_or("").trim().to_ascii_lowercase();
+    let value = property_value.unwrap_or("").trim();
+    if key.len() > 40 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        || value.len() > 128 || value.contains('\0') || (key.is_empty() && !value.is_empty()) {
+        return Err(LkeError::Input("invalid property filter".into()));
     }
     let c = open(&p.database())?;
     check_scope(&c, scope)?;
     let pattern = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-    let total: i64 = c.query_row("SELECT count(*) FROM workspace_notes WHERE scope_id=?1 AND (?2='' OR title LIKE ?3 ESCAPE '\\' OR body LIKE ?3 ESCAPE '\\' OR tags_json LIKE ?3 ESCAPE '\\')",
-        params![scope, query.trim(), pattern], |r| r.get(0))?;
-    let mut stmt = c.prepare("SELECT id,title,state,revision,updated_at FROM workspace_notes WHERE scope_id=?1 AND (?2='' OR title LIKE ?3 ESCAPE '\\' OR body LIKE ?3 ESCAPE '\\' OR tags_json LIKE ?3 ESCAPE '\\') ORDER BY updated_at DESC,id LIMIT ?4 OFFSET ?5")?;
-    let notes = stmt.query_map(params![scope, query.trim(), pattern, limit as i64, offset as i64], |r| Ok(NoteSummary {
-        id: r.get(0)?, title: r.get(1)?, state: r.get(2)?, revision: r.get(3)?, updated_at: r.get(4)?,
+    let condition = "n.scope_id=?1 AND (?2='' OR n.title LIKE ?3 ESCAPE '\\' OR n.body LIKE ?3 ESCAPE '\\' OR n.tags_json LIKE ?3 ESCAPE '\\')
+        AND (?4='' OR EXISTS(SELECT 1 FROM workspace_note_properties p WHERE p.scope_id=n.scope_id AND p.note_id=n.id AND p.key=?4 AND (?5='' OR p.value=?5 COLLATE NOCASE)))";
+    let total: i64 = c.query_row(&format!("SELECT count(*) FROM workspace_notes n WHERE {condition}"),
+        params![scope, query.trim(), pattern, key, value], |r| r.get(0))?;
+    let mut stmt = c.prepare(&format!("SELECT n.id,n.title,n.state,n.revision,n.updated_at,
+        (SELECT revision FROM workspace_note_publications pub WHERE pub.scope_id=n.scope_id AND pub.note_id=n.id)
+        FROM workspace_notes n WHERE {condition} ORDER BY n.updated_at DESC,n.id LIMIT ?6 OFFSET ?7"))?;
+    let notes = stmt.query_map(params![scope, query.trim(), pattern, key, value, limit as i64, offset as i64], |r| Ok(NoteSummary {
+        id: r.get(0)?, title: r.get(1)?, state: r.get(2)?, revision: r.get(3)?, updated_at: r.get(4)?, published_revision: r.get(5)?,
     }))?.collect::<Result<Vec<_>, _>>()?;
     let end = offset.saturating_add(notes.len());
     Ok(NotePage { notes, total, next_offset: ((end as i64) < total).then_some(end) })
@@ -302,6 +475,10 @@ pub fn note_detail(p: &DataPaths, scope: &str, id: &str) -> Result<NoteDetail, L
     let c = open(&p.database())?;
     check_scope(&c, scope)?;
     let note = read_note(&c, scope, id)?;
+    let publication: Option<(i64, i64)> = c.query_row(
+        "SELECT revision,published_at FROM workspace_note_publications WHERE scope_id=?1 AND note_id=?2",
+        params![scope,id], |r| Ok((r.get(0)?,r.get(1)?)),
+    ).optional()?;
     let mut stmt = c.prepare(
         "SELECT l.raw_target,l.target_kind,l.target_id,
           CASE l.target_kind WHEN 'note' THEN (SELECT title FROM workspace_notes WHERE scope_id=l.scope_id AND id=l.target_id)
@@ -317,7 +494,62 @@ pub fn note_detail(p: &DataPaths, scope: &str, id: &str) -> Result<NoteDetail, L
     }))?.collect::<Result<Vec<_>, _>>()?;
     let mut stmt = c.prepare("SELECT revision,title,created_at FROM workspace_note_revisions WHERE scope_id=?1 AND note_id=?2 ORDER BY revision DESC LIMIT 10")?;
     let revisions = stmt.query_map(params![scope, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<Vec<_>, _>>()?;
-    Ok(NoteDetail { note, links, backlinks, revisions })
+    Ok(NoteDetail { note, published_revision: publication.map(|p| p.0), published_at: publication.map(|p| p.1), links, backlinks, revisions })
+}
+
+fn published_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublishedNote> {
+    let tags_json: String = r.get(5)?;
+    let tags = serde_json::from_str(&tags_json).map_err(|e| rusqlite::Error::FromSqlConversionFailure(
+        5, rusqlite::types::Type::Text, Box::new(e)))?;
+    Ok(PublishedNote { id:r.get(0)?, scope_id:r.get(1)?, revision:r.get(2)?, title:r.get(3)?, body:r.get(4)?,
+        tags, published_at:r.get(6)?, trust:"owner-authored-note-unverified" })
+}
+
+pub fn get_published_note(p: &DataPaths, scope: &str, id: &str) -> Result<PublishedNote, LkeError> {
+    let c = open(&p.database())?;
+    check_scope(&c, scope)?;
+    c.query_row("SELECT p.note_id,p.scope_id,p.revision,p.title,p.body,p.tags_json,p.published_at
+        FROM workspace_note_publications p JOIN workspace_notes n ON n.scope_id=p.scope_id AND n.id=p.note_id
+        WHERE p.scope_id=?1 AND p.note_id=?2 AND n.state='draft'", params![scope,id], published_row)
+        .optional()?.ok_or_else(|| LkeError::NotFound("published note not found in scope".into()))
+}
+
+pub fn search_published_notes(p: &DataPaths, scope: &str, query: &str, limit: usize) -> Result<Vec<PublishedNote>, LkeError> {
+    if query.trim().is_empty() || query.len() > 200 || query.contains('\0') || !(1..=20).contains(&limit) {
+        return Err(LkeError::Input("invalid published note query".into()));
+    }
+    let c = open(&p.database())?;
+    check_scope(&c, scope)?;
+    let pattern = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let mut stmt = c.prepare("SELECT p.note_id,p.scope_id,p.revision,p.title,p.body,p.tags_json,p.published_at
+        FROM workspace_note_publications p JOIN workspace_notes n ON n.scope_id=p.scope_id AND n.id=p.note_id
+        WHERE p.scope_id=?1 AND n.state='draft' AND (p.title LIKE ?2 ESCAPE '\\' OR p.body LIKE ?2 ESCAPE '\\' OR p.tags_json LIKE ?2 ESCAPE '\\')
+        ORDER BY p.published_at DESC,p.note_id LIMIT ?3")?;
+    Ok(stmt.query_map(params![scope,pattern,limit as i64], published_row)?.collect::<Result<Vec<_>, _>>()?)
+}
+
+pub fn set_note_published(p: &DataPaths, scope: &str, id: &str, expected: i64, publish: bool) -> Result<Option<PublishedNote>, LkeError> {
+    let mut c = open(&p.database())?;
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    check_scope(&t, scope)?;
+    let note = read_note(&t, scope, id)?;
+    if note.revision != expected { return Err(LkeError::Conflict("note changed; review latest revision before publication".into())); }
+    if note.state != "draft" { return Err(LkeError::Conflict("archived note cannot be published".into())); }
+    let at = now()?;
+    if publish {
+        validate(&note.title, &note.body, &note.tags)?;
+        check_quota(&t, scope, note.title.len() + note.body.len() + 1024, false)?;
+        t.execute("INSERT INTO workspace_note_publications(scope_id,note_id,revision,title,body,tags_json,published_at)
+            VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(scope_id,note_id) DO UPDATE SET
+            revision=excluded.revision,title=excluded.title,body=excluded.body,tags_json=excluded.tags_json,published_at=excluded.published_at",
+            params![scope,id,note.revision,note.title,note.body,serde_json::to_string(&note.tags)?,at])?;
+    } else {
+        let removed = t.execute("DELETE FROM workspace_note_publications WHERE scope_id=?1 AND note_id=?2", params![scope,id])?;
+        if removed == 0 { return Err(LkeError::Conflict("note is not published".into())); }
+    }
+    audit(&t,scope,if publish {"workspace_note_published"} else {"workspace_note_unpublished"},id,at,"{}")?;
+    t.commit()?;
+    if publish { get_published_note(p, scope, id).map(Some) } else { Ok(None) }
 }
 
 pub fn note_suggestions(p: &DataPaths, scope: &str, query: &str) -> Result<Vec<(String, String, String)>, LkeError> {
@@ -617,6 +849,7 @@ pub fn apply_note_import(p: &DataPaths, scope: &str, root: &Path, expected_hash:
     }
     for note in &notes {
         refresh_links(&t, scope, &names[&note.filename], &note.body)?;
+        refresh_properties(&t, scope, &names[&note.filename], &note.body)?;
     }
     for note in &notes {
         resolve_new_note_mentions(&t, scope, &names[&note.filename], &note.title)?;

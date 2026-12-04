@@ -118,6 +118,12 @@ pub(crate) fn scope_purge_snapshot(
                 FROM chat_messages WHERE scope_id=?1
             UNION ALL SELECT 'workspace_notes',json_array(id,title,body,tags_json,state,revision,created_at,updated_at)
                 FROM workspace_notes WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_note_publications',json_array(note_id,revision,title,body,tags_json,published_at)
+                FROM workspace_note_publications WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_note_properties',json_array(note_id,key,value)
+                FROM workspace_note_properties WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_note_recoveries',json_array(note_id,base_revision,title,body,tags_json,saved_at)
+                FROM workspace_note_recoveries WHERE scope_id=?1
             UNION ALL SELECT 'workspace_note_revisions',json_array(note_id,revision,title,body,tags_json,state,created_at)
                 FROM workspace_note_revisions WHERE scope_id=?1
             UNION ALL SELECT 'workspace_links',json_array(source_id,raw_target,target_kind,target_id)
@@ -220,6 +226,9 @@ pub fn purge_scope_after_dashboard_auth(
     let backup_file = backup(p, Some(backup_path_text))?;
 
     for table in [
+        "workspace_note_publications",
+        "workspace_note_properties",
+        "workspace_note_recoveries",
         "workspace_vault_files",
         "workspace_vaults",
         "workspace_links",

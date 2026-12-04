@@ -4,6 +4,7 @@ let noteCurrent = null, noteDirty = false, noteOffset = 0, noteGraphMode = "loca
 let noteLinks = [], vaultAttached = false, noteViewMode = "edit";
 
 function resetNotes() {
+  resetNoteWorkflow();
   noteCurrent = null; noteDirty = false; noteOffset = 0; noteMore = null; noteLinks = []; noteGraphMode = "local"; vaultAttached = false;
   $("note-form").hidden = true;
   $("note-preview").hidden = true;
@@ -12,12 +13,14 @@ function resetNotes() {
   $("note-heading").textContent = "Pilih catatan";
   $("note-title").value = ""; $("note-body").value = ""; $("note-tags").value = "";
   $("note-search").value = "";
+  $("note-filter-key").value = ""; $("note-filter-value").value = "";
   $("vault-path").value = ""; $("vault-attach").hidden = false;
   $("vault-detach").hidden = true; $("vault-scan").hidden = true;
   $("note-media-button").hidden = true;
   $("note-suggestions").replaceChildren(); $("note-suggestions").hidden = true;
   $("note-graph-status").textContent = ""; $("note-plot").replaceChildren();
   $("note-count").textContent = ""; $("note-more").hidden = true;
+  $("note-recovery-new").hidden = true;
 }
 
 async function loadNotes(append = false) {
@@ -25,13 +28,13 @@ async function loadNotes(append = false) {
   const s = scope, current = token("notes");
   if (!append) { noteOffset = 0; $("note-list").replaceChildren(el("p", "Memuat…", "muted")); }
   try {
-    const r = await api("/api/v1/workspace/notes?" + query({scope_id: s, query: $("note-search").value.trim(), offset: String(noteOffset), limit: "30"}));
+    const r = await api("/api/v1/workspace/notes?" + query({scope_id: s, query: $("note-search").value.trim(), property_key: $("note-filter-key").value.trim(), property_value: $("note-filter-value").value.trim(), offset: String(noteOffset), limit: "30"}));
     if (!current()) return;
     const rows = r.notes.map(n => {
       const b = button(n.title, () => openNote(n.id));
       b.className = "note-entry";
       if (noteCurrent?.id === n.id) b.setAttribute("aria-current", "true");
-      b.append(el("small", n.state === "archived" ? "Diarsipkan" : "Draf · r" + n.revision, "muted"));
+      b.append(el("small", n.state === "archived" ? "Diarsipkan" : (n.published_revision ? "Terbit r" + n.published_revision + " · edit r" + n.revision : "Draf · r" + n.revision), "muted"));
       return b;
     });
     if (append) $("note-list").append(...rows);
@@ -45,14 +48,23 @@ async function loadNotes(append = false) {
 
 function noteFormChanged() {
   noteDirty = true;
-  $("note-heading").textContent = ($("note-title").value.trim() || "Catatan baru") + " · belum disimpan";
+  if (!noteConflictLatest) noteAutosavePaused = false;
+  $("note-heading").textContent = ($("note-title").value.trim() || "Catatan baru") + " · menyimpan…";
+  scheduleNoteRecovery();
+  scheduleNoteAutosave();
 }
 async function leaveNote() {
-  return !noteDirty || await ask("Perubahan catatan belum disimpan. Lanjutkan dan buang perubahan?", {title: "Perubahan belum disimpan", ok: "Buang perubahan", danger: true});
+  if (noteSaving) await noteSaving;
+  if (noteDirty && !noteConflictLatest) await persistNote(true);
+  if (!noteDirty) return true;
+  const discard = await ask("Perubahan catatan belum disimpan. Lanjutkan dan buang perubahan?", {title: "Perubahan belum disimpan", ok: "Buang perubahan", danger: true});
+  if (discard) await discardNoteRecovery(noteCurrent?.id || "");
+  return discard;
 }
 
 async function newNote() {
   if (!await leaveNote()) return;
+  startNoteSession();
   noteCurrent = null; noteDirty = false; noteLinks = [];
   $("note-form").hidden = false; $("note-placeholder").hidden = true;
   $("note-view-modes").hidden = false;
@@ -62,28 +74,32 @@ async function newNote() {
   $("note-save").disabled = false;
   $("note-archive").hidden = true; $("note-restore").hidden = true;
   $("note-promote").hidden = true;
+  updatePublicationControls();
   $("note-media-button").hidden = true;
   setNoteMode("edit");
   $("note-links").replaceChildren(); $("note-backlinks").replaceChildren(); $("note-history").replaceChildren();
   $("note-title").focus();
+  await loadNoteTemplates();
   await loadNoteGraph();
 }
 
 async function openNote(id, force = false) {
   if (noteCurrent?.id === id && !noteDirty && !force) return;
   if (!await leaveNote()) return;
+  startNoteSession();
   const s = scope, current = token("note-detail");
   try {
     const d = await api("/api/v1/workspace/notes/" + enc(id) + "?" + query({scope_id: s}));
     if (!current()) return;
     noteCurrent = d.note; noteDirty = false; noteLinks = d.links;
+    notePublishedRevision = d.published_revision;
     if (desktopMode) try { localStorage.setItem("lke-desktop-note:" + s, id); } catch (_) {}
     $("note-form").hidden = false; $("note-placeholder").hidden = true;
     $("note-view-modes").hidden = false;
     $("note-title").value = d.note.title; $("note-body").value = d.note.body;
     $("note-tags").value = d.note.tags.join(", ");
     $("note-heading").textContent = d.note.title;
-    $("note-state").textContent = d.note.state === "archived" ? "Diarsipkan" : "Draf lokal";
+    updatePublicationControls();
     for (const field of ["note-title", "note-body", "note-tags"]) $(field).readOnly = d.note.state === "archived";
     $("note-archive").hidden = d.note.state === "archived";
     $("note-restore").hidden = d.note.state !== "archived";
@@ -98,6 +114,8 @@ async function openNote(id, force = false) {
     }) : [meta("Belum ada tautan.")]));
     $("note-backlinks").replaceChildren(el("h4", "Backlink"), ...(d.backlinks.length ? d.backlinks.map(l => button(l.title, () => openNote(l.id))) : [meta("Belum dirujuk catatan lain.")]));
     $("note-history").replaceChildren(...d.revisions.map(([revision, title, at]) => meta("r" + revision + " · " + title + " · " + when(at))));
+    await loadNoteTemplates();
+    await loadNoteRecovery(id);
     document.querySelectorAll(".note-entry").forEach(b => b.setAttribute("aria-current", String(b.firstChild?.textContent === d.note.title)));
     await loadNoteGraph();
   } catch (e) {
@@ -220,24 +238,7 @@ function followNoteLink(link) {
 
 async function saveNote(e) {
   e.preventDefault();
-  const s = scope, id = noteCurrent?.id;
-  const body = {
-    scope_id: s, expected_revision: noteCurrent?.revision ?? null,
-    title: $("note-title").value.trim(), body: $("note-body").value,
-    tags: $("note-tags").value.split(",").map(t => t.trim()).filter(Boolean)
-  };
-  try {
-    const n = id ? await post("/api/v1/workspace/notes/" + enc(id), body)
-      : await post("/api/v1/workspace/notes", body);
-    if (s !== scope) return;
-    noteCurrent = null; noteDirty = false;
-    notify("Catatan disimpan sebagai draf lokal.");
-    await loadNotes();
-    await openNote(n.id);
-  } catch (err) {
-    if (err.status === 409) notify("Catatan berubah atau judul sudah dipakai. Teks Anda tetap ada; tinjau sebelum menyimpan lagi.", true);
-    else fail(err);
-  }
+  await persistNote(false);
 }
 
 async function changeNoteState(archived) {
@@ -373,10 +374,5 @@ setInterval(() => {
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e" && parseRoute().view === "knowledge") {
     e.preventDefault(); setNoteMode(noteViewMode === "edit" ? "read" : "edit");
-  }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o" && parseRoute().view === "knowledge") {
-    e.preventDefault();
-    location.hash = "#/knowledge/notes";
-    $("note-search").focus();
   }
 });

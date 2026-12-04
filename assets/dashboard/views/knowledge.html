@@ -11,13 +11,18 @@
   </nav>
   <div id="notes-workspace" class="notes-workspace" data-panel="notes" hidden>
     <aside class="notes-sidebar panel" aria-label="Daftar catatan">
-      <div class="panel-head"><h3>Catatan</h3><button id="note-new" type="button" class="primary">+ Baru</button></div>
+      <div class="panel-head"><h3>Catatan</h3><button id="note-quick" type="button">Buka cepat</button><button id="note-daily" type="button">Hari ini</button><button id="note-new" type="button" class="primary">+ Baru</button></div>
       <form id="note-search-form" role="search" class="bar">
         <input id="note-search" type="search" maxlength="200" placeholder="Cari catatan" aria-label="Cari catatan">
         <button type="submit">Cari</button>
       </form>
+      <details><summary>Saring properti</summary><div class="body bar">
+        <input id="note-filter-key" maxlength="40" placeholder="Properti, mis. status" aria-label="Nama properti">
+        <input id="note-filter-value" maxlength="128" placeholder="Nilai (opsional)" aria-label="Nilai properti">
+        <button id="note-filter-apply" type="button">Terapkan</button><button id="note-filter-clear" type="button">Hapus filter</button>
+      </div></details>
       <div id="note-list" class="list" tabindex="-1"></div>
-      <div class="bar"><button id="note-more" type="button" hidden>Muat lagi</button><span id="note-count" class="hint"></span></div>
+      <div class="bar"><button id="note-more" type="button" hidden>Muat lagi</button><button id="note-recovery-new" type="button" hidden>Pulihkan draf baru</button><span id="note-count" class="hint"></span></div>
     </aside>
     <div class="notes-editor panel">
       <div class="panel-head"><h3 id="note-heading">Pilih catatan</h3><span id="note-state" class="badge">Draf lokal</span>
@@ -25,10 +30,13 @@
           <button id="note-mode-edit" type="button">Tulis</button><button id="note-mode-read" type="button">Baca</button><button id="note-mode-split" type="button">Bagi</button>
         </div>
       </div>
-      <p class="hint">Catatan ini tersimpan lokal dalam scope pilihan dan belum dikirim ke konteks agent. Gunakan [[Judul]] untuk membuat tautan.</p>
+      <p class="hint">Catatan lokal dalam scope pilihan. Hanya revisi yang Anda terbitkan yang masuk konteks agent. Gunakan [[Judul]] untuk tautan; frontmatter scalar di awal Markdown dapat difilter.</p>
+      <div id="note-recovery-banner" class="note-conflict" hidden><p id="note-recovery-message" class="hint"></p><div class="bar"><button id="note-recovery-restore" type="button">Pulihkan draf</button><button id="note-recovery-discard" type="button">Hapus draf pemulihan</button></div></div>
       <form id="note-form" class="list" hidden>
+        <div class="bar"><label>Mulai dari template <select id="note-template"><option value="">Pilih template</option></select></label><button id="note-template-apply" type="button">Sisipkan template</button></div>
         <label class="field">Judul <input id="note-title" maxlength="512" required autocomplete="off"></label>
         <label class="field">Tag, pisahkan dengan koma <input id="note-tags" maxlength="650" autocomplete="off"></label>
+        <div class="bar"><input id="note-property-key" maxlength="40" placeholder="Properti (status)" aria-label="Nama properti baru"><input id="note-property-value" maxlength="128" placeholder="Nilai (aktif)" aria-label="Nilai properti baru"><button id="note-property-add" type="button">Tambah/ubah properti</button></div>
         <label class="field">Isi Markdown <textarea id="note-body" rows="18" maxlength="16384" spellcheck="true" placeholder="Tulis catatan dan hubungkan ke [[catatan lain]]…"></textarea></label>
         <div id="note-suggestions" class="note-suggestions" hidden aria-label="Saran tautan"></div>
         <div class="bar">
@@ -36,8 +44,16 @@
           <button id="note-media-button" type="button" hidden>Lampirkan media</button>
           <input id="note-media-input" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.avif,.mp3,.ogg,.wav,.m4a,.mp4,.webm,.pdf" hidden>
           <button id="note-promote" type="button" hidden>Jadikan memori agent</button>
+          <button id="note-publish" type="button" hidden>Publikasikan ke agent</button>
+          <button id="note-unpublish" type="button" hidden>Tarik dari agent</button>
           <button id="note-archive" type="button" class="danger" hidden>Arsipkan</button>
           <button id="note-restore" type="button" hidden>Pulihkan</button>
+        </div>
+        <p id="note-save-status" class="hint" role="status">Siap.</p>
+        <div id="note-conflict" class="note-conflict" hidden>
+          <h4>Perubahan bersamaan</h4><p class="hint">Kedua isi dipertahankan. Bandingkan, lalu pilih versi server atau gabungkan sendiri di editor.</p>
+          <div class="note-conflict-cols"><label>Isi Anda<textarea id="note-conflict-local" readonly rows="8"></textarea></label><label>Versi terbaru di server<textarea id="note-conflict-server" readonly rows="8"></textarea></label></div>
+          <div class="bar"><button id="note-conflict-reload" type="button">Pakai versi server</button><button id="note-conflict-merge" type="button">Saya sudah gabungkan</button></div>
         </div>
       </form>
       <div id="note-preview" class="note-preview" hidden></div>
@@ -67,6 +83,19 @@
       </details>
       <details><summary>Riwayat revisi</summary><div id="note-history" class="body"></div></details>
     </aside>
+    <dialog id="note-publish-dialog" aria-labelledby="note-publish-title">
+      <h3 id="note-publish-title">Pratinjau publikasi ke agent</h3>
+      <p id="note-publish-meta" class="hint"></p>
+      <p class="warning">Isi ini merupakan catatan pemilik, bukan fakta terverifikasi. Agent dengan akses baca ke scope ini dapat mengambil snapshot yang diterbitkan.</p>
+      <pre id="note-publish-body" class="content"></pre>
+      <div class="bar"><button id="note-publish-cancel" type="button">Batal</button><button id="note-publish-confirm" type="button" class="primary">Terbitkan revisi ini</button></div>
+    </dialog>
+    <dialog id="note-palette" aria-labelledby="note-palette-title">
+      <h3 id="note-palette-title">Buka cepat dan perintah</h3>
+      <input id="note-palette-query" type="search" maxlength="200" placeholder="Cari catatan atau perintah…" aria-label="Cari catatan atau perintah">
+      <div id="note-palette-results" class="list" role="listbox" aria-label="Hasil navigasi"></div>
+      <button id="note-palette-close" type="button">Tutup</button>
+    </dialog>
   </div>
   <div id="memory-workspace" class="knowledge" hidden>
     <div class="stack">

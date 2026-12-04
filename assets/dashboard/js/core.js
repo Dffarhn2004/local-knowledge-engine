@@ -388,7 +388,7 @@ async function loadProjects() {
 
 async function loadScoped() {
   const started = epoch;
-  const steps = [loadNotes, restoreDesktopNote, loadVaultStatus, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadSemanticReviews, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
+  const steps = [loadNotes, loadNewRecovery, restoreDesktopNote, loadVaultStatus, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
   for (const step of steps) {
     if (started !== epoch) return;
     await step();

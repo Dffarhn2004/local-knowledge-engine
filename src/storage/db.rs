@@ -34,7 +34,8 @@ pub(crate) const MIGRATION_18: &str = include_str!("../../migrations/0018_mainte
 pub(crate) const MIGRATION_19: &str = include_str!("../../migrations/0019_chat_history.sql");
 pub(crate) const MIGRATION_20: &str = include_str!("../../migrations/0020_workspace_notes.sql");
 pub(crate) const MIGRATION_21: &str = include_str!("../../migrations/0021_vault_sync.sql");
-pub(crate) const MIGRATIONS: [(i64, &str); 21] = [
+pub(crate) const MIGRATION_22: &str = include_str!("../../migrations/0022_note_workflow.sql");
+pub(crate) const MIGRATIONS: [(i64, &str); 22] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -56,8 +57,9 @@ pub(crate) const MIGRATIONS: [(i64, &str); 21] = [
     (19, MIGRATION_19),
     (20, MIGRATION_20),
     (21, MIGRATION_21),
+    (22, MIGRATION_22),
 ];
-pub(crate) const LATEST_SCHEMA_VERSION: i64 = 21;
+pub(crate) const LATEST_SCHEMA_VERSION: i64 = 22;
 
 pub(crate) fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -113,6 +115,7 @@ pub(crate) fn migrate(c: &mut Connection) -> Result<(), LkeError> {
             None => {
                 let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 t.execute_batch(migration)?;
+                if migration_version == 22 { super::notes::backfill_properties(&t)?; }
                 t.execute(
                     "INSERT INTO schema_migrations VALUES(?1,?2,?3)",
                     rusqlite::params![migration_version, expected, now()?],
@@ -207,7 +210,9 @@ pub(crate) fn check_quota(
            +(SELECT COALESCE(sum(length(CAST(proposed_title AS BLOB))+length(CAST(proposed_content AS BLOB))),0) FROM compaction_plans)
            +(SELECT COALESCE(sum(length(CAST(candidates_json AS BLOB))),0) FROM retention_plans)
            +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)+(SELECT COALESCE(sum(length(CAST(body AS BLOB))),0) FROM chat_messages)
-           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_revisions)",
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_revisions)
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_publications)
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_recoveries)",
         [],
         |r| r.get(0),
     )?;

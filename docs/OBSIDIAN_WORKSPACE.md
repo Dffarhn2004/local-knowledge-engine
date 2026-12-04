@@ -1,6 +1,6 @@
 # Obsidian-inspired knowledge workspace
 
-Status: implementation in progress on `codex/obsidian-workspace`, 2026-12-04. Draft notes, links/backlinks, note graph, Markdown export/import, optional vault polling, bundled math/media/note-embed preview extensions and a Windows desktop window are coded but unverified. Direct note publishing, Obsidian community plugin compatibility and a native WebView2 host remain open. LKE remains a local Rust application with scoped SQLite storage, an embedded loopback dashboard, and MCP access for coding agents.
+Status: workspace foundation merged into `main`; note workflow extension on `codex/note-workflow`, 2026-12-04. Draft notes, links/backlinks, graph, Markdown export/import, optional vault polling, built-in preview extensions and a Windows Edge app window are coded but unverified. Explicit snapshot publication, navigation, templates, property filters and recovery/autosave are being added on this branch. Obsidian community plugin compatibility and a native WebView2 host remain open.
 
 ## What “like Obsidian” means here
 
@@ -14,7 +14,7 @@ Obsidian stores Markdown notes in a local vault and supports internal links, bac
 
 ## Present baseline and gaps
 
-The `main` branch has a scoped memory list, owner-created typed memory, search, a bounded graph, and a node inspector with evidence/revisions/relations. Owner-created memory is immediately active and owner-confirmed. It is a durable assertion, not a private scratch note. The feature branch adds separate draft notes, safe Markdown preview, scoped links/backlinks, bounded note graph, explicit export/import, and optional continuous vault polling. These changes are unverified and not shipped. Direct note publication remains unimplemented.
+The `main` branch has typed memory and a separate draft-note workspace. Owner-created typed memory is immediately active and owner-confirmed; freeform notes remain draft by default. This branch adds an explicit, revision-pinned published snapshot for scoped agent retrieval. Edits do not silently update the agent-visible snapshot, and archival revokes it. All new flows remain unverified.
 
 | Surface | Current | Next experience |
 |---|---|---|
@@ -64,4 +64,4 @@ Add scoped export, then reviewed dry-run import. Acceptance: an exported fixture
 
 ## Implementation order and scope control
 
-Reuse the embedded UI and existing scope selector. W2 and W3 may share graph APIs, but keep link parsing, link storage, and graph rendering independently reviewable. The feature branch implements W1 draft notes, W2 basic links, W3 note graph, W4 export/import and optional folder sync. The preview covers common Markdown, GFM tables/tasks, callouts, footnotes, KaTeX equations, bounded owner-only local media and same-scope note transclusion (two nested levels, six fetches per preview). Trusted bundled preview extensions are toggleable; Obsidian community plugins are not compatible or executed in LKE. Direct note publication and native WebView2 packaging remain open. Validation has been deferred by the owner; mark unchecked acceptance items NOT RUN until tested.
+Reuse the embedded UI and existing scope selector. W1–W4 foundation is on `main`. On this branch, the owner sees the exact scope/body/revision before publishing; MCP `search_published_notes`, `get_published_note` and `get_project_context.published_notes` expose only the published snapshot, labeled unverified. The editor adds scoped quick navigation, bounded templates/daily notes, scalar frontmatter filters, idle autosave, server-side recovery and explicit conflict comparison. Native WebView2 packaging and Obsidian community plugin compatibility remain open. Validation has been deferred by the owner; mark unchecked acceptance items NOT RUN until tested.

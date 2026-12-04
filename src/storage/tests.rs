@@ -2687,3 +2687,51 @@ fn skill_routing_metadata_matches_respect_state_and_project_exceptions() {
     drop(connection);
     let _ = std::fs::remove_dir_all(paths.root);
 }
+
+#[test]
+fn note_publication_is_explicit_scoped_and_snapshot_based() {
+    let paths = fixture("published-notes");
+    init(&paths).expect("init");
+    let root = paths.root.join("other-project");
+    std::fs::create_dir_all(&root).expect("project root");
+    let project = project(&paths, root.to_str().expect("path"), Some("other-project"))
+        .expect("register project");
+    let note = create_note(&paths, "personal", "Plan", "---\nstatus: active\n---\n\nFirst draft", &[])
+        .expect("draft");
+    assert!(search_published_notes(&paths, "personal", "First", 5).expect("search").is_empty());
+    assert_eq!(list_notes_filtered(&paths, "personal", "", Some("status"), Some("active"), 0, 10)
+        .expect("property filter").total, 1);
+    assert_eq!(list_notes_filtered(&paths, "personal", "", Some("status"), Some("inactive"), 0, 10)
+        .expect("property filter").total, 0);
+    let published = set_note_published(&paths, "personal", &note.id, note.revision, true)
+        .expect("publish").expect("snapshot");
+    assert_eq!(published.body, note.body);
+    assert_eq!(published.trust, "owner-authored-note-unverified");
+    assert!(matches!(get_published_note(&paths, &project.scope, &note.id), Err(LkeError::NotFound(_))));
+    let updated = save_note(&paths, "personal", &note.id, note.revision, "Plan", "Changed draft", &[])
+        .expect("edit draft");
+    assert_eq!(get_published_note(&paths, "personal", &note.id).expect("old snapshot").body, note.body);
+    assert!(matches!(set_note_published(&paths, "personal", &note.id, note.revision, true), Err(LkeError::Conflict(_))));
+    set_note_published(&paths, "personal", &note.id, updated.revision, true).expect("republish");
+    assert_eq!(get_published_note(&paths, "personal", &note.id).expect("new snapshot").body, "Changed draft");
+    set_note_archived(&paths, "personal", &note.id, updated.revision, true).expect("archive");
+    assert!(matches!(get_published_note(&paths, "personal", &note.id), Err(LkeError::NotFound(_))));
+    let _ = std::fs::remove_dir_all(paths.root);
+}
+
+#[test]
+fn recovery_draft_never_publishes_and_requires_owner_action() {
+    let paths = fixture("note-recovery");
+    init(&paths).expect("init");
+    let note = create_note(&paths, "personal", "Draft", "Saved", &[]).expect("draft");
+    save_note_recovery(&paths, "personal", &note.id, Some(note.revision), "Draft", "Unsaved", &[])
+        .expect("recovery");
+    assert_eq!(get_note_recovery(&paths, "personal", &note.id).expect("read").expect("recovery").body, "Unsaved");
+    assert_eq!(note_detail(&paths, "personal", &note.id).expect("canonical").note.body, "Saved");
+    assert!(search_published_notes(&paths, "personal", "Unsaved", 5).expect("search").is_empty());
+    clear_note_recovery(&paths, "personal", &note.id, Some(("Draft", "different", &[]))).expect("guarded clear");
+    assert!(get_note_recovery(&paths, "personal", &note.id).expect("still exists").is_some());
+    clear_note_recovery(&paths, "personal", &note.id, Some(("Draft", "Unsaved", &[]))).expect("clear");
+    assert!(get_note_recovery(&paths, "personal", &note.id).expect("removed").is_none());
+    let _ = std::fs::remove_dir_all(paths.root);
+}

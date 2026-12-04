@@ -1,5 +1,11 @@
 # Development progress
 
+## 2026-12-04 — Note workflow extension (FR-21–FR-24)
+
+- Branch `codex/note-workflow` from merged `main`. Migration v22 indexes bounded scalar frontmatter, stores at most 64 recovery drafts per scope, and retains explicitly published, revision-pinned owner note snapshots. Owner can preview exact scope/body/revision, publish, republish or unpublish; archival revokes publication. MCP gets separately labeled unverified notes through two scoped read tools and bounded project context, never draft/recovery content.
+- Scoped quick switcher (Ctrl+O), command palette (Ctrl+K), tagged Markdown templates with date/time/title substitution, daily note, scalar property helper and exact filter. Idle autosave uses revision CAS; server-side recovery stores unsaved text without browser storage and a two-column comparison blocks silent overwrite after a conflict. Close/visibility attempts save and beforeunload warns while unsaved.
+- Added storage tests for publication isolation/snapshot semantics and recovery isolation, but did not run them per owner blind-code instruction. JavaScript syntax and whitespace checks only. Rust toolchain, PowerShell, migrations, real clients, browser and Windows checks NOT RUN. This is not a release sign-off.
+
 ## 2026-12-04 — Kaitnalar working brand
 
 - Adopted Kaitnalar as the owner-facing product name and added generated horizontal and square logos, a compact vector dashboard mark, favicon, and multi-resolution Windows shortcut icon. The `lke` binary, protocol and data names remain stable.

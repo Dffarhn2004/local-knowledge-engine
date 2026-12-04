@@ -312,7 +312,7 @@ textarea{border-radius:12px}
 .shell-head{background:var(--sidebar);border-color:var(--line);box-shadow:inset -1px 0 rgba(255,255,255,.02)}
 .shell-row{padding:18px 24px;gap:12px}
 .shell-row h1{display:flex;align-items:center;gap:11px}
-.shell-row h1::before{content:"L";display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--primary);color:var(--primary-text);font-size:1rem;font-weight:800}
+.shell-row h1::before{content:none}
 .shell-row>.badge{background:var(--ok-soft);color:var(--ok);border-color:transparent;padding:4px 10px}
 .shell-row>.badge::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:currentColor;vertical-align:1px}
 @media(min-width:901px){
@@ -476,3 +476,15 @@ button.note-inline-link{min-height:auto;padding:0 2px;border:0;background:transp
 .note-graph{height:260px;min-height:260px}
 @media(max-width:1250px){.notes-workspace{grid-template-columns:minmax(180px,1fr) minmax(340px,2.4fr)}.notes-context{grid-column:1/-1;max-height:none;min-height:0}}
 @media(max-width:720px){.notes-workspace{grid-template-columns:minmax(0,1fr)}.notes-workspace>.panel{min-height:0}.notes-sidebar,.notes-context{max-height:none}.notes-sidebar #note-list{max-height:220px;overflow:auto}}
+.note-conflict{border:1px solid var(--warn);border-radius:var(--radius);padding:14px;display:grid;gap:10px}
+.note-conflict-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.note-conflict-cols label{display:grid;gap:6px;min-width:0}
+.note-conflict-cols textarea{width:100%;font-size:.8rem}
+#note-palette,#note-publish-dialog{width:min(680px,calc(100% - 24px));display:grid;gap:14px}
+#note-palette:not([open]),#note-publish-dialog:not([open]){display:none}
+#note-palette-query{width:100%}
+#note-palette-results{max-height:min(56vh,440px);overflow:auto}
+#note-palette-results button{width:100%;text-align:left}
+#note-palette-results button[aria-selected="true"]{background:var(--sunken);outline:2px solid var(--ring)}
+#note-publish-body{max-height:45vh;overflow:auto}
+@media(max-width:720px){.note-conflict-cols{grid-template-columns:1fr}}
