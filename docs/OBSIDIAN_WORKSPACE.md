@@ -1,6 +1,6 @@
 # Obsidian-inspired knowledge workspace
 
-Status: implementation in progress on `codex/obsidian-workspace`, 2026-12-04. Draft notes, links/backlinks, note graph, Markdown export/import, optional vault polling, bundled math/media preview extensions and a Windows desktop window are coded but unverified. Direct note publishing, Obsidian community plugin compatibility and a native WebView2 host remain open. LKE remains a local Rust application with scoped SQLite storage, an embedded loopback dashboard, and MCP access for coding agents.
+Status: implementation in progress on `codex/obsidian-workspace`, 2026-12-04. Draft notes, links/backlinks, note graph, Markdown export/import, optional vault polling, bundled math/media/note-embed preview extensions and a Windows desktop window are coded but unverified. Direct note publishing, Obsidian community plugin compatibility and a native WebView2 host remain open. LKE remains a local Rust application with scoped SQLite storage, an embedded loopback dashboard, and MCP access for coding agents.
 
 ## What “like Obsidian” means here
 
@@ -64,4 +64,4 @@ Add scoped export, then reviewed dry-run import. Acceptance: an exported fixture
 
 ## Implementation order and scope control
 
-Reuse the embedded UI and existing scope selector. W2 and W3 may share graph APIs, but keep link parsing, link storage, and graph rendering independently reviewable. The feature branch implements W1 draft notes, W2 basic links, W3 note graph, W4 export/import and optional folder sync. The preview covers common Markdown, GFM tables/tasks, callouts, footnotes, KaTeX equations and bounded owner-only local media. Trusted bundled preview extensions are toggleable; Obsidian community plugins are not compatible or executed in LKE. Direct note publication and native WebView2 packaging remain open. Validation has been deferred by the owner; mark unchecked acceptance items NOT RUN until tested.
+Reuse the embedded UI and existing scope selector. W2 and W3 may share graph APIs, but keep link parsing, link storage, and graph rendering independently reviewable. The feature branch implements W1 draft notes, W2 basic links, W3 note graph, W4 export/import and optional folder sync. The preview covers common Markdown, GFM tables/tasks, callouts, footnotes, KaTeX equations, bounded owner-only local media and same-scope note transclusion (two nested levels, six fetches per preview). Trusted bundled preview extensions are toggleable; Obsidian community plugins are not compatible or executed in LKE. Direct note publication and native WebView2 packaging remain open. Validation has been deferred by the owner; mark unchecked acceptance items NOT RUN until tested.

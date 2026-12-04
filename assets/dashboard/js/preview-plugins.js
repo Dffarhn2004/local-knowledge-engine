@@ -21,8 +21,10 @@ const notePreviewPlugins = (() => {
   function render(type, data, context) {
     for (const plugin of registry.values()) {
       if (!enabled(plugin.id)) continue;
-      const result = plugin.render(type, data, context);
-      if (result instanceof Node) return result;
+      try {
+        const result = plugin.render(type, data, context);
+        if (result instanceof Node) return result;
+      } catch (_) { /* A failed optional processor falls back to inert Markdown text. */ }
     }
     return null;
   }
@@ -88,6 +90,33 @@ notePreviewPlugins.register({
     const caption = document.createElement("span"); caption.className = "note-media-caption";
     caption.textContent = data.alt || path;
     wrap.append(caption); return wrap;
+  }
+});
+
+notePreviewPlugins.register({
+  id: "note-embed", label: "Embed isi catatan bertaut",
+  render(type, data, context) {
+    if (type !== "note-embed") return null;
+    const panel = document.createElement("section"); panel.className = "note-transclusion";
+    const title = document.createElement("button"); title.type = "button";
+    title.className = "note-inline-link"; title.textContent = data.label;
+    title.addEventListener("click", () => context.follow(data.link)); panel.append(title);
+    const body = document.createElement("div"); panel.append(body);
+    if (context.depth >= 2 || context.visited.has(data.link.target_id) || context.embedBudget.remaining <= 0) {
+      body.textContent = "Batas embed atau tautan berulang tercapai."; return panel;
+    }
+    context.embedBudget.remaining--;
+    body.textContent = "Memuat catatan…";
+    const next = {scope: context.scope, noteId: data.link.target_id, depth: context.depth + 1,
+      visited: new Set([...context.visited, data.link.target_id]), embedBudget: context.embedBudget};
+    api("/api/v1/workspace/notes/" + encodeURIComponent(data.link.target_id) + "?" +
+        new URLSearchParams({scope_id: context.scope})).then(detail => {
+      if (!panel.isConnected) return;
+      renderNoteMarkdown(body, detail.note.body, detail.links, context.follow, next);
+    }).catch(() => {
+      if (panel.isConnected) body.textContent = "Embed tidak tersedia dalam scope ini.";
+    });
+    return panel;
   }
 });
 

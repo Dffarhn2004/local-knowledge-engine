@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
-if (new URLSearchParams(location.search).get("desktop") === "1") document.documentElement.classList.add("desktop-mode");
+const desktopMode = new URLSearchParams(location.search).get("desktop") === "1";
+if (desktopMode) document.documentElement.classList.add("desktop-mode");
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_GRAPH_NODES = 200;
 const MAX_MANIFEST_BYTES = 262144;
@@ -372,6 +373,12 @@ async function loadProjects() {
   select.replaceChildren(personal);
   if (projects.length) select.append(group);
   if (old && Array.from(select.options).some(o => o.value === old)) select.value = old;
+  else if (desktopMode) {
+    try {
+      const last = localStorage.getItem("lke-desktop-scope");
+      if (last && Array.from(select.options).some(o => o.value === last)) select.value = last;
+    } catch (_) {}
+  }
   if (scope !== select.value) {
     scope = select.value;
     resetScoped();
@@ -381,7 +388,7 @@ async function loadProjects() {
 
 async function loadScoped() {
   const started = epoch;
-  const steps = [loadNotes, loadVaultStatus, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadSemanticReviews, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
+  const steps = [loadNotes, restoreDesktopNote, loadVaultStatus, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadSemanticReviews, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
   for (const step of steps) {
     if (started !== epoch) return;
     await step();

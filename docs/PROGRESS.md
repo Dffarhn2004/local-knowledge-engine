@@ -2,6 +2,9 @@
 
 ## 2026-12-04 — Desktop window, preview extensions, equations and local media
 
+- Continued: `![[Title]]` now embeds saved same-scope note content through the existing owner-only note endpoint with two-level depth, cycle detection and a six-request budget. Folding callouts handle `[!note]-` and `[!note]+`. Static syntax checks passed; browser and Windows behavior still NOT RUN.
+- Desktop mode now restores the last selected scope and note ID from the dedicated local profile; only identifiers are stored, and a removed note clears its stale ID. Optional preview processors fail closed to inert text if one renderer throws. Runtime UX remains NOT RUN.
+
 - The Windows desktop launcher starts an existing release binary and opens the scoped notes workspace in Edge app mode. Shortcut creation is explicit. It initializes only a missing store; existing schema upgrades remain explicit. Desktop visual and process-lifecycle checks NOT RUN.
 - Bundled KaTeX 0.16.28 with 20 local WOFF2 fonts renders inline/display equations with `trust:false`, capped expansion and size. A registry of built-in preview extensions lets the owner toggle equations and local media. Community Obsidian plugin binaries remain unsupported and are not executed from the vault.
 - Owner-only media GET/POST routes serve and upload bounded image/audio/video/PDF files within the attached vault. Paths, extension, file type, parent containment, scope and note binding are checked. The editor inserts an embed after upload. CSS and editor now offer Tulis/Baca/Bagi modes and a denser desktop workspace.

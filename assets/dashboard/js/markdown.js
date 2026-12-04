@@ -1,6 +1,10 @@
 "use strict";
 // Inert Markdown parser. Bundled preview plugins handle math and owner-only local media.
 function renderNoteMarkdown(container, source, links, follow, context = {}) {
+  if (!context.embedBudget) context.embedBudget = {remaining: 6};
+  if (!context.visited) context.visited = new Set(context.noteId ? [context.noteId] : []);
+  if (context.depth == null) context.depth = 0;
+  context.follow = follow;
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const refs = new Map(), footnotes = new Map();
   for (let i = 0; i < lines.length; i++) {
@@ -44,6 +48,10 @@ function renderNoteMarkdown(container, source, links, follow, context = {}) {
         const target = full.split("#")[0].trim().replace(/\.md$/i, "");
         const label = alias || full;
         const link = links.find(l => l.raw_target === target || l.raw_target === full);
+        if (embed && link?.target_kind === "note" && link.target_id) {
+          const transclusion = notePreviewPlugins.render("note-embed", {link, label}, context);
+          if (transclusion) { parent.append(transclusion); index += raw.length; continue; }
+        }
         if (link?.target_id) {
           const n = dom("button", "note-inline-link");
           n.type = "button"; n.textContent = (embed ? "↳ " : "") + label;
@@ -168,9 +176,10 @@ function renderNoteMarkdown(container, source, links, follow, context = {}) {
       const quoted = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) quoted.push(lines[i++].replace(/^\s*>\s?/, ""));
       const callout = quoted[0].match(/^\[!([\w-]+)\]([+-])?\s*(.*)$/i);
-      const wrapper = dom(callout ? "aside" : "blockquote", callout ? "note-callout" : "");
+      const wrapper = dom(callout ? (callout[2] ? "details" : "aside") : "blockquote", callout ? "note-callout" : "");
       if (callout) {
-        const title = dom("strong"); title.textContent = callout[3] || callout[1];
+        if (callout[2]) wrapper.open = callout[2] === "+";
+        const title = dom(callout[2] ? "summary" : "strong"); title.textContent = callout[3] || callout[1];
         wrapper.append(title); quoted.shift();
       }
       for (const q of quoted) wrapper.append(lineBlock(q));

@@ -77,6 +77,7 @@ async function openNote(id, force = false) {
     const d = await api("/api/v1/workspace/notes/" + enc(id) + "?" + query({scope_id: s}));
     if (!current()) return;
     noteCurrent = d.note; noteDirty = false; noteLinks = d.links;
+    if (desktopMode) try { localStorage.setItem("lke-desktop-note:" + s, id); } catch (_) {}
     $("note-form").hidden = false; $("note-placeholder").hidden = true;
     $("note-view-modes").hidden = false;
     $("note-title").value = d.note.title; $("note-body").value = d.note.body;
@@ -99,7 +100,19 @@ async function openNote(id, force = false) {
     $("note-history").replaceChildren(...d.revisions.map(([revision, title, at]) => meta("r" + revision + " · " + title + " · " + when(at))));
     document.querySelectorAll(".note-entry").forEach(b => b.setAttribute("aria-current", String(b.firstChild?.textContent === d.note.title)));
     await loadNoteGraph();
-  } catch (e) { if (current()) fail(e); }
+  } catch (e) {
+    if (current()) {
+      if (desktopMode && e.status === 404) try { localStorage.removeItem("lke-desktop-note:" + s); } catch (_) {}
+      else fail(e);
+    }
+  }
+}
+
+async function restoreDesktopNote() {
+  if (!desktopMode || parseRoute().view !== "knowledge" || noteCurrent || !scope) return;
+  let id;
+  try { id = localStorage.getItem("lke-desktop-note:" + scope); } catch (_) { return; }
+  if (id && /^[0-9a-f-]{36}$/i.test(id)) await openNote(id);
 }
 
 async function loadVaultStatus() {

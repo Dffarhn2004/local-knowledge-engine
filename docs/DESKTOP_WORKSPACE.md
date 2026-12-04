@@ -11,6 +11,7 @@ Run `powershell -NoProfile -File .\scripts\lke-desktop.ps1` after building `lke.
 | Finding | Change | Remaining check |
 |---|---|---|
 | Browser tab and address bar interrupt a local workspace | Dedicated app window, Desktop shortcut option, notes as entry view | Windows Edge launch and close behavior NOT RUN |
+| Reopening loses the current project and note | Restore the last selected scope and note ID in the desktop profile only | Restart and deleted-note behavior NOT RUN |
 | Editor preview required repeated scrolling and toggling | Tulis, Baca, Bagi modes; wide desktop split view; Ctrl+E switches between reading and editing | Focus and narrow-window visual QA NOT RUN |
 | Vault settings competed with note context | Settings and preview plugins grouped in collapsible panels | Visual hierarchy and screen reader QA NOT RUN |
 | Media in Markdown had no insertion workflow | Owner-only attachment button in saved notes; local media endpoint and embeds | Upload, playback, PDF compatibility NOT RUN |
@@ -18,7 +19,7 @@ Run `powershell -NoProfile -File .\scripts\lke-desktop.ps1` after building `lke.
 
 ## Plugin boundary
 
-`preview-plugins.js` registers trusted bundled browser processors for math and local media. Each can be toggled in the owner UI; preferences contain only plugin IDs and enable state in local browser storage. This registration point allows a future reviewed extension to be compiled into LKE. The dashboard does not load JavaScript from Markdown, the attached vault, `.obsidian/plugins`, or remote URLs. Obsidian community plugins depend on the Obsidian API and are not binary compatible. They still work in Obsidian itself when it opens the attached Markdown folder.
+`preview-plugins.js` registers trusted bundled browser processors for math, local media and bounded same-scope note transclusion. Each can be toggled in the owner UI; preferences contain only plugin IDs and enable state in local browser storage. The desktop profile also stores the last scope and note ID, never note content or credentials. This registration point allows a future reviewed extension to be compiled into LKE. The dashboard does not load JavaScript from Markdown, the attached vault, `.obsidian/plugins`, or remote URLs. Obsidian community plugins depend on the Obsidian API and are not binary compatible. They still work in Obsidian itself when it opens the attached Markdown folder.
 
 ## Media and math boundaries
 

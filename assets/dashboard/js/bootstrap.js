@@ -3,6 +3,7 @@
 
 $("project").addEventListener("change", () => {
   scope = $("project").value;
+  if (desktopMode) try { localStorage.setItem("lke-desktop-scope", scope); } catch (_) {}
   resetScoped();
   loadScoped();
 });
