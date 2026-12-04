@@ -6,6 +6,7 @@
   </div>
   <nav class="subnav" aria-label="Tampilan pengetahuan">
     <a href="#/knowledge/notes" data-tab="notes">Catatan</a>
+    <a href="#/knowledge/workflow" data-tab="workflow">Inbox & pekerjaan</a>
     <a href="#/knowledge/list" data-tab="list">Daftar memori</a>
     <a href="#/knowledge/map" data-tab="map">Peta</a>
   </nav>
@@ -96,6 +97,40 @@
       <div id="note-palette-results" class="list" role="listbox" aria-label="Hasil navigasi"></div>
       <button id="note-palette-close" type="button">Tutup</button>
     </dialog>
+  </div>
+  <div id="workflow-workspace" class="workflow-workspace" data-panel="workflow" hidden>
+    <p id="workflow-project-only" class="empty" hidden>Pilih proyek untuk menggunakan Inbox, keputusan, tugas, dan paket konteks agent.</p>
+    <section class="panel" aria-labelledby="workflow-inbox-heading">
+      <div class="panel-head"><h3 id="workflow-inbox-heading">Inbox cepat</h3><span class="hint">Ctrl+Alt+I saat jendela aktif</span></div>
+      <p class="hint">Tangkap ide atau hasil rapat. Inbox hanya terlihat oleh pemilik dan belum masuk konteks agent.</p>
+      <form id="workflow-capture-form" class="list">
+        <label class="field">Judul <input id="workflow-capture-title" maxlength="200" required autocomplete="off"></label>
+        <label class="field">Isi <textarea id="workflow-capture-body" rows="4" maxlength="8192"></textarea></label>
+        <label class="field">Sumber atau tautan <input id="workflow-capture-source" maxlength="1024" autocomplete="off"></label>
+        <button type="submit" class="primary">Simpan ke Inbox</button>
+      </form>
+      <h4>Belum diolah</h4><div id="workflow-inbox-list" class="list"></div>
+    </section>
+    <section class="panel" aria-labelledby="workflow-items-heading">
+      <div class="panel-head"><h3 id="workflow-items-heading">Keputusan & tugas</h3></div>
+      <p class="hint">Ubah tangkapan Inbox menjadi keputusan atau tugas. Perubahan status dan isi memakai revisi agar tidak menimpa edit yang lebih baru.</p>
+      <div id="workflow-item-list" class="list"></div>
+    </section>
+    <section class="panel" aria-labelledby="workflow-context-heading">
+      <div class="panel-head"><h3 id="workflow-context-heading">Paket konteks agent</h3></div>
+      <p class="hint">Pilih hingga delapan keputusan/tugas atau catatan yang sudah diterbitkan. Pratinjau menampilkan isi dan scope persis sebelum publikasi. Agent dengan akses proyek ini akan melihat snapshot, bukan Inbox.</p>
+      <form id="workflow-context-form" class="list">
+        <label class="field">Nama paket <input id="workflow-context-title" maxlength="120" required value="Konteks proyek saat ini"></label>
+        <div id="workflow-context-choices" class="list"></div>
+        <button type="submit">Pratinjau paket</button>
+      </form>
+      <div id="workflow-context-preview" class="note-conflict" hidden>
+        <h4>Pratinjau untuk agent</h4><p id="workflow-context-meta" class="hint"></p>
+        <pre id="workflow-context-body" class="content"></pre>
+        <div class="bar"><button id="workflow-context-publish" class="primary" type="button">Publikasikan paket ini</button><button id="workflow-context-cancel" type="button">Batal</button></div>
+      </div>
+      <div id="workflow-context-current" class="list"></div>
+    </section>
   </div>
   <div id="memory-workspace" class="knowledge" hidden>
     <div class="stack">

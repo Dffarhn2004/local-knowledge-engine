@@ -296,6 +296,24 @@ struct NoteRecoveryInput { scope_id: String, note_id: String, base_revision: Opt
 struct NoteRecoveryClearInput { scope_id: String, note_id: String, expected_body: Option<String>, expected_title: Option<String>, expected_tags: Option<Vec<String>> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct InboxInput { scope_id: String, title: String, body: String, source_ref: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InboxActionInput { scope_id: String, kind: Option<String> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkUpdateInput { scope_id: String, expected_revision: i64, title: String, body: String, status: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskFromDecisionInput { scope_id: String, title: String, body: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextInput { scope_id: String, title: String, items: Vec<storage::ContextSelection>, expected_hash: Option<String> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextRevokeInput { scope_id: String, expected_revision: i64 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct VaultAttachInput {
     scope_id: String,
     path: String,
@@ -349,6 +367,7 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/assets/dashboard/js/notes.js", get(dashboard_notes_js))
         .route("/assets/dashboard/js/notes-workflow.js", get(dashboard_notes_workflow_js))
+        .route("/assets/dashboard/js/project-workflow.js", get(dashboard_project_workflow_js))
         .route("/assets/dashboard/js/markdown.js", get(dashboard_markdown_js))
         .route("/assets/dashboard/js/preview-plugins.js", get(dashboard_preview_plugins_js))
         .route("/assets/dashboard/vendor/katex/katex.min.js", get(dashboard_katex_js))
@@ -526,6 +545,16 @@ pub fn router(paths: DataPaths) -> Router {
         )
         .route("/api/v1/memories", get(memories).post(create_memory))
         .route("/api/v1/workspace/notes", get(workspace_notes).post(create_workspace_note))
+        .route("/api/v1/workflow/inbox", get(workflow_inbox).post(workflow_capture))
+        .route("/api/v1/workflow/inbox/{id}/promote", axum::routing::post(workflow_promote))
+        .route("/api/v1/workflow/inbox/{id}/dismiss", axum::routing::post(workflow_dismiss))
+        .route("/api/v1/workflow/items", get(workflow_items))
+        .route("/api/v1/workflow/items/{id}", axum::routing::post(workflow_update_item))
+        .route("/api/v1/workflow/items/{id}/task", axum::routing::post(workflow_task_from_decision))
+        .route("/api/v1/workflow/context", get(workflow_context).post(workflow_publish_context))
+        .route("/api/v1/workflow/context/preview", axum::routing::post(workflow_preview_context))
+        .route("/api/v1/workflow/context/candidates", get(workflow_context_candidates))
+        .route("/api/v1/workflow/context/revoke", axum::routing::post(workflow_revoke_context))
         .route("/api/v1/workspace/notes/templates", get(workspace_templates))
         .route("/api/v1/workspace/notes/by-title", get(workspace_by_title))
         .route("/api/v1/workspace/notes/recovery", get(workspace_recovery).post(save_workspace_recovery))
@@ -653,6 +682,9 @@ async fn dashboard_notes_js(h: HeaderMap) -> Response {
 }
 async fn dashboard_notes_workflow_js(h: HeaderMap) -> Response {
     dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/notes-workflow.js"))
+}
+async fn dashboard_project_workflow_js(h: HeaderMap) -> Response {
+    dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/project-workflow.js"))
 }
 async fn dashboard_markdown_js(h: HeaderMap) -> Response {
     dashboard_asset(h, "text/javascript; charset=utf-8", include_str!("../../assets/dashboard/js/markdown.js"))
@@ -1733,6 +1765,59 @@ async fn workspace_notes(State(s): State<StateData>, h: HeaderMap, Query(q): Que
         q.property_key.as_deref(), q.property_value.as_deref(), q.offset.unwrap_or(0), q.limit.unwrap_or(30)))
 }
 
+async fn workflow_inbox(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    data(storage::list_inbox(&s.paths,&q.scope_id))
+}
+async fn workflow_capture(State(s): State<StateData>, h: HeaderMap, Json(input): Json<InboxInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    data(storage::capture_inbox(&s.paths,&input.scope_id,&input.title,&input.body,&input.source_ref))
+}
+async fn workflow_promote(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<InboxActionInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    data(storage::promote_inbox(&s.paths,&input.scope_id,&id,input.kind.as_deref().unwrap_or("")))
+}
+async fn workflow_dismiss(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<InboxActionInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    data(storage::dismiss_inbox(&s.paths,&input.scope_id,&id).map(|()|json!({"dismissed":true})))
+}
+async fn workflow_items(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    data(storage::list_work_items(&s.paths,&q.scope_id))
+}
+async fn workflow_update_item(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<WorkUpdateInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    data(storage::update_work_item(&s.paths,&input.scope_id,&id,input.expected_revision,&input.title,&input.body,&input.status))
+}
+async fn workflow_task_from_decision(State(s): State<StateData>, h: HeaderMap, Path(id): Path<String>, Json(input): Json<TaskFromDecisionInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    data(storage::create_task_for_decision(&s.paths,&input.scope_id,&id,&input.title,&input.body))
+}
+async fn workflow_context_candidates(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    data(storage::context_candidates(&s.paths,&q.scope_id))
+}
+async fn workflow_context(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
+    if let Err(v)=auth(&s,&h,false){return status_error(v)}
+    data(storage::get_active_context_pack(&s.paths,&q.scope_id).and_then(|pack| {
+        let prior_revision=if pack.is_none(){storage::context_pack_invalidation(&s.paths,&q.scope_id)?}else{None};
+        Ok(json!({"pack":pack,"invalidated_revision":prior_revision}))
+    }))
+}
+async fn workflow_preview_context(State(s): State<StateData>, h: HeaderMap, Json(input): Json<ContextInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    data(storage::preview_context_pack(&s.paths,&input.scope_id,&input.title,&input.items))
+}
+async fn workflow_publish_context(State(s): State<StateData>, h: HeaderMap, Json(input): Json<ContextInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    let Some(hash)=input.expected_hash else{return store_error(LkeError::Input("preview hash required".into()))};
+    data(storage::publish_context_pack(&s.paths,&input.scope_id,&input.title,&input.items,&hash))
+}
+async fn workflow_revoke_context(State(s): State<StateData>, h: HeaderMap, Json(input): Json<ContextRevokeInput>) -> Response {
+    if let Err(v)=auth(&s,&h,true){return status_error(v)}
+    data(storage::revoke_context_pack(&s.paths,&input.scope_id,input.expected_revision).map(|()|json!({"revoked":true})))
+}
+
 async fn workspace_templates(State(s): State<StateData>, h: HeaderMap, Query(q): Query<ScopeQuery>) -> Response {
     if let Err(v) = auth(&s, &h, false) { return status_error(v); }
     data(storage::list_note_templates(&s.paths, &q.scope_id))
@@ -2314,6 +2399,7 @@ mod tests {
             "knowledge",
             "notes",
             "notes-workflow",
+            "project-workflow",
             "markdown",
             "preview-plugins",
             "agents-chat",

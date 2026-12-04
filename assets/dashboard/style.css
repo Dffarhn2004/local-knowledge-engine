@@ -488,3 +488,13 @@ button.note-inline-link{min-height:auto;padding:0 2px;border:0;background:transp
 #note-palette-results button[aria-selected="true"]{background:var(--sunken);outline:2px solid var(--ring)}
 #note-publish-body{max-height:45vh;overflow:auto}
 @media(max-width:720px){.note-conflict-cols{grid-template-columns:1fr}}
+/* Scoped intake and project handover. Cards share the dashboard's existing tokens. */
+.workflow-workspace { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.workflow-workspace[hidden], .workflow-workspace > [hidden] { display: none; }
+.workflow-workspace .panel { min-width: 0; padding: 1rem; }
+.workflow-workspace .record { overflow-wrap: anywhere; }
+.workflow-workspace .field textarea, .workflow-workspace .field input { width: 100%; }
+.workflow-choice { display: flex; align-items: start; gap: .5rem; padding: .35rem; overflow-wrap: anywhere; }
+.workflow-choice input { flex: none; margin-top: .25rem; }
+.workflow-workspace pre { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1050px) { .workflow-workspace { grid-template-columns: 1fr; } }

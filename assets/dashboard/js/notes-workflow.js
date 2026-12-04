@@ -292,6 +292,10 @@ async function unpublishNote() {
 
 const noteCommands = [
   ["Catatan baru", () => newNote()], ["Catatan hari ini", () => openDailyNote()],
+  ["Tangkap ke Inbox", () => {
+    if (scope === "personal") return notify("Pilih proyek untuk menangkap ke Inbox.", true);
+    location.hash = "#/knowledge/workflow"; route(false); $("workflow-capture-title").focus();
+  }],
   ["Simpan sekarang", () => persistNote(false)], ["Publikasikan ke agent", () => previewNotePublication()],
   ["Buka pengaturan template", () => { $("note-template").focus(); }],
   ["Tampilan baca", () => setNoteMode("read")], ["Tampilan tulis", () => setNoteMode("edit")],

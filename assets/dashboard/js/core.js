@@ -268,7 +268,7 @@ function route(moveFocus) {
       if (a.dataset.tab === active) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
     });
     section.querySelectorAll("[data-panel]").forEach(p => { p.hidden = p.dataset.panel !== active; });
-    if (view === "knowledge") $("memory-workspace").hidden = active === "notes";
+    if (view === "knowledge") $("memory-workspace").hidden = active === "notes" || active === "workflow";
   }
   document.title = VIEW_TITLES[view] + " · Kaitnalar";
   const lostFocus = document.activeElement === document.body || (previous && previous !== section && previous.contains(document.activeElement));
@@ -289,6 +289,7 @@ function resetScoped() {
   /* Unsaved text must not follow the owner into another scope. */
   closeCreate();
   resetNotes();
+  resetWorkflow();
   showScopeChat();
   $("memory-query").value = "";
   $("memory-state").value = "";
@@ -388,7 +389,7 @@ async function loadProjects() {
 
 async function loadScoped() {
   const started = epoch;
-  const steps = [loadNotes, loadNewRecovery, restoreDesktopNote, loadVaultStatus, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
+  const steps = [loadNotes, loadNewRecovery, restoreDesktopNote, loadVaultStatus, loadWorkflow, loadChats, loadScopeStats, loadDrafts, loadMemories, () => graph(true), loadConflicts, loadCompactions, loadMerges, loadMergeUndos, loadSimilarityCandidates, loadMaintenanceJobs, loadRetention, loadSkillEvaluation];
   for (const step of steps) {
     if (started !== epoch) return;
     await step();

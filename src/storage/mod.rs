@@ -19,6 +19,7 @@ mod semantic;
 mod sessions;
 mod types;
 mod vault_sync;
+mod workflow;
 
 #[cfg(test)]
 mod tests;
@@ -39,3 +40,4 @@ pub use semantic::*;
 pub use sessions::*;
 pub use types::*;
 pub use vault_sync::*;
+pub use workflow::*;

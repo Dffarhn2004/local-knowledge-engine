@@ -118,6 +118,12 @@ pub(crate) fn scope_purge_snapshot(
                 FROM chat_messages WHERE scope_id=?1
             UNION ALL SELECT 'workspace_notes',json_array(id,title,body,tags_json,state,revision,created_at,updated_at)
                 FROM workspace_notes WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_inbox',json_array(id,title,body,source_ref,state,created_at,updated_at)
+                FROM workspace_inbox WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_work_items',json_array(id,kind,title,body,source_ref,source_inbox_id,linked_decision_id,status,revision,created_at,updated_at)
+                FROM workspace_work_items WHERE scope_id=?1
+            UNION ALL SELECT 'workspace_context_packs',json_array(id,title,snapshot_json,snapshot_hash,state,revision,published_at)
+                FROM workspace_context_packs WHERE scope_id=?1
             UNION ALL SELECT 'workspace_note_publications',json_array(note_id,revision,title,body,tags_json,published_at)
                 FROM workspace_note_publications WHERE scope_id=?1
             UNION ALL SELECT 'workspace_note_properties',json_array(note_id,key,value)
@@ -226,6 +232,9 @@ pub fn purge_scope_after_dashboard_auth(
     let backup_file = backup(p, Some(backup_path_text))?;
 
     for table in [
+        "workspace_context_packs",
+        "workspace_work_items",
+        "workspace_inbox",
         "workspace_note_publications",
         "workspace_note_properties",
         "workspace_note_recoveries",

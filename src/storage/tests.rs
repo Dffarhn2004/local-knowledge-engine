@@ -2735,3 +2735,58 @@ fn recovery_draft_never_publishes_and_requires_owner_action() {
     assert!(get_note_recovery(&paths, "personal", &note.id).expect("removed").is_none());
     let _ = std::fs::remove_dir_all(paths.root);
 }
+
+#[test]
+fn project_inbox_requires_explicit_promotion_and_context_publication() {
+    let paths=fixture("project-workflow"); init(&paths).expect("init");
+    let root=paths.root.join("workflow-project"); std::fs::create_dir_all(&root).expect("root");
+    let registered=project(&paths,root.to_str().expect("path"),Some("workflow")).expect("project");
+    let scope=&registered.scope;
+    assert!(matches!(capture_inbox(&paths,"personal","Private","Text",""),Err(LkeError::Input(_))));
+    let captured=capture_inbox(&paths,scope,"QRIS fee","Charge end customer","meeting:2026-12-04").expect("capture");
+    assert!(get_active_context_pack(&paths,scope).expect("pack").is_none());
+    assert!(list_work_items(&paths,scope).expect("items").is_empty());
+    let decision=promote_inbox(&paths,scope,&captured.id,"decision").expect("promote");
+    let task=create_task_for_decision(&paths,scope,&decision.id,"Update payment","Implement fee").expect("task");
+    assert_eq!(task.linked_decision_id.as_deref(),Some(decision.id.as_str()));
+    assert_eq!(decision.source_inbox_id.as_deref(),Some(captured.id.as_str()));
+    assert!(list_inbox(&paths,scope).expect("inbox").is_empty());
+    assert!(matches!(promote_inbox(&paths,scope,&captured.id,"task"),Err(LkeError::Conflict(_))));
+    let selection=[ContextSelection{kind:"work".into(),id:decision.id.clone()}];
+    let preview=preview_context_pack(&paths,scope,"FDI handover",&selection).expect("preview");
+    assert!(matches!(publish_context_pack(&paths,scope,"FDI handover",&selection,"stale"),Err(LkeError::Conflict(_))));
+    let second=update_work_item(&paths,scope,&decision.id,decision.revision,"QRIS fee","Adjusted decision","active").expect("changed after preview");
+    assert!(matches!(publish_context_pack(&paths,scope,"FDI handover",&selection,&preview.expected_hash),Err(LkeError::Conflict(_))));
+    let refreshed=preview_context_pack(&paths,scope,"FDI handover",&selection).expect("fresh preview");
+    let pack=publish_context_pack(&paths,scope,"FDI handover",&selection,&refreshed.expected_hash).expect("publish");
+    assert_eq!(pack.items[0].body,"Adjusted decision");
+    let other_root=paths.root.join("second-workflow-project"); std::fs::create_dir_all(&other_root).expect("other root");
+    let other=project(&paths,other_root.to_str().expect("other path"),Some("other-workflow")).expect("other project");
+    assert!(get_active_context_pack(&paths,&other.scope).expect("other scope").is_none());
+    assert!(matches!(preview_context_pack(&paths,&other.scope,"Other",&selection),Err(LkeError::NotFound(_))));
+    assert!(matches!(get_active_context_pack(&paths,"personal"),Err(LkeError::Input(_))));
+    let newer=update_work_item(&paths,scope,&decision.id,second.revision,"QRIS fee","Updated decision","active").expect("update");
+    assert_eq!(pack.items[0].body,"Adjusted decision");
+    assert_eq!(get_active_context_pack(&paths,scope).expect("snapshot").expect("pack").items[0].body,"Adjusted decision");
+    assert!(matches!(update_work_item(&paths,scope,&decision.id,decision.revision,"QRIS fee","stale","active"),Err(LkeError::Conflict(_))));
+    assert_eq!(newer.revision,decision.revision+2);
+    revoke_context_pack(&paths,scope,pack.revision).expect("revoke");
+    assert!(get_active_context_pack(&paths,scope).expect("revoked").is_none());
+    let _=std::fs::remove_dir_all(paths.root);
+}
+
+#[test]
+fn context_pack_withdraws_if_source_note_is_unpublished() {
+    let paths=fixture("context-note-withdraw"); init(&paths).expect("init");
+    let root=paths.root.join("workflow-project"); std::fs::create_dir_all(&root).expect("root");
+    let registered=project(&paths,root.to_str().expect("path"),Some("workflow")).expect("project");
+    let scope=&registered.scope;
+    let note=create_note(&paths,scope,"Meeting","Decision details",&[]).expect("note");
+    set_note_published(&paths,scope,&note.id,note.revision,true).expect("publish note");
+    let selection=[ContextSelection{kind:"note".into(),id:note.id.clone()}];
+    let preview=preview_context_pack(&paths,scope,"Handover",&selection).expect("preview");
+    publish_context_pack(&paths,scope,"Handover",&selection,&preview.expected_hash).expect("pack");
+    set_note_published(&paths,scope,&note.id,note.revision,false).expect("unpublish note");
+    assert!(get_active_context_pack(&paths,scope).expect("withdrawn").is_none());
+    let _=std::fs::remove_dir_all(paths.root);
+}

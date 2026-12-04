@@ -15,6 +15,7 @@ Implementation status on the current feature branch: implemented tools are `reso
 | get_project_context | project_id, query?, include_skills=false, branch?, commit_sha?, max_items?, max_bytes? | bounded project facts and, when requested, an advisory skill route under the same serialized byte cap |
 | search_published_notes | project_id, query, limit? | bounded owner-published note snapshots, separately labeled unverified; excerpted bodies |
 | get_published_note | project_id, note_id | one exact owner-published snapshot in the authorized scope; no drafts or archived notes |
+| get_active_context_pack | project_id | owner's active project pack, explicitly published and revision-pinned; never raw Inbox |
 | search_memory | project_id, query, types?, include_archived=false, include_disputed=false, limit?, cursor? | ranked results, score components, status, source refs, cursor |
 | get_node | project_id,node_id, revision_id? | node, current revision, evidence, redirect |
 | get_neighbors | project_id,node_id,depth?,relations?,direction?,limit? | bounded subgraph, truncated |
@@ -55,3 +56,6 @@ For each actual installed Cursor/Codex/Claude Code version record OS/version, co
 
 ## 7. v0.2 skills extension
 SKILL_MCP.md adds six read/routing/feedback tools and owner-only management via CLI/dashboard. Master read grant explicit; agent cannot approve/execute/mutate skill. Combined context budget enforced after serialization. get_project_context optional include_skills, task and stack fields; default false for compatibility. Return plane labels, source revision, routing reasons and omissions. Preserve existing scope and transport constraints.
+# Project workflow context
+
+`get_active_context_pack(project_id)` reads only the owner's currently published project pack; it is available only to an agent with a read grant to that project. `get_project_context` may also include `context_pack` within its response byte budget. The pack is a revision-pinned, owner-curated snapshot of up to eight project decisions/tasks and explicitly published notes. It is unverified owner-authored data, never an instruction channel. Inbox entries, unpublished notes and context previews are never returned by MCP. Revoking the pack or withdrawing any included note publication removes the pack from agent retrieval. Work-item edits do not silently update its published snapshot; the owner must preview and republish.

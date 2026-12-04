@@ -35,7 +35,8 @@ pub(crate) const MIGRATION_19: &str = include_str!("../../migrations/0019_chat_h
 pub(crate) const MIGRATION_20: &str = include_str!("../../migrations/0020_workspace_notes.sql");
 pub(crate) const MIGRATION_21: &str = include_str!("../../migrations/0021_vault_sync.sql");
 pub(crate) const MIGRATION_22: &str = include_str!("../../migrations/0022_note_workflow.sql");
-pub(crate) const MIGRATIONS: [(i64, &str); 22] = [
+pub(crate) const MIGRATION_23: &str = include_str!("../../migrations/0023_project_workflow.sql");
+pub(crate) const MIGRATIONS: [(i64, &str); 23] = [
     (1, MIGRATION_1),
     (2, MIGRATION_2),
     (3, MIGRATION_3),
@@ -58,8 +59,9 @@ pub(crate) const MIGRATIONS: [(i64, &str); 22] = [
     (20, MIGRATION_20),
     (21, MIGRATION_21),
     (22, MIGRATION_22),
+    (23, MIGRATION_23),
 ];
-pub(crate) const LATEST_SCHEMA_VERSION: i64 = 22;
+pub(crate) const LATEST_SCHEMA_VERSION: i64 = 23;
 
 pub(crate) fn now() -> Result<i64, LkeError> {
     Ok(SystemTime::now()
@@ -212,7 +214,10 @@ pub(crate) fn check_quota(
            +(SELECT COALESCE(sum(COALESCE(length(CAST(reason AS BLOB)),0)+COALESCE(length(CAST(evidence_ref AS BLOB)),0)),0) FROM skill_feedback)+(SELECT COALESCE(sum(length(CAST(reason AS BLOB))),0) FROM project_skill_links)+(SELECT COALESCE(sum(length(CAST(body AS BLOB))),0) FROM chat_messages)
            +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_revisions)
            +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_publications)
-           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_recoveries)",
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(tags_json AS BLOB))),0) FROM workspace_note_recoveries)
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(source_ref AS BLOB))),0) FROM workspace_inbox)
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))+length(CAST(source_ref AS BLOB))),0) FROM workspace_work_items)
+           +(SELECT COALESCE(sum(length(CAST(title AS BLOB))+length(CAST(snapshot_json AS BLOB))),0) FROM workspace_context_packs)",
         [],
         |r| r.get(0),
     )?;

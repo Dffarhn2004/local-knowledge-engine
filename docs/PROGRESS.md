@@ -1,5 +1,11 @@
 # Development progress
 
+## 2026-12-04 — Project intake and curated agent context
+
+- Branch `codex/project-workflow` adds migration v23: scoped private Inbox, revision-checked project decisions/tasks, linked tasks from decisions, and one explicitly published context pack snapshot per project. Capture has no path into agent retrieval until the owner promotes and previews/selects a work item. Published notes may be included only from their explicitly published snapshot; a withdrawn or archived note makes the whole pack unavailable to MCP until the owner republishes a valid selection.
+- Owner dashboard **Pengetahuan → Inbox & pekerjaan** includes capture, convert/dismiss, task status and edit, scope/contents preview, publish and revoke. `Ctrl+Alt+I` focuses capture only while the window is active. MCP `get_active_context_pack` and the bounded `get_project_context.context_pack` expose the selected snapshot as labeled unverified data. Scope purge and quota accounting include all new tables.
+- Added focused storage tests for private intake, stale preview, snapshot stability, CAS edits, revocation and note withdrawal. Tests NOT RUN per owner blind-code instruction. Rust/Windows/browser/migration gates NOT RUN; no release claim.
+
 ## 2026-12-04 — Note workflow extension (FR-21–FR-24)
 
 - Branch `codex/note-workflow` from merged `main`. Migration v22 indexes bounded scalar frontmatter, stores at most 64 recovery drafts per scope, and retains explicitly published, revision-pinned owner note snapshots. Owner can preview exact scope/body/revision, publish, republish or unpublish; archival revokes publication. MCP gets separately labeled unverified notes through two scoped read tools and bounded project context, never draft/recovery content.

@@ -508,6 +508,10 @@ fn published_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublishedNote> {
 pub fn get_published_note(p: &DataPaths, scope: &str, id: &str) -> Result<PublishedNote, LkeError> {
     let c = open(&p.database())?;
     check_scope(&c, scope)?;
+    get_published_note_from_connection(&c, scope, id)
+}
+
+pub(super) fn get_published_note_from_connection(c: &Connection, scope: &str, id: &str) -> Result<PublishedNote, LkeError> {
     c.query_row("SELECT p.note_id,p.scope_id,p.revision,p.title,p.body,p.tags_json,p.published_at
         FROM workspace_note_publications p JOIN workspace_notes n ON n.scope_id=p.scope_id AND n.id=p.note_id
         WHERE p.scope_id=?1 AND p.note_id=?2 AND n.state='draft'", params![scope,id], published_row)
